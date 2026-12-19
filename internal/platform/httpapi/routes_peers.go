@@ -57,17 +57,13 @@ func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if nodes, nErr := s.store.ListNodes(r.Context()); nErr == nil {
-		nodeHashes := make(map[string]string, len(nodes))
+		nodeByID := make(map[string]*domain.Node, len(nodes))
 		for i := range nodes {
-			if _, h := vpn.NodeParamsHash(nodes[i].AWGClientParams); h != "" {
-				nodeHashes[nodes[i].ID] = h
-			}
+			nodeByID[nodes[i].ID] = &nodes[i]
 		}
 		for i := range peers {
 			p := &peers[i]
-			if h := nodeHashes[p.NodeID]; h != "" && p.Protocol == domain.ProtocolAWG &&
-				(p.Status == domain.PeerStatusActive || p.Status == domain.PeerStatusProvisioning) &&
-				p.ParamsHash != h {
+			if vpn.IsPeerConfigStale(p, nodeByID[p.NodeID]) {
 				p.ConfigStale = true
 			}
 		}

@@ -54,8 +54,7 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 		n := &nodes[i]
 		ev := vpn.EvaluateNodeProtocol(n, &std)
 		leg := s.fleet.InspectNodeLegacy(r.Context(), n, allPeers)
-		_, nodeHash := vpn.NodeParamsHash(n.AWGClientParams)
-		staleCount := countStaleNodePeers(allPeers, n.ID, nodeHash)
+		staleCount := countStaleNodePeers(allPeers, n)
 		agentOutdated := n.AgentVersion != "" && targetAgentVer != "" && targetAgentVer != "dev" &&
 			vpn.CompareSemVer(n.AgentVersion, targetAgentVer) < 0
 		if leg.HasLegacy {
@@ -116,16 +115,14 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 	})
 }
 
-func countStaleNodePeers(peers []domain.Peer, nodeID, nodeHash string) int {
-	if nodeHash == "" {
+func countStaleNodePeers(peers []domain.Peer, node *domain.Node) int {
+	if node == nil {
 		return 0
 	}
 	count := 0
 	for i := range peers {
 		p := &peers[i]
-		if p.NodeID == nodeID && p.Protocol == domain.ProtocolAWG &&
-			(p.Status == domain.PeerStatusActive || p.Status == domain.PeerStatusProvisioning) &&
-			p.ParamsHash != nodeHash {
+		if p.NodeID == node.ID && vpn.IsPeerConfigStale(p, node) {
 			count++
 		}
 	}

@@ -35,9 +35,7 @@ func (s *Server) handleGetPeer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if node, nErr := s.store.GetNodeByID(r.Context(), peer.NodeID); nErr == nil {
-		if _, h := vpn.NodeParamsHash(node.AWGClientParams); h != "" && peer.Protocol == domain.ProtocolAWG &&
-			(peer.Status == domain.PeerStatusActive || peer.Status == domain.PeerStatusProvisioning) &&
-			peer.ParamsHash != h {
+		if vpn.IsPeerConfigStale(peer, node) {
 			peer.ConfigStale = true
 		}
 	}

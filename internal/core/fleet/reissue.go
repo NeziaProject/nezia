@@ -141,11 +141,7 @@ func (s *Service) MigrateNodeConfigs(ctx context.Context, nodeID string, mode vp
 	sum := &MigrateSummary{NodeID: node.ID, Mode: string(mode), Total: len(peers)}
 	for i := range peers {
 		p := &peers[i]
-		if p.Protocol != domain.ProtocolAWG || (p.Status != domain.PeerStatusActive && p.Status != domain.PeerStatusProvisioning) {
-			sum.Skipped++
-			continue
-		}
-		if p.ParamsHash == nodeHash && p.RawConf != "" {
+		if !vpn.IsPeerConfigStale(p, node) {
 			sum.Skipped++
 			continue
 		}

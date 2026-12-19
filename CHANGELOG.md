@@ -4,6 +4,14 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-20
+
+### Fixed
+
+- **False "Config outdated" (`ConfigStale`) on Migrated, Adopted & Multi-Interface Peers:** unified stale-config evaluation in `vpn.IsPeerConfigStale` across `/api/v1/peers`, `/api/v1/peers/{id}`, `/api/v1/system/updates`, and `MigrateNodeConfigs`:
+  - Migrated v1 peers with empty `params_hash` now validate their stored `.conf` AWG parameters directly against the node before reporting drift.
+  - `adopted` peers (without generated `.conf`), `infra` peers, and peers bound to secondary interfaces on multi-interface nodes are no longer falsely flagged against the primary interface hash.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added
