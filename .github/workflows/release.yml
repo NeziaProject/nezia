@@ -32,6 +32,7 @@ jobs:
           npm test
           npm run build
           cd ..
+          mkdir -p internal/platform/webui/dist
           find internal/platform/webui/dist -mindepth 1 ! -name '.gitkeep' -delete
           cp -r web/dist/. internal/platform/webui/dist/
       - uses: actions/setup-go@v7
