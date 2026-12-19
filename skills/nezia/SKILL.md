@@ -35,7 +35,10 @@ journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -
   - To test or roll out new obfuscation keys without DB migrations, use `PATCH /api/v1/nodes/{id}/protocol` (`extra_params` map — reserved keys like `PrivateKey` are rejected server-side).
 - **Adding a remote fleet node:** use the 2-step probe-first SSH flow (`POST /api/v1/nodes/ssh/probe` to pin the SHA-256 host key, then `POST /api/v1/nodes/ssh/bootstrap`) or manual `nezia-agent` enrolment. Never persist root SSH credentials.
 - **Amnis router onboarding:** create a peer with `device_type: "router"` (`MTU=1340`, `Keepalive=25`), issue a `/sub/<token>` link (supports `GET /sub/<token>?format=json` with `ETag`/`304`), and use the generated `amnis vpn set` / `amnis vpn add` / `amnis route add` commands.
-- **Online backup before risky changes:** trigger `POST /api/v1/maintenance/backup` (hot SQLite `VACUUM INTO`).
+- **Peer classification (`standard` / `router` / `infra`):** Adopted backbone, relay, and site-to-site peers are auto-classified as `infra` (owned by an admin user, excluded from client/user monthly traffic totals) and can be reclassified via `PATCH /api/v1/peers/{id}` (`device_type`).
+- **Full Control Plane backup, verify & restore before risky changes:**
+  - CLI: `sudo -u nezia nezia backup export -data-dir /var/lib/nezia -passphrase "<secret>" -out backup.nezia-backup.enc`, verify with `nezia backup verify`, and restore with `nezia backup restore` (auto-creates a `pre-restore-*.tar.gz` snapshot).
+  - HTTP API / WebUI: `POST /api/v1/maintenance/backup/{export,verify,restore}` and `GET/DELETE /api/v1/maintenance/backups/{name}` (WebUI *Settings → Maintenance*).
 
 ## 3. Hard Security Guardrails
 

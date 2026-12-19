@@ -46,9 +46,9 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | :--- | :--- |
 | `GET /api/v1/client-apps` | Curated VPN client catalog (`#1 DefaultVPN`, `#2 AmneziaVPN`, `#3 AmneziaWG` `.conf`-only notice, `#4 Amnis Router`). |
 | `GET /api/v1/peers` | Lists peers with live online status, handshake age, calendar-month RX/TX, protocol freshness (`stale`), and route metadata. |
-| `POST /api/v1/peers` | Provisions an AmneziaWG 3.1+ Mode A peer (`device_type`: `phone_pc` or `router`) or an Xray VLESS Reality peer. |
+| `POST /api/v1/peers` | Provisions an AmneziaWG 3.1+ Mode A peer (`device_type`: `standard`, `router`, or `infra`) or an Xray VLESS Reality peer. |
 | `GET /api/v1/peers/{id}` | Returns full peer details, `.conf`, `vpn://` URI, Multi-QR payloads, and Amnis router commands. |
-| `PATCH /api/v1/peers/{id}` | Updates label, pause/resume state, expiry, or router `AMNIS_S2S` CIDRs. |
+| `PATCH /api/v1/peers/{id}` | Updates label, `device_type` (`standard` / `router` / `infra`), pause/resume state, expiry, or router `AMNIS_S2S` CIDRs. |
 | `POST /api/v1/peers/{id}/reissue` | Rotates client keypair / re-renders config against current node protocol parameters. |
 | `POST /api/v1/peers/{id}/transfer` | Delegates peer ownership to another user (optionally notifying them via Telegram Bot and revoking prior `/sub` token). |
 | `DELETE /api/v1/peers/{id}` | Permanently revokes a peer and increments node desired-state generation. |
@@ -86,7 +86,11 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | `GET / PATCH /api/v1/requests`, `GET / POST / PATCH /api/v1/tickets` | Access requests and support ticket inbox (synced with Telegram Bot). |
 | `GET / PUT /api/v1/settings`, `GET /api/v1/bot/status` | Manages encrypted runtime settings and hot-reloads the in-process Telegram Bot. |
 | `GET /api/v1/system/updates`, `POST /api/v1/system/updates/check` | Tracks Control Plane & fleet agent versions against GitHub Releases. |
-| `POST /api/v1/maintenance/backup` | Triggers a hot online SQLite `VACUUM INTO` snapshot. |
+| `GET /api/v1/maintenance/backups`, `GET / DELETE /api/v1/maintenance/backups/{name}` | Lists, downloads, or deletes local Control Plane backup bundles (`*.tar.gz` / `*.nezia-backup.enc`). |
+| `POST /api/v1/maintenance/backup/export` | Exports a full Control Plane bundle (`VACUUM INTO` SQLite + `master.key` + `pki/*` + SHA-256 manifest, optional Argon2id + AES-256-GCM passphrase). |
+| `POST /api/v1/maintenance/backup/verify` | Verifies an uploaded bundle (decrypts if encrypted, validates SHA-256 manifest + SQLite `PRAGMA integrity_check`) and returns manifest metadata. |
+| `POST /api/v1/maintenance/backup/restore` | Fail-closed restore with automatic `pre-restore-*.tar.gz` safety snapshot and graceful post-restore restart. |
+| `POST /api/v1/maintenance/backup` | Legacy shortcut triggering a local unencrypted Control Plane backup snapshot. |
 | `GET /api/v1/analytics/history`, `GET /api/v1/audit-logs` | Historical traffic series and immutable admin audit trail. |
 | `GET /api/v1/events` | Server-Sent Events (SSE) stream for live peer status, telemetry, and node reconciliation updates. |
 

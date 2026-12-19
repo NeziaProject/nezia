@@ -24,9 +24,10 @@
 4. **Structured Logging (`logfmt`):** Use stdlib `log/slog` with `NewTextHandler` exclusively (`NewJSONHandler` is forbidden).
 5. **No Production Mocks & Justified Lints:** Never place test mocks in production code, and attach an inline justification to every `//nolint:<linter>` directive.
 6. **Privilege Separation:** `nezia serve` runs unprivileged (`User=nezia`, 0 `CAP_NET_ADMIN`, 0 `docker.sock`). Server VPN private keys stay strictly on dataplane hosts and never enter SQLite.
-7. **Zero-Trust SQLite & Secrets:** Separate read/write pools (`MaxOpenConns(1)` writer + `BEGIN IMMEDIATE`), `AES-256-GCM` encryption at rest for sensitive settings/TOTP secrets, and hot online `VACUUM INTO` backups.
-8. **Tag-Only Versioning:** SemVer `v2.x.y` lives strictly in git tags injected via `-ldflags` into `internal/buildinfo` (zero hardcoded versions).
+7. **Zero-Trust SQLite & Secrets:** Separate read/write pools (`MaxOpenConns(1)` writer + `BEGIN IMMEDIATE`), `AES-256-GCM` encryption at rest for sensitive settings/TOTP secrets, and fail-closed full Control Plane backups (`VACUUM INTO` + `master.key` + `pki/*`, optional Argon2id + AES-256-GCM).
+8. **Tag-Only Versioning:** SemVer `v1.x.y` lives strictly in git tags injected via `-ldflags` into `internal/buildinfo` (zero hardcoded versions).
 9. **Clean OSS Fixtures:** Never commit private domains, real IPs, keys, or credentials; use RFC 5737 test ranges (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`).
+10. **Docs-Before-Release Gate:** Every feature commit or tagged OSS release MUST update user-facing and agent-facing docs (`README.md`, `README.ru.md`, `docs/`, `llms.txt`, `skills/nezia/SKILL.md`, `CHANGELOG.md`) and pass `npm --prefix docs run build` before tagging.
 
 ## Quality Gates (`Taskfile.yml`)
 

@@ -22,8 +22,9 @@ Nezia 2.0 embeds its Web Admin Panel directly inside the single `nezia` Go binar
 ## 2. Information Architecture (5 Primary Views)
 
 1. **Overview (`/`):**
-   - Host/Fleet health strip, active peers, online count, **calendar-month traffic** (resetting cleanly on the 1st of each month), and Inbox badge.
-   - Peer table with instant search, status/node filters, 1-click **New Config** (`Phone / PC` or `Amnis Router`, AWG 3.1+ or Xray Reality), Multi-QR modal, peer delegation/transfer, and curated **VPN Client Apps** launcher (`#1 DefaultVPN` → `#2 AmneziaVPN` → `#3 AmneziaWG` `.conf`-only notice → `#4 Amnis Router`).
+   - Interactive **Multi-Node Host Strip** (live CPU load, online peer count, and per-host monthly traffic; clicking a host scopes the entire dashboard to that node).
+   - Host-scoped KPI cards showing active clients, online count, and **calendar-month client traffic** (resetting cleanly on the 1st of each month, automatically excluding `infra`/backbone peers from double-counting), plus a **Top-5 monthly consumers** widget.
+   - Peer table with instant search, status/node/role filters (including a dedicated **`Infra (N)`** filter pill), 1-click **New Config** (`Client` or `Amnis Router`, AWG 3.1+ or Xray Reality), editable peer role in Peer Drawer (`Client / Amnis Router / Infrastructure`), Multi-QR modal, peer delegation/transfer, and curated **VPN Client Apps** launcher (`#1 DefaultVPN` → `#2 AmneziaVPN` → `#3 AmneziaWG` `.conf`-only notice → `#4 Amnis Router`).
 2. **Nodes & Relays (`/nodes`):**
    - Live CPU/RAM/Disk telemetry, discovered kernel/userspace/Docker VPN interfaces, public AWG parameters, D-47/AWG Security Audit checklist with 1-click **Harden Server**, 2-step TOFU SSH **Add Node** wizard, **Legacy AWG → 3.1+ Upgrade Modal**, and L4 Relay / Smart Entry ULM 2.0 script generators.
 3. **Inbox (`/inbox`):**
@@ -31,7 +32,7 @@ Nezia 2.0 embeds its Web Admin Panel directly inside the single `nezia` Go binar
 4. **Users (`/users`):**
    - Canonical user directory (`installation_uuid`), calendar-month traffic aggregation per user, peer ownership assignment, and API key rotation.
 5. **Settings (`/settings`):**
-   - Organized 2-column desktop layout grouped by concern: **Security & Auth** (password, sessions, TOTP 2FA), **Telegram Bot** (live toggle, `AES-256-GCM` token, admin IDs, `@your_nezia_bot` live status), **Updates & Protocol** (Control Plane & agent release tracker + `ExtraParams` bulk config migration), and **Maintenance** (hot online SQLite `VACUUM INTO` backups and audit log).
+   - Organized 2-column desktop layout grouped by concern: **Security & Auth** (password, sessions, TOTP 2FA), **Telegram Bot** (live toggle, `AES-256-GCM` token, admin IDs, `@your_nezia_bot` live status), **Updates & Protocol** (Control Plane & agent release tracker + `ExtraParams` bulk config migration), and **Maintenance** (full Control Plane Backup & Restore with optional Argon2id + AES-256-GCM encryption, manifest/integrity verification, automatic `pre-restore` snapshot, local server backups table, and audit log).
 
 ---
 

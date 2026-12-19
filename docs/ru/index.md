@@ -28,13 +28,13 @@ features:
     details: Трёхуровневый датаплейн (модуль ядра DKMS → userspace amneziawg-go 3.1+ → Nezia Lite Docker Safe-Merge) и безопасный параллельный переход со старого AWG < 3.1 без разрыва связи.
   - icon: ⚡
     title: Один статический бинарник (~20 МБ RAM)
-    details: Без PostgreSQL, Node.js и Docker Compose. Непривилегированный Control Plane (User=nezia), SQLite WAL с разделением пулов и шифрование секретов AES-256-GCM.
+    details: Без PostgreSQL, Node.js и Docker Compose. Непривилегированный Control Plane (User=nezia), SQLite WAL, шифрование секретов AES-256-GCM и промышленный зашифрованный бэкап/восстановление (Argon2id + AES-256-GCM).
   - icon: 🧭
     title: Nezia Helper без терминала
     details: Портативный помощник для Windows, macOS и Linux (без установки, без UAC, SSH только в RAM) — установка, Safe-Merge поверх AmneziaVPN, OTA-обновления и защищённый SSH-туннель к панели.
   - icon: 🖥️
     title: Встроенная Svelte 5 PWA панель
-    details: Тёмная/светлая тема, RU/EN, live SSE-телеметрия, календарный помесячный трафик, делегирование конфигов клиентам, Multi-QR и отзываемые ссылки /sub/<token>.
+    details: Тёмная/светлая тема, RU/EN, live SSE-телеметрия, полоса хостов, помесячный трафик и Top-5 потребителей (без учёта бэкбонов/infra), делегирование конфигов, Multi-QR и отзываемые ссылки /sub/<token>.
   - icon: 🌐
     title: Роутеры Amnis и L4-релеи
     details: Роутерный профиль (MTU=1340), /sub/<token>?format=json v2 с ETag/304, stateless L4 nftables-релеи, Smart Entry со списками Amnis ULM 2.0, Auto-Failover и AMNIS_S2S.

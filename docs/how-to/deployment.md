@@ -4,7 +4,7 @@ version: 2.0
 type: guide
 context: ci-cd-deployment
 tags: [deployment, systemd, sqlite, github-actions, release]
-last_audit: 2026-12-19
+last_audit: 2026-12-20
 ---
 
 # Deployment Guide (Nezia 2.0)
@@ -17,7 +17,7 @@ with an embedded Svelte 5 Web Admin Panel and pure-Go SQLite (WAL) storage.
 - [1-Command VDS Bootstrap](#1-command-vds-bootstrap)
 - [Privilege Separation](#privilege-separation)
 - [Nezia Lite (Zero-Downtime Adoption)](#nezia-lite-zero-downtime-adoption)
-- [Online Backups & Restore](#online-backups--restore)
+- [Encrypted Full Backups, Restore & Migration](#encrypted-full-backups-restore--migration)
 - [Migrating from Nezia 1.x (PostgreSQL)](#migrating-from-nezia-1x-postgresql)
 - [Release Pipeline & Verification](#release-pipeline--verification)
 
@@ -61,21 +61,52 @@ sudo nezia bootstrap --lite
 `sudo nezia uninstall --keep-vpn` removes Nezia cleanly while leaving the VPN
 container untouched.
 
-## Online Backups & Restore
+## Encrypted Full Backups, Restore & Migration
 
-SQLite WAL hot backups run via `VACUUM INTO` from the Web Admin Panel
-(*Settings → Maintenance → Run Backup Now*) or via `POST /api/v1/maintenance/backup`.
-Backups are stored in `/var/lib/nezia/backups/nezia-<timestamp>.db` (`0640`).
+Nezia provides a fail-closed, single-bundle Control Plane backup and restore workflow via the **Web Admin Panel** (*Settings → Maintenance*), **HTTP API** (`/api/v1/maintenance/backup*`), and **CLI** (`nezia backup`).
 
-To restore onto a clean host:
+Each bundle packages:
+- A consistent online SQLite snapshot (`VACUUM INTO`, zero downtime),
+- `/var/lib/nezia/master.key` (`AES-256-GCM` settings & TOTP sealing key),
+- `/var/lib/nezia/pki/*` (Control Plane mTLS CA & server TLS certificates), and
+- A SHA-256 `manifest.json` covering every archived file.
+
+### Optional Client-Side Encryption (`Argon2id + AES-256-GCM`)
+
+Supply a passphrase in the WebUI or `-passphrase` in the CLI to seal the entire bundle as `.nezia-backup.enc` (`NZBK1` format: Argon2id KDF `t=3, m=64 MiB, p=1` + `AES-256-GCM`). Local server backups under `/var/lib/nezia/backups/` are written with `0600` permissions and rotated automatically (retaining the latest 10 bundles plus all `pre-restore-*` safety snapshots).
+
+### CLI Backup, Verification & Restore
 
 ```bash
+# 1. Export an encrypted full Control Plane backup (no downtime)
+sudo -u nezia nezia backup export \
+  -data-dir /var/lib/nezia \
+  -passphrase "<strong-passphrase>" \
+  -out /var/lib/nezia/backups/nezia-prod.nezia-backup.enc
+
+# 2. Verify SHA-256 manifest + SQLite PRAGMA integrity_check before relying on a backup
+sudo -u nezia nezia backup verify \
+  -in /var/lib/nezia/backups/nezia-prod.nezia-backup.enc \
+  -passphrase "<strong-passphrase>"
+
+# 3. Restore on the same host or onto a fresh Control Plane server
+# Automatically creates a pre-restore-*.tar.gz safety snapshot first
 sudo systemctl stop nezia
-sudo cp /var/lib/nezia/backups/nezia-<timestamp>.db /var/lib/nezia/nezia.db
-sudo rm -f /var/lib/nezia/nezia.db-wal /var/lib/nezia/nezia.db-shm
-sudo chown nezia:nezia /var/lib/nezia/nezia.db
+sudo -u nezia nezia backup restore \
+  -data-dir /var/lib/nezia \
+  -in /var/lib/nezia/backups/nezia-prod.nezia-backup.enc \
+  -passphrase "<strong-passphrase>"
 sudo systemctl start nezia
 ```
+
+> **WebUI Restore:** Uploading a `.tar.gz` or `.nezia-backup.enc` bundle in *Settings → Maintenance* runs fail-closed verification first, displays the manifest summary (version, timestamp, file count), requires explicit confirmation, writes a `pre-restore` snapshot, and triggers a graceful service restart.
+
+### Zero-Downtime Control Plane Migration
+
+1. Export an encrypted bundle from the source Control Plane (WebUI or `nezia backup export`).
+2. Install `nezia` on the destination host (`install.sh`) and stop `nezia.service`.
+3. Restore the bundle (`nezia backup restore`) — database, users, peers, encrypted Telegram bot token, and mTLS CA/certificates transfer intact.
+4. Start `nezia.service` and point remote `nezia-agent` nodes' `NEZIA_ENDPOINT` to the new host (existing mTLS client certificates remain valid because the CA is preserved).
 
 ## Migrating from Nezia 1.x (PostgreSQL)
 
@@ -89,7 +120,7 @@ nezia migrate-pg --pg-dsn "postgres://..." --sqlite /var/lib/nezia/nezia.db
 
 ## Release Pipeline & Verification
 
-Tagged releases (`v2.*`) are built by GitHub Actions using **GoReleaser v2**
+Tagged releases (`v1.*`) are built by GitHub Actions using **GoReleaser v2**
 (`linux/amd64`, `linux/arm64`, `.tar.gz`, `.deb`, `.rpm`) with:
 
 - SHA-256 `checksums.txt`,

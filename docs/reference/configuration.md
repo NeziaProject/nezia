@@ -7,7 +7,7 @@ description: Runtime flags, environment variables, systemd units, SQLite WAL sto
 
 Nezia 2.0 ships as two static Go binaries (`CGO_ENABLED=0`, zero runtime dependencies):
 
-- **`nezia`** — Control Plane (`nezia serve`), local privilege-separated agent (`nezia agent`), and operator CLI (`bootstrap`, `status`, `update`, `setup-token`, `enrol-ssh`, `migrate-pg`, `uninstall`, `version`).
+- **`nezia`** — Control Plane (`nezia serve`), local privilege-separated agent (`nezia agent`), and operator CLI (`bootstrap`, `backup`, `status`, `doctor`, `update`, `setup-token`, `enrol-ssh`, `migrate-pg`, `uninstall`, `version`).
 - **`nezia-agent`** — pull-only edge agent for remote Exit, Entry, or Relay nodes.
 
 There is **no `.env` file, no PostgreSQL server, and no external Docker Compose stack** required.
@@ -60,7 +60,12 @@ nezia status
 sudo nezia setup-token -ttl 30
 
 # Fail-closed SHA-256 OTA update with binary self-check & automatic rollback
-sudo nezia update [--dry-run] [--version v2.x.y] [--binary nezia|nezia-agent]
+sudo nezia update [--dry-run] [--version v1.x.y] [--binary nezia|nezia-agent]
+
+# Export, verify, or restore a full Control Plane bundle (SQLite + master.key + PKI)
+sudo -u nezia nezia backup export [-data-dir /var/lib/nezia] [-passphrase "..."] [-out backup.nezia-backup.enc]
+sudo -u nezia nezia backup verify -in backup.nezia-backup.enc [-passphrase "..."]
+sudo -u nezia nezia backup restore -in backup.nezia-backup.enc [-data-dir /var/lib/nezia] [-passphrase "..."]
 
 # Clean uninstall (preserves active VPN tunnels when --keep-vpn is passed)
 sudo nezia uninstall --keep-vpn [--purge-data]
@@ -77,11 +82,11 @@ Remote nodes run `nezia-agent` (zero inbound management ports — outbound HTTPS
 
 | Flag | Environment Variable | Default | Purpose |
 | :--- | :--- | :--- | :--- |
-| `-endpoint` | `NEZIA_ENDPOINT` | — | Control Plane URL (`unix:///run/nezia/agent.sock` locally, or `https://<host>:8443` over mTLS). |
+| `-endpoint` | `NEZIA_ENDPOINT` (fallback: `NEZIA_AGENT_MP_ENDPOINT`) | — | Control Plane URL (`unix:///run/nezia/agent.sock` locally, or `https://<host>:8443` over mTLS). |
 | `-token` | `NEZIA_AGENT_TOKEN` | — | Per-node bearer credential (`0600` in `/etc/nezia/agent.env`). |
-| `-ca-cert` | `NEZIA_CA_CERT` | — | Control Plane mTLS CA certificate path (for remote nodes). |
-| `-client-cert` | `NEZIA_CLIENT_CERT` | — | Per-node mTLS client certificate path. |
-| `-client-key` | `NEZIA_CLIENT_KEY` | — | Per-node mTLS client private key path. |
+| `-ca-cert` | `NEZIA_CA_CERT` (fallback: `NEZIA_AGENT_CA_CERT`) | — | Control Plane mTLS CA certificate path (for remote nodes). |
+| `-client-cert` | `NEZIA_CLIENT_CERT` (fallback: `NEZIA_AGENT_CLIENT_CERT`) | — | Per-node mTLS client certificate path. |
+| `-client-key` | `NEZIA_CLIENT_KEY` (fallback: `NEZIA_AGENT_CLIENT_KEY`) | — | Per-node mTLS client private key path. |
 | `-poll` | — | `30` | Default reconciliation poll interval in seconds (overridden by Control Plane). |
 
 ---
@@ -90,5 +95,5 @@ Remote nodes run `nezia-agent` (zero inbound management ports — outbound HTTPS
 
 - `/etc/systemd/system/nezia.service` — unprivileged `User=nezia`, hardened with `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`.
 - `/etc/systemd/system/nezia-agent.service` — dataplane reconciler holding strictly the capabilities needed for `amneziawg` / `nftables` / Docker adoption.
-- `/var/lib/nezia/backups/` — hot online SQLite `VACUUM INTO` snapshots triggered via **Settings → Backup** or `POST /api/v1/maintenance/backup`.
-- **Tag-Only Versioning:** Version strings (`v2.x.y`) are injected strictly via `-ldflags` from Git tags into `internal/buildinfo` and are never hardcoded in config files.
+- `/var/lib/nezia/backups/` — full Control Plane backup bundles (`*.tar.gz` and Argon2id + AES-256-GCM encrypted `*.nezia-backup.enc`, `0600`, auto-rotated to 10 + `pre-restore-*` snapshots) managed via **Settings → Maintenance**, `/api/v1/maintenance/backup*`, or `nezia backup`.
+- **Tag-Only Versioning:** Version strings (`v1.x.y`) are injected strictly via `-ldflags` from Git tags into `internal/buildinfo` and are never hardcoded in config files.

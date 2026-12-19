@@ -28,13 +28,13 @@ features:
     details: Three-tier dataplane (kernel DKMS → userspace amneziawg-go 3.1+ → Nezia Lite Docker Safe-Merge) with zero-downtime parallel upgrade from legacy AWG < 3.1.
   - icon: ⚡
     title: Single Static Binary (~20 MB RAM)
-    details: Zero PostgreSQL, zero Node.js, zero Docker Compose required. Unprivileged Control Plane (User=nezia) paired with split-pool SQLite WAL and AES-256-GCM encrypted settings.
+    details: Zero PostgreSQL, zero Node.js, zero Docker Compose required. Unprivileged Control Plane (User=nezia), split-pool SQLite WAL, AES-256-GCM secrets, and single-bundle Argon2id encrypted backup/restore.
   - icon: 🧭
     title: Zero-Terminal Nezia Helper
     details: Portable desktop companion for Windows, macOS, and Linux (no install, no UAC, RAM-only SSH) for 1-click install, Safe-Merge, OTA updates, and encrypted SSH panel tunnels.
   - icon: 🖥️
     title: Embedded Svelte 5 Progressive PWA
-    details: Obsidian & Gold Dark/Light themes, RU/EN localization, live SSE telemetry, calendar-month traffic accounting, peer delegation, Multi-QR, and revocable /sub/<token> delivery.
+    details: Obsidian & Gold Dark/Light themes, RU/EN localization, live SSE telemetry, multi-node Host Strip, calendar-month traffic & Top-5 consumers (excluding infra/backbones), peer delegation, Multi-QR, and revocable /sub/<token> delivery.
   - icon: 🌐
     title: Native Amnis Router & L4 Relays
     details: Dedicated router peer profile (MTU=1340), /sub/<token>?format=json v2 with ETag/304, stateless nftables L4 Relays, Smart Entry ULM 2.0 scripts, failover, and AMNIS_S2S.
