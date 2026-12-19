@@ -34,13 +34,15 @@ const (
 	PeerOriginAdopted PeerOrigin = "adopted"
 )
 
-// DeviceType distinguishes regular client devices from home routers (e.g. Amnis).
+// DeviceType distinguishes regular client devices, home routers (e.g. Amnis),
+// and infrastructure/backbone tunnels (excluded from client traffic totals).
 type DeviceType string
 
 // Supported client device profiles.
 const (
 	DeviceStandard DeviceType = "standard"
 	DeviceRouter   DeviceType = "router"
+	DeviceInfra    DeviceType = "infra"
 )
 
 // Peer represents a single VPN client configuration on a node interface.

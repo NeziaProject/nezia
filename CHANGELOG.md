@@ -4,6 +4,19 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-20
+
+### Added
+
+- **Industrial Full Control Plane Backup & Restore:** single portable bundle (`nezia.db` online `VACUUM INTO` snapshot + `master.key` + `pki/*` + SHA-256 `manifest.json`) with optional **Argon2id + AES-256-GCM** passphrase encryption (`.nezia-backup.enc`), fail-closed SHA-256 + SQLite `PRAGMA integrity_check` verification, automatic `pre-restore` rollback snapshot, local backup rotation, CLI (`nezia backup export|verify|restore`), and 1-click WebUI export/verify/restore in *Settings → Maintenance*.
+- **Dashboard Host Breakdown & Top-5 Consumers:** interactive multi-node host strip (live CPU, online count, and per-host calendar-month traffic), host-scoped KPIs excluding `infra`/backbone tunnels from client traffic double-counting, and a Top-5 monthly consumers card.
+- **Infrastructure Peer Classification (`device_type=infra`) & Native `.conf` Comment Parsing:** separates backbone/router trunks from end-user client devices (dedicated `Infra` filter tab, excluded from per-user client totals, editable in Peer Drawer) and reads native `# comment` peer names on Safe-Merge adoption.
+
+### Fixed
+
+- **Safe-Merge Owner Selection:** `ensureDefaultOwner` now strictly selects an admin account (`is_admin=true`) instead of the most recently created user.
+- **Legacy Agent Env Compatibility:** `nezia-agent` now accepts legacy `NEZIA_AGENT_MP_ENDPOINT` and `NEZIA_AGENT_{CA,CLIENT}_*` environment variables alongside `NEZIA_*` for seamless upgrades from `v0.10.x`.
+
 ## [1.0.0] - 2026-12-20
 
 ### Added

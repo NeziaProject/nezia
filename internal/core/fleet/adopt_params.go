@@ -197,3 +197,16 @@ func primaryAWGInterfaceName(raw json.RawMessage) string {
 	}
 	return "awg0"
 }
+
+func classifyAdoptedDeviceType(role domain.NodeRole, allowedIPs string) domain.DeviceType {
+	if role == domain.NodeRoleExit || role == domain.NodeRoleRelay {
+		return domain.DeviceInfra
+	}
+	for _, part := range strings.Split(allowedIPs, ",") {
+		p := strings.TrimSpace(part)
+		if p != "" && !strings.HasSuffix(p, "/32") && !strings.HasSuffix(p, "/128") {
+			return domain.DeviceInfra
+		}
+	}
+	return domain.DeviceStandard
+}

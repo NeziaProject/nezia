@@ -61,14 +61,23 @@ func runDoctor(stdout, stderr io.Writer) int {
 	return 0
 }
 
+func envFirst(keys ...string) string {
+	for _, k := range keys {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func runAgent(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nezia-agent", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	endpoint := fs.String("endpoint", os.Getenv("NEZIA_ENDPOINT"), "Management Plane URL or unix:///path/to/agent.sock")
+	endpoint := fs.String("endpoint", envFirst("NEZIA_ENDPOINT", "NEZIA_AGENT_MP_ENDPOINT"), "Management Plane URL or unix:///path/to/agent.sock")
 	token := fs.String("token", os.Getenv("NEZIA_AGENT_TOKEN"), "Node authentication token")
-	caCert := fs.String("ca-cert", os.Getenv("NEZIA_CA_CERT"), "mTLS CA certificate path")
-	clientCert := fs.String("client-cert", os.Getenv("NEZIA_CLIENT_CERT"), "mTLS client certificate path")
-	clientKey := fs.String("client-key", os.Getenv("NEZIA_CLIENT_KEY"), "mTLS client key path")
+	caCert := fs.String("ca-cert", envFirst("NEZIA_CA_CERT", "NEZIA_AGENT_CA_CERT"), "mTLS CA certificate path")
+	clientCert := fs.String("client-cert", envFirst("NEZIA_CLIENT_CERT", "NEZIA_AGENT_CLIENT_CERT"), "mTLS client certificate path")
+	clientKey := fs.String("client-key", envFirst("NEZIA_CLIENT_KEY", "NEZIA_AGENT_CLIENT_KEY"), "mTLS client key path")
 	pollSec := fs.Int("poll", 30, "Default poll interval in seconds")
 	logLevel := fs.String("log-level", "info", "Log level (debug|info|warn|error)")
 	if err := fs.Parse(args); err != nil {

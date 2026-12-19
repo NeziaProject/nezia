@@ -57,6 +57,7 @@ func runServe(args []string, stderr io.Writer) int {
 		VPNGatewayAddr: *vpnAddr,
 		PublicDomain:   strings.TrimSpace(*domainName),
 		MTLSAddr:       strings.TrimSpace(*mtlsAddr),
+		DataDir:        *dataDir,
 		CertCacheDir:   filepath.Join(*dataDir, "certs"),
 		PKIDir:         filepath.Join(*dataDir, "pki"),
 		BackupDir:      filepath.Join(*dataDir, "backups"),
@@ -67,6 +68,7 @@ func runServe(args []string, stderr io.Writer) int {
 	botMgr := tgbot.NewManager(db, sealer, nil, nil, bus, log)
 	srv.SetBotReloadHook(botMgr.Reload)
 	srv.SetPeerDeliverHook(botMgr.NotifyPeerTransferred)
+	srv.SetRestartHook(stop)
 	srv.SetBotStatusProvider(func() httpapi.BotStatus {
 		st := botMgr.Status()
 		return httpapi.BotStatus{

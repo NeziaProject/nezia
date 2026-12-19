@@ -149,7 +149,7 @@ export interface Peer {
   name: string;
   status: 'active' | 'provisioning' | 'disabled' | 'expired';
   origin: 'managed' | 'adopted';
-  device_type: 'standard' | 'router';
+  device_type: 'standard' | 'router' | 'infra';
   public_key?: string;
   allowed_ips?: string;
   routed_cidrs?: string;
@@ -375,6 +375,24 @@ export interface MigrateSummary {
   migrated: number;
   skipped: number;
   total: number;
+}
+
+export interface BackupFileInfo {
+  name: string;
+  size_bytes: number;
+  encrypted: boolean;
+  created_at: string;
+}
+
+export interface BackupManifest {
+  format_version: number;
+  created_at: string;
+  nezia_version: string;
+  encrypted: boolean;
+  files: Record<string, string>;
+  nodes_count?: number;
+  peers_count?: number;
+  users_count?: number;
 }
 
 export interface SystemUpdatesResponse {

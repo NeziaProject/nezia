@@ -37,6 +37,7 @@ type Config struct {
 	PublicDomain    string // Optional Let's Encrypt ACME domain
 	MTLSAddr        string // Optional On-Demand Fleet mTLS bind (e.g. :8443)
 	CertCacheDir    string
+	DataDir         string
 	PKIDir          string
 	BackupDir       string
 	SecureCookie    bool
@@ -69,6 +70,7 @@ type Server struct {
 	onBotCfg      func(ctx context.Context)
 	botStatus     func() BotStatus
 	onPeerDeliver func(ctx context.Context, peer *domain.Peer, target *domain.User)
+	onRestart     func()
 }
 
 // New constructs a Server wired to core services and storage.

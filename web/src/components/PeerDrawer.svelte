@@ -28,6 +28,7 @@
   let publicBaseUrl = $state('');
   let editName = $state('');
   let editCidrs = $state('');
+  let editDeviceType = $state<'standard' | 'router' | 'infra'>('standard');
   let transferUserId = $state('');
   let transferTgId = $state('');
   let transferNotify = $state(true);
@@ -49,6 +50,7 @@
       detail = initialDetail;
       editName = initialDetail.peer.name;
       editCidrs = initialDetail.peer.routed_cidrs ?? '';
+      editDeviceType = initialDetail.peer.device_type ?? 'standard';
       drawerTab = initialDetail.peer.device_type === 'router' ? 'amnis' : 'client';
     }
     void load(id);
@@ -62,6 +64,7 @@
       publicBaseUrl = (cfg.settings?.['public_base_url'] ?? '').replace(/\/+$/, '');
       editName = d.peer.name;
       editCidrs = d.peer.routed_cidrs ?? '';
+      editDeviceType = d.peer.device_type ?? 'standard';
       if (!initialDetail && d.peer.device_type === 'router') {
         drawerTab = 'amnis';
       }
@@ -121,6 +124,7 @@
     try {
       const updated = await api.patchPeer(detail.peer.id, {
         name: editName.trim(),
+        device_type: editDeviceType,
         routed_cidrs: editCidrs.trim(),
       });
       detail = { ...detail, peer: updated };
@@ -383,6 +387,17 @@
           <label for="drawer-name">{app.t('col_name')}</label>
           <div class="row">
             <input id="drawer-name" class="input" bind:value={editName} />
+            <button type="button" class="btn" disabled={busy} onclick={saveMeta}>{app.t('save')}</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="drawer-dtype">{app.lang === 'ru' ? 'Тип пира' : 'Peer Role'}</label>
+          <div class="row">
+            <select id="drawer-dtype" class="select" bind:value={editDeviceType}>
+              <option value="standard">{app.lang === 'ru' ? 'Клиент (телефон / ПК)' : 'Client (Phone / PC)'}</option>
+              <option value="router">{app.lang === 'ru' ? 'Роутер Amnis' : 'Amnis Router'}</option>
+              <option value="infra">{app.lang === 'ru' ? 'Инфраструктура / Бэкбон' : 'Infrastructure / Backbone'}</option>
+            </select>
             <button type="button" class="btn" disabled={busy} onclick={saveMeta}>{app.t('save')}</button>
           </div>
         </div>

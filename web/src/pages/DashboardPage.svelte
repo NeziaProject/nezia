@@ -21,7 +21,8 @@
   let snapshots = $state<TrafficSnapshot[]>([]);
   let chartDays = $state<7 | 30>(30);
   let query = $state('');
-  let filter = $state<'all' | 'online' | 'active' | 'provisioning' | 'disabled'>('all');
+  let selectedNodeId = $state<string>('all');
+  let filter = $state<'all' | 'online' | 'active' | 'provisioning' | 'disabled' | 'infra'>('all');
   let sortBy = $state<SortKey>('handshake');
   let sortDir = $state<'asc' | 'desc'>('desc');
   let createOpen = $state(false);
@@ -103,11 +104,60 @@
   const userById = $derived(new Map(users.map((u) => [u.id, u])));
   const multiNode = $derived(nodes.length >= 2);
   const onlineNodes = $derived(nodes.filter((n) => n.status === 'active').length);
-  const activePeers = $derived(peers.filter((p) => p.status === 'active').length);
-  const onlinePeers = $derived(peers.filter(isPeerOnline).length);
-  const monthRx = $derived(peers.reduce((acc, p) => acc + (p.month_rx ?? 0), 0));
-  const monthTx = $derived(peers.reduce((acc, p) => acc + (p.month_tx ?? 0), 0));
+  const selectedNode = $derived(selectedNodeId === 'all' ? null : (nodeById.get(selectedNodeId) ?? null));
+  const infraPeersCount = $derived(
+    peers.filter((p) => p.device_type === 'infra' && (selectedNodeId === 'all' || p.node_id === selectedNodeId)).length,
+  );
+  const scopedPeers = $derived.by(() => {
+    const byNode = selectedNodeId === 'all' ? peers : peers.filter((p) => p.node_id === selectedNodeId);
+    // In fleet-wide view, exclude infrastructure/backbone peers to avoid double-counting exit backbones.
+    if (selectedNodeId === 'all') {
+      return byNode.filter((p) => p.device_type !== 'infra');
+    }
+    // On an explicit exit/relay node, show all peers; on client nodes, focus KPIs on non-infra peers if any exist.
+    const nonInfra = byNode.filter((p) => p.device_type !== 'infra');
+    return nonInfra.length > 0 ? nonInfra : byNode;
+  });
+  const activePeers = $derived(scopedPeers.filter((p) => p.status === 'active').length);
+  const onlinePeers = $derived(scopedPeers.filter(isPeerOnline).length);
+  const monthRx = $derived(scopedPeers.reduce((acc, p) => acc + (p.month_rx ?? 0), 0));
+  const monthTx = $derived(scopedPeers.reduce((acc, p) => acc + (p.month_tx ?? 0), 0));
   const monthLabel = $derived(formatMonthLabel(trafficMonth, app.lang));
+  const scopeLabel = $derived(
+    selectedNode
+      ? selectedNode.name
+      : (app.lang === 'ru' ? 'Клиенты' : 'Clients'),
+  );
+
+  const nodeStats = $derived.by(() =>
+    nodes.map((n) => {
+      const np = peers.filter((p) => p.node_id === n.id);
+      const clientOnly = np.filter((p) => p.device_type !== 'infra');
+      const basis = clientOnly.length > 0 ? clientOnly : np;
+      const rx = basis.reduce((a, p) => a + (p.month_rx ?? 0), 0);
+      const tx = basis.reduce((a, p) => a + (p.month_tx ?? 0), 0);
+      return {
+        node: n,
+        online: basis.filter(isPeerOnline).length,
+        total: basis.length,
+        infraCount: np.length - clientOnly.length,
+        monthTotal: rx + tx,
+      };
+    }),
+  );
+
+  const topPeers = $derived.by(() => {
+    const sorted = [...scopedPeers]
+      .filter((p) => (p.month_rx ?? 0) + (p.month_tx ?? 0) > 0)
+      .sort((a, b) => (b.month_rx ?? 0) + (b.month_tx ?? 0) - ((a.month_rx ?? 0) + (a.month_tx ?? 0)))
+      .slice(0, 5);
+    const maxBytes = sorted.length > 0 ? (sorted[0]!.month_rx ?? 0) + (sorted[0]!.month_tx ?? 0) : 1;
+    return sorted.map((p) => ({
+      peer: p,
+      total: (p.month_rx ?? 0) + (p.month_tx ?? 0),
+      pct: Math.max(4, Math.round((((p.month_rx ?? 0) + (p.month_tx ?? 0)) / Math.max(1, maxBytes)) * 100)),
+    }));
+  });
 
   function ownerLabel(userId: string): string {
     const u = userById.get(userId);
@@ -150,8 +200,17 @@
   const filteredPeers = $derived.by(() => {
     const q = query.trim().toLowerCase();
     const list = peers.filter((p) => {
-      if (filter === 'online' && !isPeerOnline(p)) return false;
-      if (filter !== 'all' && filter !== 'online' && p.status !== filter) return false;
+      if (selectedNodeId !== 'all' && p.node_id !== selectedNodeId) return false;
+      if (filter === 'infra') {
+        if (p.device_type !== 'infra') return false;
+      } else {
+        // Hide infra/backbone tunnels from client tabs unless viewing an exit/relay node with only infra peers.
+        if (p.device_type === 'infra' && !(selectedNode && (selectedNode.role === 'exit' || selectedNode.role === 'relay'))) {
+          return false;
+        }
+        if (filter === 'online' && !isPeerOnline(p)) return false;
+        if (filter !== 'all' && filter !== 'online' && p.status !== filter) return false;
+      }
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
@@ -254,15 +313,59 @@
     </div>
   {/if}
 
+  <!-- Interactive Host Selector & Live Node Health Strip -->
+  {#if multiNode}
+    <section class="host-strip" aria-label="Host breakdown">
+      <button
+        type="button"
+        class="host-chip"
+        class:active={selectedNodeId === 'all'}
+        onclick={() => (selectedNodeId = 'all')}
+      >
+        <div class="row-between" style="gap:6px">
+          <strong>{app.lang === 'ru' ? 'Все клиенты' : 'All Clients'}</strong>
+          <span class="badge badge-ok">{onlineNodes}/{nodes.length}</span>
+        </div>
+        <div class="mono muted" style="font-size:11.5px">
+          {app.lang === 'ru' ? 'Без бэкбонов' : 'Excl. backbones'}
+        </div>
+      </button>
+      {#each nodeStats as ns (ns.node.id)}
+        <button
+          type="button"
+          class="host-chip"
+          class:active={selectedNodeId === ns.node.id}
+          onclick={() => (selectedNodeId = selectedNodeId === ns.node.id ? 'all' : ns.node.id)}
+        >
+          <div class="row-between" style="gap:6px">
+            <div class="row" style="gap:6px;min-width:0">
+              <span class="status-dot" class:ok={ns.node.status === 'active'}></span>
+              <strong class="truncate">{ns.node.name}</strong>
+            </div>
+            <span class="badge">{ns.node.role}</span>
+          </div>
+          <div class="row-between mono muted" style="font-size:11.5px;gap:8px">
+            <span>{ns.online}/{ns.total} on · {formatBytes(ns.monthTotal)}</span>
+            {#if ns.node.last_audit?.system?.cpu_percent !== undefined}
+              <span>{Math.round(ns.node.last_audit.system.cpu_percent)}% CPU</span>
+            {/if}
+          </div>
+        </button>
+      {/each}
+    </section>
+  {/if}
+
   <!-- 4-card Telemetry KPI Strip -->
   <section class="grid-kpi" aria-label="Key metrics">
     <button type="button" class="card kpi-card" onclick={() => (filter = 'all')}>
       <div class="kpi-head">
-        <span class="kpi-label">{app.t('kpi_active_peers')}</span>
+        <span class="kpi-label">{app.t('kpi_active_peers')} · {scopeLabel}</span>
         <span class="kpi-ico"><Icon name="users" size={16} /></span>
       </div>
       <div class="kpi-val mono">{activePeers}</div>
-      <div class="kpi-sub mono muted">{peers.length} total</div>
+      <div class="kpi-sub mono muted">
+        {scopedPeers.length} {app.lang === 'ru' ? 'клиент.' : 'client'}{infraPeersCount > 0 ? ` · +${infraPeersCount} infra` : ''}
+      </div>
     </button>
 
     <button type="button" class="card kpi-card kpi-ok" onclick={() => (filter = filter === 'online' ? 'all' : 'online')}>
@@ -276,7 +379,7 @@
 
     <div class="card kpi-card">
       <div class="kpi-head">
-        <span class="kpi-label">{app.t('kpi_traffic_30d')} · {monthLabel}</span>
+        <span class="kpi-label">{scopeLabel} · {monthLabel}</span>
         <span class="kpi-ico tone-rx"><Icon name="traffic" size={16} /></span>
       </div>
       <div class="kpi-val mono tone-rx">{formatBytes(monthRx + monthTx)}</div>
@@ -311,8 +414,31 @@
     </div>
   {/if}
 
-  <div class="card">
-    <TrafficChart {snapshots} days={chartDays} onchangedays={changeChartDays} />
+  <div class="insights-grid">
+    <div class="card">
+      <TrafficChart {snapshots} days={chartDays} onchangedays={changeChartDays} />
+    </div>
+    {#if topPeers.length > 0}
+      <div class="card stack" style="gap:10px">
+        <div class="row-between">
+          <strong style="font-size:13.5px">
+            {app.lang === 'ru' ? `Топ-5 за ${monthLabel}` : `Top 5 · ${monthLabel}`}
+          </strong>
+          <span class="mono muted" style="font-size:11.5px">{scopeLabel}</span>
+        </div>
+        <div class="stack" style="gap:8px">
+          {#each topPeers as item (item.peer.id)}
+            <button type="button" class="top-row" onclick={() => openPeer(item.peer.id)}>
+              <div class="row-between" style="gap:8px">
+                <span class="truncate" style="font-size:12.5px;font-weight:500">{item.peer.name}</span>
+                <span class="mono" style="font-size:12px;color:var(--rx);flex-shrink:0">{formatBytes(item.total)}</span>
+              </div>
+              <div class="top-bar-track"><div class="top-bar-fill" style={`width:${item.pct}%`}></div></div>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </div>
 
   <!-- Peers Table (Desktop) + Sortable Peer Cards (Mobile) -->
@@ -328,6 +454,11 @@
             {app.t(`filter_${f}`)}
           </button>
         {/each}
+        {#if infraPeersCount > 0}
+          <button type="button" class="pill" class:active={filter === 'infra'} onclick={() => (filter = 'infra')}>
+            {app.lang === 'ru' ? 'Инфра' : 'Infra'} ({infraPeersCount})
+          </button>
+        {/if}
       </div>
     </div>
 
@@ -602,9 +733,49 @@
     border: 1px solid rgba(239, 68, 68, 0.55);
     background: rgba(239, 68, 68, 0.08);
   }
+  .host-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+  }
+  .host-chip {
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--fg-primary);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+    min-width: 0;
+  }
+  .host-chip:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+  .host-chip.active { border-color: var(--accent); background: var(--accent-soft); }
+  .insights-grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
+  .top-row {
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--fg-primary);
+    padding: 3px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    cursor: pointer;
+  }
+  .top-row:hover { opacity: 0.85; }
+  .top-bar-track { height: 5px; border-radius: 999px; background: var(--bg-elevated); overflow: hidden; }
+  .top-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
 
   @media (min-width: 768px) {
     .mobile-sort, .mobile-peers { display: none; }
     .desktop-peers { display: block; }
+  }
+  @media (min-width: 1024px) {
+    .insights-grid { grid-template-columns: 2fr 1fr; }
   }
 </style>

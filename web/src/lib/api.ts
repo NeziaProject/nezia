@@ -2,6 +2,8 @@ import type {
   AdminAccount,
   AuditLog,
   AWG31UpgradePlan,
+  BackupFileInfo,
+  BackupManifest,
   BotStatus,
   ClientAppsResponse,
   FleetEvent,
@@ -199,7 +201,7 @@ export const api = {
     expiry_days?: number;
   }) => request<PeerDetailResponse>('/api/v1/peers', { method: 'POST', body }),
   getPeer: (id: string) => request<PeerDetailResponse>(`/api/v1/peers/${encodeURIComponent(id)}`),
-  patchPeer: (id: string, body: { name?: string; status?: string; routed_cidrs?: string }) =>
+  patchPeer: (id: string, body: { name?: string; status?: string; device_type?: 'standard' | 'router' | 'infra'; routed_cidrs?: string }) =>
     request<Peer>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deletePeer: (id: string) =>
     request<{ ok: boolean }>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -257,6 +259,65 @@ export const api = {
     request<{ ok: boolean }>('/api/v1/settings', { method: 'PUT', body: settings }),
   botStatus: () => request<BotStatus>('/api/v1/bot/status'),
   backupNow: () => request<{ backup: string }>('/api/v1/maintenance/backup', { method: 'POST' }),
+  listBackups: () => request<{ backups: BackupFileInfo[] }>('/api/v1/maintenance/backups'),
+  deleteBackup: (name: string) =>
+    request<{ ok: boolean }>(`/api/v1/maintenance/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  exportBackup: async (passphrase: string): Promise<{ blob: Blob; filename: string }> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const res = await fetch('/api/v1/maintenance/backup/export', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ passphrase }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new ApiError(res.status, err.error || `HTTP ${res.status}`);
+    }
+    const filename = res.headers.get('X-Nezia-Backup-Filename') || 'nezia-backup.tar.gz';
+    return { blob: await res.blob(), filename };
+  },
+  verifyBackup: async (file: File, passphrase: string): Promise<{ valid: boolean; manifest: BackupManifest }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (passphrase) fd.append('passphrase', passphrase);
+    const headers: Record<string, string> = {};
+    if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const res = await fetch('/api/v1/maintenance/backup/verify', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: fd,
+    });
+    const data = (await res.json().catch(() => ({}))) as { valid?: boolean; manifest?: BackupManifest; error?: string };
+    if (!res.ok) throw new ApiError(res.status, data.error || `HTTP ${res.status}`);
+    return { valid: Boolean(data.valid), manifest: data.manifest! };
+  },
+  restoreBackup: async (
+    file: File,
+    passphrase: string
+  ): Promise<{ restored: boolean; restarting: boolean; manifest: BackupManifest }> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    if (passphrase) fd.append('passphrase', passphrase);
+    const headers: Record<string, string> = {};
+    if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+    const res = await fetch('/api/v1/maintenance/backup/restore', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: fd,
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      restored?: boolean;
+      restarting?: boolean;
+      manifest?: BackupManifest;
+      error?: string;
+    };
+    if (!res.ok) throw new ApiError(res.status, data.error || `HTTP ${res.status}`);
+    return { restored: Boolean(data.restored), restarting: Boolean(data.restarting), manifest: data.manifest! };
+  },
   systemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates'),
   checkSystemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates/check', { method: 'POST' }),
 };

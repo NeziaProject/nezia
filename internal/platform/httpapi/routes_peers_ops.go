@@ -60,6 +60,7 @@ func (s *Server) handlePatchPeer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name        *string `json:"name"`
 		Status      *string `json:"status"`
+		DeviceType  *string `json:"device_type"`
 		RoutedCIDRs *string `json:"routed_cidrs"`
 	}
 	if err = decodeJSON(r, &req); err != nil {
@@ -69,6 +70,14 @@ func (s *Server) handlePatchPeer(w http.ResponseWriter, r *http.Request) {
 	needReconcile := false
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		peer.Name = strings.TrimSpace(*req.Name)
+	}
+	if req.DeviceType != nil {
+		dt := domain.DeviceType(strings.ToLower(strings.TrimSpace(*req.DeviceType)))
+		if dt != domain.DeviceStandard && dt != domain.DeviceRouter && dt != domain.DeviceInfra {
+			writeError(w, http.StatusBadRequest, "device_type must be standard, router, or infra")
+			return
+		}
+		peer.DeviceType = dt
 	}
 	if req.Status != nil {
 		peer.Status = domain.PeerStatus(*req.Status)

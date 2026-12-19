@@ -59,6 +59,7 @@ func (d *DB) ListUserMonthlyTraffic(ctx context.Context, month string) (map[stri
 		SELECT p.user_id, COUNT(p.id), COALESCE(SUM(m.rx_bytes), 0), COALESCE(SUM(m.tx_bytes), 0)
 		FROM peers p
 		LEFT JOIN peer_traffic_monthly m ON m.peer_id = p.id AND m.month = ?
+		WHERE p.device_type != 'infra'
 		GROUP BY p.user_id`, month)
 	if err != nil {
 		return nil, err

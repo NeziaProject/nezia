@@ -48,6 +48,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cli.RunStatus(args[1:], stdout, stderr)
 	case "update":
 		return cli.RunUpdate(args[1:], stdout, stderr)
+	case "backup":
+		return cli.RunBackup(args[1:], stdout, stderr)
 	case "enrol-ssh":
 		return cli.RunEnrolSSH(args[1:], stdout, stderr)
 	case "migrate-pg":

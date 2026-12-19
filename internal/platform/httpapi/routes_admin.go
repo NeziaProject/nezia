@@ -34,6 +34,12 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/v1/settings", s.requireAdmin(s.handleUpdateSettings))
 	mux.HandleFunc("GET /api/v1/bot/status", s.requireAdmin(s.handleBotStatus))
 	mux.HandleFunc("POST /api/v1/maintenance/backup", s.requireAdmin(s.handleBackupNow))
+	mux.HandleFunc("GET /api/v1/maintenance/backups", s.requireAdmin(s.handleListBackups))
+	mux.HandleFunc("GET /api/v1/maintenance/backups/{name}", s.requireAdmin(s.handleDownloadBackup))
+	mux.HandleFunc("DELETE /api/v1/maintenance/backups/{name}", s.requireAdmin(s.handleDeleteBackup))
+	mux.HandleFunc("POST /api/v1/maintenance/backup/export", s.requireAdmin(s.handleExportBackup))
+	mux.HandleFunc("POST /api/v1/maintenance/backup/verify", s.requireAdmin(s.handleVerifyBackup))
+	mux.HandleFunc("POST /api/v1/maintenance/backup/restore", s.requireAdmin(s.handleRestoreBackup))
 	mux.HandleFunc("GET /api/v1/system/updates", s.requireAdmin(s.handleSystemUpdates))
 	mux.HandleFunc("POST /api/v1/system/updates/check", s.requireAdmin(s.handleSystemUpdatesCheck))
 }

@@ -60,10 +60,21 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 		trimmed := strings.TrimSpace(raw)
 		if strings.HasPrefix(trimmed, "#") {
 			c := strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
+			if c == "" || strings.HasPrefix(c, "-") || strings.HasPrefix(c, "=") {
+				continue
+			}
 			for _, pfx := range []string{"Name =", "Name:", "Client =", "Client:"} {
 				if strings.HasPrefix(c, pfx) {
-					pendingName = strings.TrimSpace(strings.TrimPrefix(c, pfx))
+					c = strings.TrimSpace(strings.TrimPrefix(c, pfx))
+					break
 				}
+			}
+			if section == "[peer]" && cur != nil {
+				if cur.ClientName == "" && !isBoilerplateComment(c) {
+					cur.ClientName = c
+				}
+			} else if !isBoilerplateComment(c) {
+				pendingName = c
 			}
 			continue
 		}
@@ -115,4 +126,12 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 	}
 	flush()
 	return iface, peers, subnetPrefix
+}
+
+func isBoilerplateComment(s string) bool {
+	low := strings.ToLower(s)
+	return len(s) > 80 ||
+		strings.HasPrefix(low, "managed by") ||
+		strings.HasPrefix(low, "auto-generated") ||
+		strings.HasPrefix(low, "do not edit")
 }

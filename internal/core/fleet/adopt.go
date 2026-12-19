@@ -148,7 +148,7 @@ func (s *Service) ingestAdoptedInstances(ctx context.Context, node *domain.Node,
 		if primaryAWG == inst {
 			pProf, pHash = nodeProfile, nodeHash
 		}
-		n, impErr := s.importPeersWithMeta(ctx, node.ID, ownerID, adoptedInterfaceName(inst), pProf, pHash, inst.Peers)
+		n, impErr := s.importPeersWithMeta(ctx, node.ID, node.Role, ownerID, adoptedInterfaceName(inst), pProf, pHash, inst.Peers)
 		if impErr != nil {
 			return imported, impErr
 		}
@@ -161,10 +161,10 @@ func (s *Service) ingestAdoptedInstances(ctx context.Context, node *domain.Node,
 }
 
 func (s *Service) importPeers(ctx context.Context, nodeID, ownerID string, peers []AdoptedPeerInput) (int, error) {
-	return s.importPeersWithMeta(ctx, nodeID, ownerID, "", "", "", peers)
+	return s.importPeersWithMeta(ctx, nodeID, domain.NodeRoleStandalone, ownerID, "", "", "", peers)
 }
 
-func (s *Service) importPeersWithMeta(ctx context.Context, nodeID, ownerID, defaultIface, protoProfile, paramsHash string, peers []AdoptedPeerInput) (int, error) {
+func (s *Service) importPeersWithMeta(ctx context.Context, nodeID string, role domain.NodeRole, ownerID, defaultIface, protoProfile, paramsHash string, peers []AdoptedPeerInput) (int, error) {
 	imported := 0
 	for i, ap := range peers {
 		if ap.PublicKey == "" {
@@ -198,7 +198,7 @@ func (s *Service) importPeersWithMeta(ctx context.Context, nodeID, ownerID, defa
 			Name:            name,
 			Status:          domain.PeerStatusActive,
 			Origin:          domain.PeerOriginAdopted,
-			DeviceType:      domain.DeviceStandard,
+			DeviceType:      classifyAdoptedDeviceType(role, ap.AllowedIPs),
 			PublicKey:       ap.PublicKey,
 			PresharedKey:    ap.PresharedKey,
 			AllowedIPs:      ap.AllowedIPs,
@@ -216,12 +216,14 @@ func (s *Service) importPeersWithMeta(ctx context.Context, nodeID, ownerID, defa
 }
 
 func (s *Service) ensureDefaultOwner(ctx context.Context) (string, error) {
-	users, _, err := s.Store.ListUsers(ctx, "", 1, 0)
+	users, _, err := s.Store.ListUsers(ctx, "", 200, 0)
 	if err != nil {
 		return "", err
 	}
-	if len(users) > 0 {
-		return users[0].ID, nil
+	for i := range users {
+		if users[i].IsAdmin {
+			return users[i].ID, nil
+		}
 	}
 	admin := &domain.User{Username: "admin", FirstName: "Admin", Language: "en", IsAdmin: true}
 	if err := s.Store.CreateUser(ctx, admin); err != nil {
