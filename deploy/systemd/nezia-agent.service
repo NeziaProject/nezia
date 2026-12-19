@@ -1,0 +1,21 @@
+[Unit]
+Description=Nezia 2.0 Pull-Only Dataplane Agent (/agent/v1)
+Documentation=https://github.com/NeziaProject/nezia
+After=network-online.target nezia.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+SupplementaryGroups=nezia
+EnvironmentFile=-/etc/nezia/agent.env
+ExecStart=/usr/local/bin/nezia agent
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

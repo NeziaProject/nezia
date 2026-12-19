@@ -1,0 +1,55 @@
+# Lefthook: Local Pre-Commit Shield for Nezia 2.0 (aligned with Amnis)
+
+pre-commit:
+  parallel: false
+  commands:
+    gitleaks:
+      tags: security
+      run: gitleaks protect --staged --config .gitleaks.toml --verbose
+
+    sops-check:
+      tags: security
+      glob: "secrets/*"
+      run: |
+        for f in {staged_files}; do
+          [ -e "$f" ] || continue
+          if ! grep -q "ENC\[AES256_GCM," "$f" || ! grep -q "sops" "$f"; then
+            echo "FATAL: $f is staged without SOPS AES256_GCM encryption!"
+            exit 1
+          fi
+        done
+
+    vulncheck:
+      tags: security
+      run: govulncheck ./...
+
+    lint:
+      tags: quality
+      glob: "*.go"
+      run: golangci-lint run --fix ./...
+
+    test:
+      tags: quality
+      glob: "*.go"
+      run: go test -race -timeout 60s ./...
+
+    gofumpt:
+      tags: style
+      glob: "*.go"
+      run: gofumpt -l -w {staged_files} && git add {staged_files}
+
+    goreleaser-check:
+      tags: config
+      glob: ".goreleaser*.yaml"
+      run: |
+        for f in {staged_files}; do
+          goreleaser check -f "$f"
+        done
+
+    go-mod:
+      tags: deps
+      glob: "go.mod"
+      run: |
+        go mod tidy
+        git add go.mod
+        if [ -f go.sum ]; then git add go.sum; fi

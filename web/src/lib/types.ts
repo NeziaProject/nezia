@@ -1,0 +1,403 @@
+export type Lang = 'en' | 'ru';
+export type ThemeMode = 'dark' | 'light' | 'auto';
+export type RouteName = 'dashboard' | 'nodes' | 'inbox' | 'users' | 'settings';
+
+export interface AdminAccount {
+  id: string;
+  username: string;
+  totp_enabled: boolean;
+  telegram_id?: number;
+  last_login_at?: string;
+  created_at: string;
+}
+
+export interface WebSession {
+  id: string;
+  admin_id: string;
+  ip_address: string;
+  user_agent: string;
+  expires_at: string;
+  last_seen: string;
+  created_at: string;
+}
+
+export interface BotStatus {
+  enabled: boolean;
+  running: boolean;
+  bot_username?: string;
+  last_error?: string;
+  started_at?: string;
+}
+
+export interface NodeInterface {
+  id: string;
+  node_id: string;
+  name: string;
+  protocol: 'awg' | 'xray';
+  engine: string;
+  container_name?: string;
+  listen_port: number;
+  subnet_prefix: string;
+  adopted: boolean;
+  is_primary: boolean;
+  rx_bytes: number;
+  tx_bytes: number;
+  peer_count: number;
+}
+
+export interface SystemAudit {
+  kernel_version?: string;
+  awg_kmod_loaded?: boolean;
+  awg_kmod_version?: string;
+  bbr_enabled?: boolean;
+  cve_2026_98432_protected?: boolean;
+  ssh_port?: number;
+  ssh_password_auth_off?: boolean;
+  fail2ban_active?: boolean;
+  swap_total_mb?: number;
+  dpkg_clean?: boolean;
+  docker_present?: boolean;
+  cpu_percent?: number;
+  load_avg_1?: number;
+  ram_used_mb?: number;
+  ram_total_mb?: number;
+  ram_percent?: number;
+  disk_free_gb?: number;
+  disk_total_gb?: number;
+  disk_percent?: number;
+  uptime_sec?: number;
+  issues?: string[];
+}
+
+export interface VPNInstanceAudit {
+  name: string;
+  runtime: string;
+  protocol: string;
+  listen_port?: number;
+  peers_count?: number;
+  online_peers?: number;
+  rx_bytes?: number;
+  tx_bytes?: number;
+  last_handshake?: number;
+  errors?: string[];
+  warnings?: string[];
+}
+
+export interface NodeAudit {
+  score?: 'optimal' | 'warning' | 'critical' | number;
+  system?: SystemAudit;
+  instances?: VPNInstanceAudit[];
+}
+
+export interface NodeItem {
+  id: string;
+  name: string;
+  role: 'standalone' | 'entry' | 'exit' | 'relay';
+  status: 'active' | 'draining' | 'offline';
+  engine: 'auto' | 'kernel' | 'userspace' | 'docker';
+  safe_merge: boolean;
+  endpoint: string;
+  agent_version: string;
+  poll_interval_sec: number;
+  desired_generation: number;
+  reported_generation: number;
+  hardening_profile: string;
+  last_audit?: NodeAudit;
+  last_seen_at?: string;
+  interfaces?: NodeInterface[];
+}
+
+export interface SSHProbeResult {
+  host_key_sha256: string;
+  os: string;
+  kernel: string;
+  arch: string;
+  ram_mb: number;
+  has_awg_kmod: boolean;
+  has_docker: boolean;
+  amnezia_containers: string[];
+  host_awg_interfaces: string[];
+  has_agent: boolean;
+  recommended_engine: 'auto' | 'kernel' | 'userspace' | 'docker';
+  recommended_safe_merge: boolean;
+}
+
+export interface RelayForward {
+  id: string;
+  relay_node_id?: string;
+  target_node_id: string;
+  protocol: 'udp' | 'tcp';
+  listen_host: string;
+  listen_port: number;
+  target_port: number;
+  region: string;
+  label: string;
+  is_default: boolean;
+  enabled: boolean;
+  rx_bytes: number;
+  tx_bytes: number;
+  packets: number;
+}
+
+export interface Peer {
+  id: string;
+  user_id: string;
+  node_id: string;
+  interface_name: string;
+  protocol: 'awg' | 'xray';
+  client_id: string;
+  name: string;
+  status: 'active' | 'provisioning' | 'disabled' | 'expired';
+  origin: 'managed' | 'adopted';
+  device_type: 'standard' | 'router';
+  public_key?: string;
+  allowed_ips?: string;
+  routed_cidrs?: string;
+  protocol_profile?: string;
+  params_hash?: string;
+  config_stale?: boolean;
+  pending_generation: number;
+  traffic_rx: number;
+  traffic_tx: number;
+  month_rx: number;
+  month_tx: number;
+  last_handshake_at?: string;
+  expires_at?: string;
+  created_at: string;
+}
+
+export interface PeerDetailResponse {
+  peer: Peer;
+  month?: string;
+  vpn_uri: string;
+  has_conf: boolean;
+  has_double_dash: boolean;
+  qr_allowed: boolean;
+}
+
+export interface PeerShareInfo {
+  active: boolean;
+  created_at?: string;
+  expires_at?: string;
+  access_count?: number;
+  last_accessed_at?: string;
+}
+
+export interface User {
+  id: string;
+  telegram_id?: number;
+  username: string;
+  first_name: string;
+  language: string;
+  is_admin: boolean;
+  max_configs?: number;
+  rejected_count: number;
+  peer_count: number;
+  month_rx: number;
+  month_tx: number;
+  created_at: string;
+}
+
+export interface VPNRequest {
+  id: string;
+  user_id: string;
+  node_id?: string;
+  protocol: 'awg' | 'xray';
+  device_type: 'standard' | 'router';
+  label: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reason?: string;
+  peer_id?: string;
+  created_at: string;
+}
+
+export interface TicketMessage {
+  id: string;
+  ticket_id: string;
+  sender: 'user' | 'admin';
+  body: string;
+  created_at: string;
+}
+
+export interface Ticket {
+  id: string;
+  user_id: string;
+  category: string;
+  subject: string;
+  status: 'open' | 'closed';
+  messages?: TicketMessage[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrafficSnapshot {
+  id: number;
+  node_id: string;
+  total_rx: number;
+  total_tx: number;
+  active_peers: number;
+  captured_at: string;
+}
+
+export interface FleetEvent {
+  id: number;
+  node_id?: string;
+  severity: 'info' | 'warn' | 'crit';
+  kind: string;
+  message: string;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: number;
+  actor_id: string;
+  contour: string;
+  action: string;
+  target_id?: string;
+  created_at: string;
+}
+
+export interface SSEEvent {
+  type: string;
+  node_id?: string;
+  target_id?: string;
+  severity?: string;
+  message?: string;
+  timestamp: string;
+}
+
+export interface LegacyInterfaceInfo {
+  name: string;
+  container?: string;
+  engine: string;
+  mode: string;
+  listen_port: number;
+  peer_count: number;
+  disable_cmd: string;
+}
+
+export interface AWG31UpgradePlan {
+  mode: 'parallel' | 'inplace';
+  interface_name: string;
+  listen_port: number;
+  subnet_prefix: string;
+  header_protection_key: string;
+  i1?: string;
+  params: Record<string, string>;
+  script: string;
+  i1_generator_url: string;
+  i1_warning?: string;
+}
+
+export interface MigratedPeerDelivery {
+  peer_id: string;
+  source_peer_id: string;
+  user_id: string;
+  telegram_id?: number;
+  name: string;
+  allowed_ips: string;
+  vpn_uri: string;
+  share_text_ru: string;
+  share_text_en: string;
+  notified: boolean;
+}
+
+export interface MigrateLegacySummary {
+  node_id: string;
+  legacy_interface: string;
+  target_interface?: string;
+  migrated: number;
+  skipped: number;
+  disabled_legacy: number;
+  disable_cmd?: string;
+  deliveries?: MigratedPeerDelivery[];
+}
+
+export interface NodeUpdateStatus {
+  node_id: string;
+  node_name: string;
+  role: string;
+  engine: string;
+  agent_version: string;
+  agent_outdated: boolean;
+  agent_upgrade_cmd: string;
+  protocol_mode: string;
+  kmod_version?: string;
+  protocol_status: 'current' | 'upgrade_recommended' | 'legacy' | 'unknown';
+  protocol_advice?: string[];
+  protocol_upgrade_hint?: string;
+  stale_peers_count?: number;
+  has_legacy?: boolean;
+  has_modern_target?: boolean;
+  modern_interface?: string;
+  legacy_interfaces?: LegacyInterfaceInfo[];
+  extra_params?: Record<string, string>;
+}
+
+export interface ProtocolProfileSpec {
+  id: string;
+  label: string;
+  protocol: string;
+  schema_version: string;
+  migration_strategy: 'rerender' | 'rotate_keys';
+  min_client_version: string;
+  deprecated: boolean;
+  notes: string;
+}
+
+export interface ClientAppLink {
+  platform: string;
+  url: string;
+}
+
+export interface ClientApp {
+  id: string;
+  name: string;
+  priority: number;
+  recommended?: boolean;
+  tag_en: string;
+  tag_ru: string;
+  note_en: string;
+  note_ru: string;
+  links: ClientAppLink[];
+}
+
+export interface ClientAppsResponse {
+  apps: ClientApp[];
+  share_text_ru: string;
+  share_text_en: string;
+  protocol_profiles?: ProtocolProfileSpec[];
+}
+
+export interface MigrateSummary {
+  node_id: string;
+  mode: string;
+  migrated: number;
+  skipped: number;
+  total: number;
+}
+
+export interface SystemUpdatesResponse {
+  check_enabled: boolean;
+  check_status: 'ok' | 'disabled' | 'unreachable';
+  checked_at?: string;
+  has_action: boolean;
+  has_legacy?: boolean;
+  control_plane: {
+    current_version: string;
+    latest_version?: string;
+    update_available: boolean;
+    release_url?: string;
+    published_at?: string;
+    notes?: string;
+    upgrade_cmd: string;
+  };
+  protocol_standard: {
+    target_profile: string;
+    target_label: string;
+    min_awg_kmod_version: string;
+    recommended_awg_go_tag: string;
+  };
+  protocol_profiles?: ProtocolProfileSpec[];
+  nodes: NodeUpdateStatus[];
+}

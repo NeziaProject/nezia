@@ -1,0 +1,31 @@
+[Unit]
+Description=Nezia 2.0 Control Plane (Unprivileged API, WebUI, SQLite, Bot)
+Documentation=https://github.com/NeziaProject/nezia
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nezia
+Group=nezia
+RuntimeDirectory=nezia
+RuntimeDirectoryMode=0750
+StateDirectory=nezia
+StateDirectoryMode=0750
+EnvironmentFile=-/etc/nezia/serve.env
+ExecStart=/usr/local/bin/nezia serve
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/nezia /run/nezia
+CapabilityBoundingSet=
+AmbientCapabilities=
+LockPersonality=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main, v2]
+  pull_request:
+    branches: [main, v2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-build:
+    name: WebUI (Svelte 5)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Typecheck, test & build WebUI
+        run: |
+          cd web
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: webui-dist
+          path: web/dist/
+          retention-days: 1
+
+  test:
+    name: test
+    needs: [web-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: webui-dist
+          path: internal/platform/webui/dist
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Run golangci-lint v2
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+      - name: Run unit, race & AST meta tests
+        run: go test -race -count=1 ./...
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          govulncheck ./...
+      - name: Run Gitleaks secret scan
+        run: |
+          GITLEAKS_VER="8.30.1"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "${TMP_DIR}"' EXIT
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" -o "${TMP_DIR}/gitleaks.tar.gz"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VER}/gitleaks_${GITLEAKS_VER}_checksums.txt" -o "${TMP_DIR}/checksums.txt"
+          (cd "${TMP_DIR}" && grep "gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz" checksums.txt | sed "s/gitleaks_${GITLEAKS_VER}_linux_x64.tar.gz/gitleaks.tar.gz/" | sha256sum -c -)
+          tar -xzf "${TMP_DIR}/gitleaks.tar.gz" -C "${TMP_DIR}" gitleaks
+          "${TMP_DIR}/gitleaks" git --config .gitleaks.toml --verbose
+      - name: Cross-compile sanity check (linux/amd64 & linux/arm64)
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/nezia
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/nezia
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/nezia-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/nezia-agent

@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 280" width="1200" height="280" role="img" aria-label="Nezia Banner Dark">
+  <defs>
+    <linearGradient id="bg-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#09090b"/>
+      <stop offset="55%" stop-color="#111114"/>
+      <stop offset="100%" stop-color="#18181b"/>
+    </linearGradient>
+    <linearGradient id="gold-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#facc15"/>
+      <stop offset="100%" stop-color="#f59e0b"/>
+    </linearGradient>
+    <radialGradient id="glow-dark" cx="18%" cy="50%" r="40%">
+      <stop offset="0%" stop-color="#f5b400" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#f5b400" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="1" y="1" width="1198" height="278" rx="18" fill="url(#bg-dark)" stroke="#27272a" stroke-width="2"/>
+  <rect x="1" y="1" width="1198" height="278" rx="18" fill="url(#glow-dark)"/>
+  <g transform="translate(76, 76)">
+    <rect x="0" y="0" width="128" height="128" rx="28" fill="#09090b" stroke="#27272a" stroke-width="2.5"/>
+    <path d="M64 22 L100 38 V66 C100 87 84.6 102.8 64 108 C43.4 102.8 28 87 28 66 V38 Z" fill="#111114" stroke="url(#gold-dark)" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M48 82 V46 L80 82 V46" fill="none" stroke="url(#gold-dark)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="248" y="124" fill="#fafafa" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="54" font-weight="700" letter-spacing="-1.5">NEZIA</text>
+  <text x="248" y="164" fill="#a1a1aa" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="21" font-weight="400">Zero-Exposure VPN Control Plane &amp; Security Auditor for AmneziaWG 3.1+ Mode A</text>
+  <g transform="translate(248, 188)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="600">
+    <rect x="0" y="0" width="166" height="32" rx="8" fill="#1c1917" stroke="#f5b400" stroke-opacity="0.5"/>
+    <text x="83" y="21" text-anchor="middle" fill="#facc15">Go 1.27 · ~19 MiB</text>
+    <rect x="180" y="0" width="154" height="32" rx="8" fill="#18181b" stroke="#3f3f46"/>
+    <text x="257" y="21" text-anchor="middle" fill="#e4e4e7">SQLite WAL · PWA</text>
+    <rect x="348" y="0" width="176" height="32" rx="8" fill="#18181b" stroke="#3f3f46"/>
+    <text x="436" y="21" text-anchor="middle" fill="#e4e4e7">Pull-Only mTLS Agent</text>
+    <rect x="538" y="0" width="150" height="32" rx="8" fill="#18181b" stroke="#3f3f46"/>
+    <text x="613" y="21" text-anchor="middle" fill="#34d399">Amnis Router Ready</text>
+  </g>
+</svg>

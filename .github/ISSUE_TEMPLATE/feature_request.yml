@@ -1,0 +1,18 @@
+name: Feature Request
+description: Propose a new capability or UX improvement for Nezia
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What operational or user problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, API/CLI surface, or UI change.
+    validations:
+      required: true

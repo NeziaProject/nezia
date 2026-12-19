@@ -1,0 +1,10 @@
+docs/ export-ignore
+scripts/ export-ignore
+*.md export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore
+.dockerignore export-ignore
+.pytest_cache/ export-ignore
+tests/ export-ignore
+backend/tests/ export-ignore
+bot/tests/ export-ignore

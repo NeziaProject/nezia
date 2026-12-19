@@ -1,0 +1,17 @@
+{
+  "name": "Nezia Control Plane",
+  "short_name": "Nezia",
+  "description": "Self-hosted AmneziaWG 3.1+ & Xray VPN Control Plane",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

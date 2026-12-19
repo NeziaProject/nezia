@@ -1,0 +1,43 @@
+# Nezia
+
+> Single-binary, Zero-Exposure VPN Control Plane & Security Auditor for AmneziaWG 3.1+ Mode A (and optional Xray Reality) built in Go 1.27, pure-Go SQLite (WAL), and embedded Svelte 5 PWA, with native Amnis router integration.
+
+## Architecture & Trust Model
+- Static CGO-free binaries (`CGO_ENABLED=0`, `AGPL-3.0-only`): `nezia` (Control Plane + CLI + embedded Svelte 5 WebUI + optional in-process Telegram Bot) and `nezia-agent` (pull-only edge agent).
+- Strict privilege separation: `nezia.service` (`nezia serve`) runs unprivileged (`User=nezia`, 0 `CAP_NET_ADMIN`, 0 `docker.sock`); `nezia-agent.service` reconciles dataplane state over local Unix socket or outbound TLS 1.3 mTLS (`/agent/v1`).
+- Server VPN private keys stay strictly on dataplane hosts and never enter SQLite.
+- Three-tier dataplane: `kernel` (Linux `amneziawg` DKMS) -> `userspace` (`amneziawg-go` 3.1+) -> `docker` (`Nezia Lite --lite` with `Safe-Merge` and `D-47 docker-safe`).
+- Embedded SQLite (WAL) with split read/write pools (`MaxOpenConns(1)` writer + `BEGIN IMMEDIATE`), `AES-256-GCM` encryption at rest for TOTP & Telegram tokens, `VACUUM INTO` hot online backups, and zero-cron calendar-month traffic accounting (`peer_traffic_monthly`).
+
+## CLI Surface (`nezia` & `nezia-agent`)
+- `nezia serve` — run Control Plane (loopback HTTP, Unix `/agent/v1`, optional ACME HTTPS & mTLS `:8443`, embedded Svelte 5 SPA, optional Telegram bot).
+- `nezia bootstrap [--lite] [--domain host] [--port N]` — install privilege-separated systemd units and initialize dataplane.
+- `nezia status [-loopback addr]` — verify Control Plane health, agent status, engine, and detected VPN instances.
+- `nezia doctor` — inspect host security baseline and AmneziaWG 3.1+ protocol compliance.
+- `nezia setup-token` — mint a 15-minute single-use `/setup` bootstrap token.
+- `nezia enrol-ssh` — one-shot TOFU SSH enrolment with pinned host-key SHA-256.
+- `nezia migrate-pg [--dry-run]` — zero-dependency migration from Nezia 1.x PostgreSQL 17 to Nezia SQLite.
+- `nezia update [--binary nezia|nezia-agent] [--dry-run]` — fail-closed SHA-256 verified OTA upgrade with self-check and automatic rollback.
+- `nezia uninstall [--keep-vpn]` — clean removal preserving active VPN containers/interfaces when `--keep-vpn` is passed.
+
+## Key HTTP Contracts
+- Admin REST & SSE API: `/api/v1/{setup,auth,nodes,peers,users,relays,requests,tickets,analytics,events,audit-logs,settings,bot,maintenance,system/updates,stream}` (same-origin `HttpOnly` cookie + `X-CSRF-Token`).
+- Node protocol adaptation: `PATCH /api/v1/nodes/{id}/protocol` (`mtu`, forward-compatible `extra_params` for AWG 3.2+/4.0).
+- Pull-only Node Agent contract (ADR-0005): `/agent/v1/{register,desired-state,report}` (`X-Node-Token`, `ETag`/`304 Not Modified`, monotonic traffic deltas).
+- Client & Amnis router delivery: `GET /sub/{token}` (`?format=json` or `Accept: application/json`, `schema_version: "2.0"`, `ETag`/`304`, `failover_endpoints`, `AMNIS_S2S`, `amnis` CLI commands) and `GET /sub/{token}/conf`.
+
+## Quality Gates (`Taskfile.yml`)
+- `task lint` — `golangci-lint` v2 (0 issues).
+- `task test` — `go test -race -cover ./...` (includes AST architecture/granularity/SPDX guards in `internal/meta/`).
+- `task web:check && task web:test && task web:build` — Svelte 5 `svelte-check`, Vitest, Vite 6 production embed.
+- `task cross-check` — `CGO_ENABLED=0` build check for `linux/amd64` and `linux/arm64`.
+- `task vulncheck` — `govulncheck ./...`.
+
+## Docs & Skills
+- Human Onboarding (EN): `docs/how-to/getting-started.md`
+- Human Onboarding (RU): `docs/how-to/getting-started.ru.md`
+- Agent Skill: `skills/nezia/SKILL.md`
+- Contributor Charter: `AGENTS.md`
+- Architecture: `docs/explanation/architecture.md` & `docs/adr/0011-nezia-v2-unified-go-svelte-sqlite.md`
+- Deployment: `docs/how-to/deployment.md`
+- Development: `docs/how-to/development.md`

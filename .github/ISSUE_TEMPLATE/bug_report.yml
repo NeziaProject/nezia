@@ -1,0 +1,31 @@
+name: Bug Report
+description: Report a bug in Nezia Control Plane, node agent, or Web Admin Panel
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Nezia Version
+      placeholder: "e.g. v2.0.0 (output of `nezia version`)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS & Dataplane Engine
+      placeholder: "e.g. Debian 13, kernel / userspace / docker (Nezia Lite)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (sanitized)
+      description: Output of `journalctl -u nezia -n 50` (remove private IPs and tokens).
+      render: shell

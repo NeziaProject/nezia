@@ -1,0 +1,39 @@
+# Binaries & build outputs
+bin/
+dist/
+coverage.out
+*.bak
+*.db
+*.db-shm
+*.db-wal
+
+# Embedded web build output (synced by task web:build)
+internal/platform/webui/dist/*
+!internal/platform/webui/dist/.gitkeep
+
+# Node / WebUI & Docs
+web/node_modules/
+web/dist/
+web/.svelte-kit/
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/public/
+_site/
+
+# Local secrets & scratchpads (never commit)
+.env
+.env.*
+!.env.example
+input/
+logs/
+*.log
+*.key
+*.pem
+
+# Legacy local envs / OS / IDE
+.venv/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

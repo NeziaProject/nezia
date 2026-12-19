@@ -1,0 +1,116 @@
+version: 2
+
+project_name: nezia
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: nezia
+    main: ./cmd/nezia
+    binary: nezia
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Version={{.Version}}
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Commit={{.ShortCommit}}
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Date={{.Date}}
+
+  - id: nezia-agent
+    main: ./cmd/nezia-agent
+    binary: nezia-agent
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Version={{.Version}}
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Commit={{.ShortCommit}}
+      - -X github.com/NeziaProject/nezia/internal/buildinfo.Date={{.Date}}
+
+archives:
+  - id: nezia-archive
+    ids:
+      - nezia
+    name_template: "nezia_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    files:
+      - LICENSE
+      - README.md
+
+  - id: agent-archive
+    ids:
+      - nezia-agent
+    name_template: "nezia-agent_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
+      - tar.gz
+    files:
+      - LICENSE
+
+nfpms:
+  - id: nezia-pkg
+    package_name: nezia
+    ids:
+      - nezia
+    vendor: Nezia Project
+    homepage: https://github.com/NeziaProject/nezia
+    maintainer: Nezia Project <https://github.com/NeziaProject/nezia>
+    description: Self-hosted AmneziaWG 3.1+ VPN Control Plane & Security Auditor
+    license: AGPL-3.0-only
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/local/bin
+
+  - id: agent-pkg
+    package_name: nezia-agent
+    ids:
+      - nezia-agent
+    vendor: Nezia Project
+    homepage: https://github.com/NeziaProject/nezia
+    maintainer: Nezia Project <https://github.com/NeziaProject/nezia>
+    description: Pull-only AmneziaWG 3.1+ / Relay / Security Audit node agent for Nezia
+    license: AGPL-3.0-only
+    formats:
+      - deb
+      - rpm
+    bindir: /usr/local/bin
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - artifacts: archive
+    documents:
+      - "${artifact}.spdx.json"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"
+
+release:
+  github:
+    owner: NeziaProject
+    name: nezia
+  prerelease: auto

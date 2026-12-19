@@ -1,0 +1,73 @@
+/* Nezia 2.0 Design Tokens — BI-014 Variant A: Obsidian & Gold Telemetry (ADR-0008 / ADR-0011) */
+
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-canvas: #09090b;
+  --bg-card: #111114;
+  --bg-elevated: #18181b;
+  --bg-hover: #222227;
+  --border: #27272a;
+  --border-strong: #3f3f46;
+
+  --fg-primary: #fafafa;
+  --fg-secondary: #a1a1aa;
+  --fg-muted: #71717a;
+
+  --accent: #f5b400;
+  --accent-hover: #fbbf24;
+  --accent-fg: #09090b;
+  --accent-soft: rgba(245, 180, 0, 0.13);
+  --ring-gold: rgba(245, 180, 0, 0.42);
+
+  --ok: #10b981;
+  --ok-soft: rgba(16, 185, 129, 0.13);
+  --warn: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.13);
+  --err: #ef4444;
+  --err-soft: rgba(239, 68, 68, 0.13);
+
+  --rx: #38bdf8;
+  --tx: #a78bfa;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.65);
+
+  --font-sans: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-canvas: #f4f4f5;
+  --bg-card: #ffffff;
+  --bg-elevated: #f8f8fa;
+  --bg-hover: #ececf0;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+
+  --fg-primary: #09090b;
+  --fg-secondary: #52525b;
+  --fg-muted: #71717a;
+
+  --accent: #ca8a04;
+  --accent-hover: #a16207;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(202, 138, 4, 0.11);
+  --ring-gold: rgba(202, 138, 4, 0.35);
+
+  --ok: #059669;
+  --ok-soft: rgba(5, 150, 105, 0.11);
+  --warn: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.11);
+  --err: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.1);
+
+  --rx: #0284c7;
+  --tx: #7c3aed;
+  --shadow-card: 0 1px 3px rgba(9, 9, 11, 0.06);
+  --shadow-sheet: 0 20px 56px rgba(9, 9, 11, 0.2);
+}

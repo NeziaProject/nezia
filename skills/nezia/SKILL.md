@@ -1,0 +1,56 @@
+---
+name: nezia
+description: >-
+  Deploy, diagnose, upgrade, and extend Nezia 2.0 (self-hosted AmneziaWG 3.1+
+  VPN Control Plane, pull-only node agent, Svelte 5 PWA, and Amnis router
+  integration). Use when operating a Nezia server or fleet, onboarding VDS
+  nodes, adapting new AmneziaWG protocol parameters, or contributing code.
+---
+
+# Operating & Developing Nezia 2.0 Safely
+
+Nezia 2.0 enforces **Zero-Exposure by default** and **Privilege Separation** (`nezia serve` is unprivileged; `nezia-agent` owns dataplane reconciliation over `/agent/v1`). Always inspect state read-only first, prefer built-in CLI/API paths over ad-hoc shell edits, and confirm destructive changes with the human operator.
+
+## 1. Read-Only Diagnostics First
+
+Before proposing any mutation on a live server:
+
+```bash
+nezia version
+nezia status -loopback 127.0.0.1:8000   # or default 127.0.0.1:8443
+nezia doctor
+systemctl is-active nezia nezia-agent
+journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -n 30
+```
+
+## 2. Common Operational Workflows
+
+- **Fresh single-VDS install:** run `deploy/bootstrap/install.sh` (add `-- --lite` for zero-downtime adoption of existing Amnezia Docker containers, or `-- --domain vpn.example.com` for ACME HTTPS).
+- **Safe OTA upgrade (Control Plane or Agent):**
+  1. Dry-run first: `sudo nezia update --dry-run` (verifies SHA-256 against `checksums.txt`).
+  2. Apply: `sudo nezia update` (or `--binary nezia-agent` on remote nodes). Automatically self-checks `nezia version` and rolls back on failure.
+  3. Confirm: `nezia status`.
+- **Protocol evolution (AWG 3.1+ -> 3.2+/4.0):**
+  - Check node readiness via `GET /api/v1/system/updates` (or WebUI *Settings -> Updates & Protocol*).
+  - To test or roll out new obfuscation keys without DB migrations, use `PATCH /api/v1/nodes/{id}/protocol` (`extra_params` map — reserved keys like `PrivateKey` are rejected server-side).
+- **Adding a remote fleet node:** use the 2-step probe-first SSH flow (`POST /api/v1/nodes/ssh/probe` to pin the SHA-256 host key, then `POST /api/v1/nodes/ssh/bootstrap`) or manual `nezia-agent` enrolment. Never persist root SSH credentials.
+- **Amnis router onboarding:** create a peer with `device_type: "router"` (`MTU=1340`, `Keepalive=25`), issue a `/sub/<token>` link (supports `GET /sub/<token>?format=json` with `ETag`/`304`), and use the generated `amnis vpn set` / `amnis vpn add` / `amnis route add` commands.
+- **Online backup before risky changes:** trigger `POST /api/v1/maintenance/backup` (hot SQLite `VACUUM INTO`).
+
+## 3. Hard Security Guardrails
+
+- **Never read, print, log, or copy** `/var/lib/nezia/master.key`, server VPN `PrivateKey` files, raw admin session cookies, or unredacted Telegram bot tokens.
+- **Never bypass `/agent/v1`** by hand-editing live WireGuard peer lists on managed nodes (reconciliation will revert unmanaged drift unless `safe_merge=true`).
+- **Never expose `nezia serve` over plain HTTP** on a public interface — always use VPN-bound HTTPS, `--domain` ACME HTTPS, or `ssh -L` loopback tunneling.
+
+## 4. Contributing Code (AST-Enforced Gates)
+
+When modifying this repository:
+
+- Follow Clean Architecture: `internal/core/*` MUST NOT import `internal/platform/*`, `internal/dataplane/*`, `net/http`, or `database/sql`.
+- Keep every non-test `.go` file ≤ 250 lines and prefixed with `// SPDX-License-Identifier: AGPL-3.0-only`.
+- Use `log/slog` `NewTextHandler` (`logfmt`) only; justify every `//nolint:<linter>` inline; keep test fixtures strictly RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`).
+- Run all gates before committing:
+  ```bash
+  task lint && task test && task web:check && task web:test && task web:build && task cross-check
+  ```

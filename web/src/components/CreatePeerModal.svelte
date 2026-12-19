@@ -1,0 +1,158 @@
+<script lang="ts">
+  import { api, ApiError } from '../lib/api';
+  import { app } from '../lib/store.svelte';
+  import type { NodeItem, PeerDetailResponse, User } from '../lib/types';
+  import ModalSheet from './ModalSheet.svelte';
+
+  interface Props {
+    open: boolean;
+    nodes: NodeItem[];
+    users: User[];
+    onclose: () => void;
+    oncreated: (detail: PeerDetailResponse) => void;
+  }
+
+  let { open, nodes, users, onclose, oncreated }: Props = $props();
+
+  let name = $state('');
+  let nodeId = $state('');
+  let userId = $state('');
+  let protocol = $state<'awg' | 'xray'>('awg');
+  let deviceType = $state<'standard' | 'router'>('standard');
+  let routedCidrs = $state('');
+  let expiryDays = $state(0);
+  let busy = $state(false);
+  let error = $state('');
+
+  const selectedNode = $derived(nodes.find((n) => n.id === nodeId));
+  const hasXray = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'xray'));
+  const hasAWG = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'awg') || !hasXray);
+
+  $effect(() => {
+    if (!hasXray && protocol === 'xray') protocol = 'awg';
+    if (!hasAWG && hasXray && protocol === 'awg') protocol = 'xray';
+  });
+
+  $effect(() => {
+    if (open && !nodeId && nodes.length > 0) {
+      const preferred =
+        nodes.find((n) => n.role === 'entry' && n.status === 'active') ??
+        nodes.find((n) => n.role === 'standalone' && n.status === 'active') ??
+        nodes.find((n) => n.role !== 'relay') ??
+        nodes[0];
+      nodeId = preferred?.id ?? '';
+    }
+  });
+
+  async function submit(e: SubmitEvent): Promise<void> {
+    e.preventDefault();
+    if (!nodeId) {
+      error = 'No node available';
+      return;
+    }
+    error = '';
+    busy = true;
+    try {
+      const res = await api.createPeer({
+        node_id: nodeId,
+        user_id: userId || undefined,
+        protocol,
+        name: name.trim(),
+        device_type: protocol === 'xray' ? 'standard' : deviceType,
+        routed_cidrs: protocol === 'awg' && deviceType === 'router' ? routedCidrs.trim() : undefined,
+        expiry_days: expiryDays > 0 ? expiryDays : undefined,
+      });
+      name = '';
+      routedCidrs = '';
+      app.toast(app.t('saved'));
+      oncreated(res);
+    } catch (err) {
+      error = err instanceof ApiError ? err.message : 'Failed to create peer';
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<ModalSheet {open} title={app.t('new_config')} {onclose}>
+  <form class="stack" onsubmit={submit}>
+    {#if error}
+      <div class="badge badge-err" style="padding:8px 10px;border-radius:8px">{error}</div>
+    {/if}
+
+    <div class="field">
+      <label for="peer-name">{app.t('col_name')}</label>
+      <input id="peer-name" class="input" bind:value={name} required placeholder="Work Laptop / Amnis Home" />
+    </div>
+
+    {#if nodes.length > 1}
+      <div class="field">
+        <label for="peer-node">{app.t('col_node')}</label>
+        <select id="peer-node" class="select" bind:value={nodeId}>
+          {#each nodes.filter((n) => n.role !== 'relay') as n (n.id)}
+            <option value={n.id}>{n.name} ({n.role})</option>
+          {/each}
+        </select>
+      </div>
+    {/if}
+
+    {#if users.length > 0}
+      <div class="field">
+        <label for="peer-user">{app.t('nav_users')}</label>
+        <select id="peer-user" class="select" bind:value={userId}>
+          <option value="">Default owner</option>
+          {#each users as u (u.id)}
+            <option value={u.id}>{u.username || u.first_name || u.id}</option>
+          {/each}
+        </select>
+      </div>
+    {/if}
+
+    {#if hasAWG && hasXray}
+      <div class="field">
+        <span>{app.lang === 'ru' ? 'Протокол' : 'Protocol'}</span>
+        <div class="pills">
+          <button type="button" class="pill" class:active={protocol === 'awg'} onclick={() => (protocol = 'awg')}>
+            AmneziaWG 3.1+
+          </button>
+          <button type="button" class="pill" class:active={protocol === 'xray'} onclick={() => (protocol = 'xray')}>
+            Xray VLESS Reality
+          </button>
+        </div>
+      </div>
+    {/if}
+
+    {#if protocol === 'awg'}
+      <div class="pills">
+        <button type="button" class="pill" class:active={deviceType === 'standard'} onclick={() => (deviceType = 'standard')}>
+          {app.t('device_standard')}
+        </button>
+        <button type="button" class="pill" class:active={deviceType === 'router'} onclick={() => (deviceType = 'router')}>
+          {app.t('device_router')}
+        </button>
+      </div>
+
+      {#if deviceType === 'router'}
+        <div class="field">
+          <label for="peer-cidrs">{app.t('routed_cidrs')}</label>
+          <input id="peer-cidrs" class="input mono" bind:value={routedCidrs} placeholder="192.168.1.0/24" />
+        </div>
+      {/if}
+    {/if}
+
+    <div class="field">
+      <label for="peer-exp">{app.t('expiry_days')}</label>
+      <select id="peer-exp" class="select" bind:value={expiryDays}>
+        <option value={0}>{app.t('expiry_never')}</option>
+        <option value={30}>30d</option>
+        <option value={90}>90d</option>
+        <option value={365}>365d</option>
+      </select>
+    </div>
+
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" onclick={onclose}>{app.t('cancel')}</button>
+      <button type="submit" class="btn btn-primary" disabled={busy}>{app.t('create')}</button>
+    </div>
+  </form>
+</ModalSheet>

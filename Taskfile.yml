@@ -1,0 +1,109 @@
+version: "3"
+
+vars:
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo "dev"
+  COMMIT:
+    sh: git rev-parse --short HEAD 2>/dev/null || echo "none"
+  DATE:
+    sh: date -u +"%Y-%m-%dT%H:%M:%SZ"
+  LDFLAGS: >-
+    -s -w
+    -X github.com/NeziaProject/nezia/internal/buildinfo.Version={{.VERSION}}
+    -X github.com/NeziaProject/nezia/internal/buildinfo.Commit={{.COMMIT}}
+    -X github.com/NeziaProject/nezia/internal/buildinfo.Date={{.DATE}}
+
+tasks:
+  default:
+    cmds:
+      - task: lint
+      - task: test
+
+  lint:
+    desc: Run golangci-lint v2 across the repository
+    cmds:
+      - golangci-lint run ./...
+
+  test:
+    desc: Run unit, race, and AST architecture meta tests
+    cmds:
+      - go test -v -race -cover ./...
+
+  meta:
+    desc: Run AST architectural and security invariant guards
+    cmds:
+      - go test -v -count=1 ./internal/meta/...
+
+  vulncheck:
+    desc: Scan Go stdlib and dependencies for CVEs
+    cmds:
+      - govulncheck ./...
+
+  build:
+    desc: Build both nezia and nezia-agent statically (CGO_ENABLED=0)
+    cmds:
+      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/nezia ./cmd/nezia
+      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/nezia-agent ./cmd/nezia-agent
+
+  cross-check:
+    desc: Cross-compile sanity check for linux/amd64 and linux/arm64
+    cmds:
+      - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/nezia
+      - CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/nezia
+      - CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/nezia-agent
+      - CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/nezia-agent
+
+  web:check:
+    desc: Type-check Svelte 5 WebUI (svelte-check + TypeScript strict)
+    cmds:
+      - |
+        if [ -f web/package.json ]; then
+          (cd web && npm ci --no-audit --no-fund && npm run check)
+        else
+          echo "web/ not initialized yet (Phase 5)"
+        fi
+
+  web:build:
+    desc: Build Svelte 5 WebUI and sync into internal/platform/webui/dist
+    cmds:
+      - |
+        if [ -f web/package.json ]; then
+          (cd web && npm ci --no-audit --no-fund && npm run check && npm run build)
+          find internal/platform/webui/dist -mindepth 1 ! -name '.gitkeep' -delete
+          cp -r web/dist/. internal/platform/webui/dist/
+        else
+          echo "web/ not initialized yet (Phase 5)"
+        fi
+
+  web:test:
+    desc: Run Svelte 5 Vitest suite
+    cmds:
+      - |
+        if [ -f web/package.json ]; then
+          (cd web && npm test)
+        else
+          echo "web/ not initialized yet (Phase 5)"
+        fi
+
+  secrets:verify:
+    desc: Verify SOPS encryption and scan workspace with gitleaks
+    cmds:
+      - |
+        for f in secrets/*.sops.* secrets/*.env; do
+          [ -e "$f" ] || continue
+          if ! grep -q "ENC\[AES256_GCM," "$f" || ! grep -q "sops" "$f"; then
+            echo "ERROR: $f is NOT encrypted with SOPS!"
+            exit 1
+          fi
+        done
+      - gitleaks detect --source . --no-git --config .gitleaks.toml --verbose
+
+  fmt:
+    desc: Format all Go files with gofumpt
+    cmds:
+      - gofumpt -l -w .
+
+  clean:
+    desc: Clean local build outputs
+    cmds:
+      - rm -rf bin/ dist/ coverage.out

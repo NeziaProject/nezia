@@ -1,0 +1,262 @@
+import type {
+  AdminAccount,
+  AuditLog,
+  AWG31UpgradePlan,
+  BotStatus,
+  ClientAppsResponse,
+  FleetEvent,
+  MigrateLegacySummary,
+  MigrateSummary,
+  NodeItem,
+  Peer,
+  PeerDetailResponse,
+  PeerShareInfo,
+  RelayForward,
+  SSHProbeResult,
+  SystemUpdatesResponse,
+  Ticket,
+  TicketMessage,
+  TrafficSnapshot,
+  User,
+  VPNRequest,
+  WebSession,
+} from './types';
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let csrfToken = '';
+
+export function setCsrfToken(token: string): void {
+  csrfToken = token;
+}
+
+export function getCsrfToken(): string {
+  return csrfToken;
+}
+
+export async function request<T>(
+  path: string,
+  opts: { method?: string; body?: unknown; fetchImpl?: typeof fetch } = {}
+): Promise<T> {
+  const method = opts.method ?? 'GET';
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (opts.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (method !== 'GET' && method !== 'HEAD' && csrfToken) {
+    headers['X-CSRF-Token'] = csrfToken;
+  }
+  const fn = opts.fetchImpl ?? fetch;
+  const res = await fn(path, {
+    method,
+    credentials: 'same-origin',
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+
+  if (!res.ok) {
+    let msg = res.statusText || `HTTP ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data.error) msg = data.error;
+    } catch {
+      // keep default status text
+    }
+    throw new ApiError(res.status, msg);
+  }
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  setupStatus: () => request<{ needs_setup: boolean; version: string }>('/api/v1/setup/status'),
+  setupComplete: (token: string, username: string, password: string) =>
+    request<{ admin: AdminAccount; csrf_token: string }>('/api/v1/setup/complete', {
+      method: 'POST',
+      body: { token, username, password },
+    }),
+
+  login: (username: string, password: string, totp_code?: string) =>
+    request<{ admin: AdminAccount; csrf_token: string }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: { username, password, totp_code: totp_code || '' },
+    }),
+  botOtpStart: (username: string) =>
+    request<{ challenge_id: string; code: string; expires_at: string; bot_username?: string }>(
+      '/api/v1/auth/bot-otp/start',
+      { method: 'POST', body: { username } }
+    ),
+  botOtpStatus: (id: string) =>
+    request<{ status: string; expires_at: string }>(`/api/v1/auth/bot-otp/${encodeURIComponent(id)}`),
+  botOtpExchange: (challenge_id: string, code: string) =>
+    request<{ admin: AdminAccount; csrf_token: string }>('/api/v1/auth/bot-otp/exchange', {
+      method: 'POST',
+      body: { challenge_id, code },
+    }),
+  logout: () => request<{ ok: boolean }>('/api/v1/auth/logout', { method: 'POST' }),
+  me: () => request<{ admin: AdminAccount; csrf_token: string }>('/api/v1/auth/me'),
+  patchMe: (telegram_id: number | null) =>
+    request<{ admin: AdminAccount }>('/api/v1/auth/me', { method: 'PATCH', body: { telegram_id } }),
+
+  listSessions: () => request<{ sessions: WebSession[]; current_id: string }>('/api/v1/auth/sessions'),
+  deleteSession: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteAllSessions: () => request<{ ok: boolean }>('/api/v1/auth/sessions', { method: 'DELETE' }),
+  totpEnroll: () => request<{ secret: string; otpauth_uri: string }>('/api/v1/auth/totp/enroll', { method: 'POST' }),
+  totpEnable: (code: string) =>
+    request<{ totp_enabled: boolean }>('/api/v1/auth/totp/enable', { method: 'POST', body: { code } }),
+  totpDisable: () => request<{ totp_enabled: boolean }>('/api/v1/auth/totp/disable', { method: 'POST' }),
+
+  listNodes: () => request<{ nodes: NodeItem[] }>('/api/v1/nodes'),
+  enrolNode: (body: { name: string; role: string; engine: string; endpoint: string; safe_merge: boolean; rotate_token?: boolean }) =>
+    request<{ node: NodeItem; agent_token: string }>('/api/v1/nodes/enrol', { method: 'POST', body }),
+  sshProbeNode: (body: { host: string; port: number; user: string; password?: string; private_key_pem?: string }) =>
+    request<SSHProbeResult>('/api/v1/nodes/ssh/probe', { method: 'POST', body }),
+  sshBootstrapNode: (body: {
+    name: string;
+    role: string;
+    engine: string;
+    safe_merge: boolean;
+    endpoint?: string;
+    host: string;
+    port: number;
+    user: string;
+    password?: string;
+    private_key_pem?: string;
+    expected_host_key_sha256: string;
+    control_plane_url: string;
+  }) => request<{ node: NodeItem }>('/api/v1/nodes/ssh/bootstrap', { method: 'POST', body }),
+  patchNode: (id: string, body: { endpoint?: string; status?: string; poll_interval_sec?: number; safe_merge?: boolean }) =>
+    request<NodeItem>(`/api/v1/nodes/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  patchNodeProtocol: (id: string, body: { mtu?: number; extra_params: Record<string, string> }) =>
+    request<{ ok: boolean; node_id: string; extra_params?: Record<string, string>; mtu?: number }>(
+      `/api/v1/nodes/${encodeURIComponent(id)}/protocol`,
+      { method: 'PATCH', body }
+    ),
+  hardenNode: (id: string) =>
+    request<{ hardening_profile: string; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(id)}/harden`,
+      { method: 'POST' }
+    ),
+  reconcileNode: (id: string) =>
+    request<{ desired_generation: number }>(`/api/v1/nodes/${encodeURIComponent(id)}/reconcile`, { method: 'POST' }),
+  migrateNodeConfigs: (id: string, mode: 'rerender' | 'rotate_keys' = 'rerender') =>
+    request<MigrateSummary>(`/api/v1/nodes/${encodeURIComponent(id)}/migrate-configs`, {
+      method: 'POST',
+      body: { mode },
+    }),
+  awg31UpgradeScript: (
+    id: string,
+    body: { mode: 'parallel' | 'inplace'; interface_name?: string; listen_port?: number; subnet_prefix?: string; i1?: string }
+  ) =>
+    request<AWG31UpgradePlan>(`/api/v1/nodes/${encodeURIComponent(id)}/awg31-upgrade-script`, {
+      method: 'POST',
+      body,
+    }),
+  migrateLegacy: (
+    id: string,
+    body: { legacy_interface?: string; disable_legacy?: boolean; notify_telegram?: boolean }
+  ) =>
+    request<MigrateLegacySummary>(`/api/v1/nodes/${encodeURIComponent(id)}/migrate-legacy`, {
+      method: 'POST',
+      body,
+    }),
+  deleteNode: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/nodes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  listRelays: () => request<{ relays: RelayForward[] }>('/api/v1/relays'),
+  createRelay: (body: Partial<RelayForward>) => request<RelayForward>('/api/v1/relays', { method: 'POST', body }),
+  patchRelay: (id: string, body: { label?: string; region?: string; is_default?: boolean; enabled?: boolean }) =>
+    request<RelayForward>(`/api/v1/relays/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  deleteRelay: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/relays/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  relayScript: (body: { protocol: string; listen_port: number; target_host: string; target_port: number }) =>
+    request<{ script: string; ulm_feed_url: string }>('/api/v1/relays/script', { method: 'POST', body }),
+  smartEntryScript: (body: { exit_host: string; exit_port: number; feed_base_url?: string; list_ids?: string[] }) =>
+    request<{ script: string; ulm_feed_url: string; lists: string[] }>('/api/v1/relays/smart-entry/script', {
+      method: 'POST',
+      body,
+    }),
+
+  listPeers: (params = '') => request<{ peers: Peer[]; total: number; month?: string }>(`/api/v1/peers${params}`),
+  createPeer: (body: {
+    user_id?: string;
+    node_id: string;
+    interface_name?: string;
+    protocol?: 'awg' | 'xray';
+    name: string;
+    device_type: 'standard' | 'router';
+    routed_cidrs?: string;
+    expiry_days?: number;
+  }) => request<PeerDetailResponse>('/api/v1/peers', { method: 'POST', body }),
+  getPeer: (id: string) => request<PeerDetailResponse>(`/api/v1/peers/${encodeURIComponent(id)}`),
+  patchPeer: (id: string, body: { name?: string; status?: string; routed_cidrs?: string }) =>
+    request<Peer>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  deletePeer: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getPeerShare: (id: string) => request<PeerShareInfo>(`/api/v1/peers/${encodeURIComponent(id)}/share`),
+  issuePeerShare: (id: string, ttl_hours = 168) =>
+    request<{ share_path: string; created_at: string; expires_at?: string }>(
+      `/api/v1/peers/${encodeURIComponent(id)}/share`,
+      { method: 'POST', body: { ttl_hours } }
+    ),
+  revokePeerShare: (id: string) =>
+    request<{ revoked: number }>(`/api/v1/peers/${encodeURIComponent(id)}/share`, { method: 'DELETE' }),
+  reissuePeer: (id: string, mode: 'rerender' | 'rotate_keys' = 'rerender') =>
+    request<PeerDetailResponse>(`/api/v1/peers/${encodeURIComponent(id)}/reissue`, {
+      method: 'POST',
+      body: { mode },
+    }),
+  transferPeer: (id: string, body: { user_id?: string; telegram_id?: number; notify_telegram?: boolean }) =>
+    request<{ peer: Peer; user: User; notified: boolean }>(`/api/v1/peers/${encodeURIComponent(id)}/transfer`, {
+      method: 'POST',
+      body,
+    }),
+  clientApps: () => request<ClientAppsResponse>('/api/v1/client-apps'),
+
+  listUsers: (q = '') =>
+    request<{ users: User[]; total: number; month?: string }>(`/api/v1/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createUser: (body: { username: string; first_name: string; language?: string; is_admin?: boolean }) =>
+    request<User>('/api/v1/users', { method: 'POST', body }),
+  deleteUser: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  rotateUserApiKey: (id: string) =>
+    request<{ api_key: string }>(`/api/v1/users/${encodeURIComponent(id)}/api-key`, { method: 'POST' }),
+
+  listRequests: (status = '') =>
+    request<{ requests: VPNRequest[] }>(`/api/v1/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  updateRequest: (id: string, status: 'approved' | 'rejected', reason = '') =>
+    request<VPNRequest>(`/api/v1/requests/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status, reason } }),
+
+  listTickets: (status = '') =>
+    request<{ tickets: Ticket[] }>(`/api/v1/tickets${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getTicket: (id: string) => request<Ticket>(`/api/v1/tickets/${encodeURIComponent(id)}`),
+  replyTicket: (id: string, body: string) =>
+    request<TicketMessage>(`/api/v1/tickets/${encodeURIComponent(id)}/messages`, { method: 'POST', body: { body } }),
+  patchTicket: (id: string, status: 'open' | 'closed') =>
+    request<{ ok: boolean }>(`/api/v1/tickets/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status } }),
+
+  analyticsHistory: (days = 30) =>
+    request<{ snapshots: TrafficSnapshot[] }>(`/api/v1/analytics/history?days=${days}`),
+  listEvents: (limit = 40) => request<{ events: FleetEvent[] }>(`/api/v1/events?limit=${limit}`),
+  listAuditLogs: (action = '') =>
+    request<{ logs: AuditLog[]; total: number }>(
+      `/api/v1/audit-logs?limit=60${action ? `&action=${encodeURIComponent(action)}` : ''}`
+    ),
+  listSettings: () => request<{ settings: Record<string, string> }>('/api/v1/settings'),
+  updateSettings: (settings: Record<string, string>) =>
+    request<{ ok: boolean }>('/api/v1/settings', { method: 'PUT', body: settings }),
+  botStatus: () => request<BotStatus>('/api/v1/bot/status'),
+  backupNow: () => request<{ backup: string }>('/api/v1/maintenance/backup', { method: 'POST' }),
+  systemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates'),
+  checkSystemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates/check', { method: 'POST' }),
+};

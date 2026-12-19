@@ -1,0 +1,188 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/NeziaProject/nezia/internal/core/auth"
+	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/platform/sqlite"
+)
+
+func TestSystemUpdatesAndNodeProtocolAdaptation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	fakeGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"tag_name":     "v2.5.0",
+			"html_url":     "https://github.com/NeziaProject/nezia/releases/tag/v2.5.0",
+			"published_at": "2026-12-19T10:00:00Z",
+			"body":         "Protocol 3.2 support and faster reconcile.",
+		})
+	}))
+	t.Cleanup(fakeGH.Close)
+
+	srv := New(&Config{}, db, nil, nil, nil)
+	srv.updates.apiURL = fakeGH.URL
+	srv.updates.client = fakeGH.Client()
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	// Bootstrap admin + session
+	rawSetup := "setup-tok-updates-test"
+	if err = db.CreateSetupToken(ctx, &domain.SetupToken{
+		TokenHash: auth.HashToken(rawSetup),
+		ExpiresAt: time.Now().UTC().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateSetupToken: %v", err)
+	}
+	setupRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/setup/complete", map[string]string{
+		"token": rawSetup, "username": "admin", "password": "strong-password-123",
+	}, nil, nil)
+	var setupBody struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.NewDecoder(setupRes.Body).Decode(&setupBody)
+	cookies := setupRes.Cookies()
+	_ = setupRes.Body.Close()
+
+	node := &domain.Node{
+		Name:            "edge-1",
+		Role:            domain.NodeRoleStandalone,
+		Engine:          domain.EngineKernel,
+		AgentVersion:    "v0.10.0",
+		AgentTokenHash:  auth.HashToken("edge-tok-1"),
+		AWGClientParams: json.RawMessage(`{"endpoint_host":"198.51.100.1","listen_port":5559,"server_public_key":"pub","HeaderProtectionKey":"hpk"}`),
+		LastAudit:       json.RawMessage(`{"system":{"awg_kmod_loaded":true,"awg_kmod_version":"3.1.1"}}`),
+	}
+	if err = db.CreateNode(ctx, node); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	hdr := map[string]string{"X-CSRF-Token": setupBody.CSRFToken}
+	updRes := doJSON(t, http.MethodGet, ts.URL+"/api/v1/system/updates", nil, hdr, cookies)
+	defer func() { _ = updRes.Body.Close() }()
+	if updRes.StatusCode != http.StatusOK {
+		t.Fatalf("GET /system/updates status=%d", updRes.StatusCode)
+	}
+	var upd struct {
+		CheckStatus  string `json:"check_status"`
+		HasAction    bool   `json:"has_action"`
+		ControlPlane struct {
+			LatestVersion   string `json:"latest_version"`
+			UpdateAvailable bool   `json:"update_available"`
+		} `json:"control_plane"`
+		Nodes []struct {
+			NodeID         string `json:"node_id"`
+			AgentOutdated  bool   `json:"agent_outdated"`
+			ProtocolStatus string `json:"protocol_status"`
+		} `json:"nodes"`
+	}
+	if err = json.NewDecoder(updRes.Body).Decode(&upd); err != nil {
+		t.Fatalf("decode updates: %v", err)
+	}
+	if upd.CheckStatus != "ok" || !upd.HasAction || upd.ControlPlane.LatestVersion != "v2.5.0" || !upd.ControlPlane.UpdateAvailable {
+		t.Fatalf("unexpected control plane updates: %+v", upd)
+	}
+	if len(upd.Nodes) != 1 || !upd.Nodes[0].AgentOutdated || upd.Nodes[0].ProtocolStatus != "current" {
+		t.Fatalf("unexpected node update row: %+v", upd.Nodes)
+	}
+
+	// Patch extra protocol parameters for forward-compatible AWG 3.2+ evolution.
+	patchRes := doJSON(t, http.MethodPatch, ts.URL+"/api/v1/nodes/"+node.ID+"/protocol", map[string]any{
+		"mtu":          1360,
+		"extra_params": map[string]string{"MagicPaddingV4": "64-128"},
+	}, hdr, cookies)
+	_ = patchRes.Body.Close()
+	if patchRes.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH protocol status=%d", patchRes.StatusCode)
+	}
+
+	// Reject reserved key override.
+	badRes := doJSON(t, http.MethodPatch, ts.URL+"/api/v1/nodes/"+node.ID+"/protocol", map[string]any{
+		"extra_params": map[string]string{"PrivateKey": "hijack"},
+	}, hdr, cookies)
+	_ = badRes.Body.Close()
+	if badRes.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 on reserved key override, got %d", badRes.StatusCode)
+	}
+
+	// Verify client-apps priority (DefaultVPN #1 > AmneziaVPN #2 > AmneziaWG #3).
+	appsRes := doJSON(t, http.MethodGet, ts.URL+"/api/v1/client-apps", nil, hdr, cookies)
+	defer func() { _ = appsRes.Body.Close() }()
+	var appsBody struct {
+		Apps []struct {
+			ID       string `json:"id"`
+			Priority int    `json:"priority"`
+		} `json:"apps"`
+	}
+	if err = json.NewDecoder(appsRes.Body).Decode(&appsBody); err != nil || len(appsBody.Apps) < 3 {
+		t.Fatalf("decode client-apps: %+v err=%v", appsBody, err)
+	}
+	if appsBody.Apps[0].ID != "defaultvpn" || appsBody.Apps[1].ID != "amneziavpn" || appsBody.Apps[2].ID != "amneziawg" {
+		t.Fatalf("unexpected client app priority: %+v", appsBody.Apps)
+	}
+
+	// Provision peer, update node protocol ExtraParams -> peer becomes stale -> migrate via rerender -> transfer to Telegram user.
+	createPeer := doJSON(t, http.MethodPost, ts.URL+"/api/v1/peers", map[string]any{
+		"node_id": node.ID, "name": "Test iPhone", "device_type": "standard",
+	}, hdr, cookies)
+	var peerDetail struct {
+		Peer struct {
+			ID string `json:"id"`
+		} `json:"peer"`
+	}
+	_ = json.NewDecoder(createPeer.Body).Decode(&peerDetail)
+	_ = createPeer.Body.Close()
+	if peerDetail.Peer.ID == "" {
+		t.Fatal("failed to create peer for migration test")
+	}
+
+	// Change ExtraParams -> peer becomes stale
+	p2 := doJSON(t, http.MethodPatch, ts.URL+"/api/v1/nodes/"+node.ID+"/protocol", map[string]any{
+		"extra_params": map[string]string{"MagicPaddingV4": "128-256"},
+	}, hdr, cookies)
+	_ = p2.Body.Close()
+
+	migRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/nodes/"+node.ID+"/migrate-configs", map[string]string{
+		"mode": "rerender",
+	}, hdr, cookies)
+	var migBody struct {
+		Migrated int `json:"migrated"`
+	}
+	_ = json.NewDecoder(migRes.Body).Decode(&migBody)
+	_ = migRes.Body.Close()
+	if migRes.StatusCode != http.StatusOK || migBody.Migrated != 1 {
+		t.Fatalf("expected 1 migrated peer, status=%d body=%+v", migRes.StatusCode, migBody)
+	}
+
+	// Transfer peer to numeric Telegram ID (auto-creates user & revokes /sub links)
+	tgTarget := int64(777888999)
+	xferRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/peers/"+peerDetail.Peer.ID+"/transfer", map[string]any{
+		"telegram_id":     tgTarget,
+		"notify_telegram": false,
+	}, hdr, cookies)
+	var xferBody struct {
+		User struct {
+			TelegramID int64 `json:"telegram_id"`
+		} `json:"user"`
+	}
+	_ = json.NewDecoder(xferRes.Body).Decode(&xferBody)
+	_ = xferRes.Body.Close()
+	if xferRes.StatusCode != http.StatusOK || xferBody.User.TelegramID != tgTarget {
+		t.Fatalf("transfer failed: status=%d body=%+v", xferRes.StatusCode, xferBody)
+	}
+}
