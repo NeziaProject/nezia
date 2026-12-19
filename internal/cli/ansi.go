@@ -52,7 +52,7 @@ func (p *Printer) paint(code, s string) string {
 
 // Banner prints the Nezia Obsidian & Gold section header.
 func (p *Printer) Banner(title, subtitle string) {
-	_, _ = fmt.Fprintf(p.w, "\n%s %s\n", p.paint(ansiBold+ansiGold, "◆ NEZIA 2.0"), p.paint(ansiBold, title))
+	_, _ = fmt.Fprintf(p.w, "\n%s %s\n", p.paint(ansiBold+ansiGold, "◆ NEZIA"), p.paint(ansiBold, title))
 	if subtitle != "" {
 		_, _ = fmt.Fprintf(p.w, "  %s\n", p.paint(ansiDim, subtitle))
 	}
