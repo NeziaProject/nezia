@@ -32,7 +32,7 @@
 ## Quality Gates (`Taskfile.yml`)
 - `task lint` — `golangci-lint` v2 (0 issues).
 - `task test` — `go test -race -cover ./...` (includes AST architecture/granularity/SPDX guards in `internal/meta/`).
-- `task web:check && task web:test && task web:build` — Svelte 5 `svelte-check`, Vitest, Vite 6 production embed.
+- `task web:check && task web:test && task web:build` — Svelte 5 `svelte-check`, Vitest, Vite 8 production embed.
 - `task cross-check` — `CGO_ENABLED=0` build check for `linux/amd64` and `linux/arm64`.
 - `task vulncheck` — `govulncheck ./...`.
 

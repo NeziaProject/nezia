@@ -5,7 +5,7 @@ description: Single-node-first Svelte 5 Progressive PWA design, Obsidian & Gold 
 
 # Web Admin Panel Design
 
-Nezia 2.0 embeds its Web Admin Panel directly inside the single `nezia` Go binary (`//go:embed` of a Vite 6 + Svelte 5 bundle, ~92 KB gzipped JS + ~6 KB gzipped CSS). No external Nginx, Node.js, or frontend container is needed.
+Nezia 2.0 embeds its Web Admin Panel directly inside the single `nezia` Go binary (`//go:embed` of a Vite 8 + Svelte 5 bundle, ~102 KB gzipped JS + ~6.6 KB gzipped CSS). No external Nginx, Node.js, or frontend container is needed.
 
 ---
 

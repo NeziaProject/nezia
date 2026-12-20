@@ -11,9 +11,27 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      vite-svelte-tooling:
+        patterns:
+          - "vite"
+          - "@sveltejs/*"
+          - "svelte"
+          - "svelte-check"
+          - "vitest"
+          - "@vitest/*"
+          - "tinypool"
+    ignore:
+      # TypeScript 7 (tsgo) requires experimental @sveltejs/ts-content-mapper in svelte-check.
+      - dependency-name: "typescript"
+        versions: [">= 7.0.0"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
