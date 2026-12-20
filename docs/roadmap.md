@@ -109,7 +109,7 @@ Legend: ✅ Done · 🔄 In progress · ⬜ Planned · ❄️ Frozen
 - Spec: [explanation/web-panel-design.md](explanation/web-panel-design.md).
 - ✅ **Pre-OSS Launch Sprint 1:** Telegram Bot OSS identity alignment (removed personal prod copy & internal jargon, gated economy UI behind `economy_enabled`, aligned RU/EN `messages.ftl`, surfaced `/sub/<token>` + fleet offline/link alerts) + public `README.md` / `LICENSE` (AGPL-3.0 + Apache-2.0) showcase sync with 4 anonymized screenshots + full security/performance/test hardening (Blocks A–D, T1–T4).
 
-## Nezia 2.0 — Unified Go + SQLite + Svelte 5 Platform 🔄 ([ADR-0011](adr/0011-nezia-v2-unified-go-svelte-sqlite.md), branch `v2`)
+## Nezia 2.0 — Unified Go + SQLite + Svelte 5 Platform ✅ ([ADR-0011](adr/0011-nezia-v2-unified-go-svelte-sqlite.md))
 
 > Frozen v1 Python/React/Postgres stack is preserved on `v1-legacy` (`v1-legacy-final`).
 
@@ -122,4 +122,4 @@ Legend: ✅ Done · 🔄 In progress · ⬜ Planned · ❄️ Frozen
 - [x] **Phase 6:** CLI (`bootstrap --lite`, `uninstall --keep-vpn`, `status`, `update` SHA-256 OTA, `enrol-ssh` TOFU), privilege-separated systemd units, GitHub OSS `install.sh`, and Debian 13 cold-start E2E on `eu-exit-2` (`01b9ddf`, `af84b59`).
 - [x] **Phase 7:** Zero-deps `nezia migrate-pg` (v1 PG17 → v2 SQLite), `/agent/v1` wire parity, zero-downtime live production cutover on `eu-exit-1` across all 3 fleet nodes (`eu-exit-1`, `entry-1`, `eu-relay-1` at 23.8 MB RAM), plus Obsidian & Gold WebUI overhaul & 2-step SSH probe-first enrolment (`ed2b473`..`601802b`).
 - [x] **Phase 8:** `Amnis` router integration (`amnis vpn add <sub-url>`, JSON v2 + `ETag`/`304`, relay failover sync, `AMNIS_S2S`, `ULM 2.0` SHA-256 OTA feed, `AmnisRouterPanel` UI, `90cb30c`).
-- [ ] **Phase 9:** Merge `v2` → `main` & Public GitHub OSS launch (`github.com/NeziaProject/nezia`, `nezia-lab` SOPS companion, Cosign/SBOM, clean outsider VDS test).
+- [x] **Phase 9:** Merge `v2` → `main` & Public GitHub OSS launch (`github.com/NeziaProject/nezia`, `nezia-lab` SOPS companion, Cosign/SBOM, clean outsider VDS test — shipped `v1.0.0`–`v1.2.0` GA).
