@@ -1,42 +1,27 @@
 # Security Policy
 
-## Reporting a vulnerability
+## Supported Versions
 
-Please report security issues privately to the maintainer (do **not** open a
-public issue). You will get an acknowledgement within a few days.
+Security fixes are released on the latest `main` branch and latest tagged release of `NeziaProject/nezia`.
 
-## Secret-handling policy
+## Reporting a Vulnerability
 
-Nezia follows a **templates-not-secrets** rule: the repository ships
-*placeholders and documentation*, never real credentials — not even encrypted
-ones.
+Please **do not** open a public GitHub issue for security vulnerabilities (privilege escalation, mTLS/auth bypass, `/sub` token leakage, SQLite/key exposure, or remote code execution).
 
-- **Runtime secrets** (TOTP keys, Telegram bot tokens) are encrypted at rest
-  with `AES-256-GCM` using a host-local master key (`0600`). See
-  [docs/reference/configuration.md](docs/reference/configuration.md).
-- **CI/CD releases** use keyless Sigstore Cosign (OIDC) and GitHub SLSA Build
-  Provenance — zero long-lived signing keys stored in repository secrets.
-  the tree. Names and sources are documented in `docs/reference/configuration.md`.
-- **Never committed:** `.env`, SSH private keys, age private keys, API tokens.
-  Enforced by `.gitignore` **and** the `block-plaintext-secrets` pre-commit hook.
+Report vulnerabilities privately via **[GitHub Security Advisories](https://github.com/NeziaProject/nezia/security/advisories/new)** (*Security → Advisories → Report a vulnerability*).
 
-### age / SOPS (optional, for maintainers)
+Please include:
+- A clear description of the vulnerability and its impact.
+- Reproduction steps or a minimal proof-of-concept.
+- Affected version (`nezia version`), OS, and dataplane tier (`kernel`, `userspace`, or `docker` `Nezia Lite`).
 
-If you use SOPS to manage your own deployment secrets, keep the **private** age
-key outside the repo (`~/.config/sops/age/keys.txt`, mode `600`) — only the
-public recipient is ever shareable.
+We aim to acknowledge reports within **48 hours** and coordinate disclosure once a fix is verified.
 
-## Going open-source — pre-publication checklist
+## Security Model
 
-This repo is developed private-first and opened later. Before making it public:
-
-1. **Move maintainer secrets out of core** into a private deployment overlay:
-   `secrets/*.env` (SOPS), `.sops.yaml` (personal recipient), and the
-   environment-specific `deploy.yml` (private registry / NAS / SSH).
-2. **Scrub git history** with `git-filter-repo` (or start the public repo from a
-   squashed clean commit) — encrypted blobs and any past tokens must not ship in
-   history.
-3. **Add a secret scanner** (`gitleaks` / `trufflehog`) to `ci.yml` to catch
-   secrets in contributor PRs.
-4. **Verify** `git grep` and a fresh clone contain no real tokens, keys, hosts,
-   or chat ids — only `.example` placeholders.
+- **Zero-Exposure by Default:** The management panel stays off the public internet (local/VPN or SSH tunnel via [Nezia Helper](https://github.com/NeziaProject/nezia-helper)) unless `--domain` is explicitly enabled.
+- **Privilege Separation:** `nezia serve` runs unprivileged (`User=nezia`, `0 CAP_NET_ADMIN`, `0 docker.sock`); server VPN private keys never enter SQLite.
+- **Encryption at Rest:** Runtime secrets (TOTP secrets, Telegram bot tokens, SSH credentials during enrolment) are encrypted at rest with `AES-256-GCM` using a host-local master key (`0600`). Backups support optional `Argon2id + AES-256-GCM` encryption (`.nezia-backup.enc`). See [docs/reference/configuration.md](docs/reference/configuration.md).
+- **Node Transport:** Local agents talk over a Unix socket; remote agents pull desired state over TLS 1.3 mTLS (`/agent/v1`).
+- **Verifiable Supply Chain:** Tagged releases are built with `CGO_ENABLED=0` in GitHub Actions and ship with `checksums.txt`, keyless Sigstore Cosign `.bundle` signatures, Syft SPDX SBOMs, and GitHub SLSA Build Provenance attestations.
+- **Zero Plaintext Secrets in Git:** `.env`, private keys, and real tokens are never committed and are blocked by `.gitignore` and `gitleaks` CI checks.
