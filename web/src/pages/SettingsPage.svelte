@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon, { type IconName } from '../components/Icon.svelte';
   import SettingsBot from '../components/SettingsBot.svelte';
+  import SettingsDomain from '../components/SettingsDomain.svelte';
   import SettingsOps from '../components/SettingsOps.svelte';
   import SettingsSecurity from '../components/SettingsSecurity.svelte';
   import SettingsUpdates from '../components/SettingsUpdates.svelte';
@@ -128,6 +129,8 @@
             </div>
           </div>
         </div>
+
+        <SettingsDomain onPublicURLUpdated={(url) => (publicBaseUrl = url)} />
 
         <form class="card stack" style="gap:14px" onsubmit={saveGeneral}>
           <div>

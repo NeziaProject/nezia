@@ -40,7 +40,9 @@ Runtime settings (such as Telegram Bot integration and public subscription base 
 | `telegram_bot_enabled` | no | Hot-toggle for the in-process Telegram Bot (no restart required). |
 | `telegram_bot_token` | **yes** | Bot token from `@BotFather`, sealed with `AES-256-GCM`. |
 | `telegram_admin_ids` | no | Comma-separated numeric Telegram IDs authorized for admin bot commands and `/weblogin` OTP. |
-| `public_url` | no | Public HTTPS origin (e.g. `https://vpn.example.com`) used when generating `/sub/<token>` links. |
+| `public_domain` | no | Optional Let's Encrypt ACME domain managed from WebUI (*Settings → General*, overridden if `NEZIA_DOMAIN` env is set). |
+| `public_sub_only` | no | When `true`, public `:443` serves only `/sub/*` and `/health` to internet IPs while admin routes stay restricted to VPN / loopback. |
+| `public_base_url` | no | Public HTTPS origin (e.g. `https://myvpn.dedyn.io`) used when generating `/sub/<token>` links (auto-updated by Domain wizard). |
 | `update_check_enabled` | no | Controls periodic GitHub release version checks for Control Plane & fleet agents. |
 
 > **Zero-Trust Key Boundary:** Server VPN private keys (`amneziawg` / `xray`) never enter SQLite and never leave the dataplane host. Only public keys and protocol parameters are reported to the Control Plane.

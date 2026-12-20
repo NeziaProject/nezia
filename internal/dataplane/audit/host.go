@@ -39,6 +39,7 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 	if err := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "fail2ban").Run(); err == nil {
 		sa.Fail2banActive = true
 	}
+	inspectSSH(ctx, &sa)
 
 	fillHostResources(&sa)
 	if !sa.BBREnabled {

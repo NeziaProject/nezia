@@ -32,7 +32,7 @@ Nezia 2.0 embeds its Web Admin Panel directly inside the single `nezia` Go binar
 4. **Users (`/users`):**
    - Canonical user directory (`installation_uuid`), calendar-month traffic aggregation per user, peer ownership assignment, and API key rotation.
 5. **Settings (`/settings`):**
-   - Organized 2-column desktop layout grouped by concern: **Security & Auth** (password, sessions, TOTP 2FA), **Telegram Bot** (live toggle, `AES-256-GCM` token, admin IDs, `@your_nezia_bot` live status), **Updates & Protocol** (Control Plane & agent release tracker + `ExtraParams` bulk config migration), and **Maintenance** (full Control Plane Backup & Restore with optional Argon2id + AES-256-GCM encryption, manifest/integrity verification, automatic `pre-restore` snapshot, local server backups table, and audit log).
+   - Organized 2-column desktop layout grouped by concern: **General** (appearance, language, and **Domain & Auto-HTTPS** Let's Encrypt wizard with free `deSEC`/`DuckDNS` guide, live DNS check, and *Public `/sub/*` only* Zero-Exposure toggle), **Security & Auth** (password, sessions, TOTP 2FA), **Telegram Bot** (live toggle, `AES-256-GCM` token, admin IDs, `@your_nezia_bot` live status), **Updates & Protocol** (Control Plane & agent release tracker + `ExtraParams` bulk config migration), and **Maintenance** (full Control Plane Backup & Restore with optional Argon2id + AES-256-GCM encryption, manifest/integrity verification, automatic `pre-restore` snapshot, local server backups table, and audit log).
 
 ---
 

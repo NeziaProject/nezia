@@ -65,6 +65,7 @@ Optional flags (pass after `-s --`):
 - **Existing AmneziaVPN / Legacy AWG (`Nezia Lite` & zero-downtime 3.1+ upgrade):** [Getting Started → Scenario 2](docs/how-to/getting-started.md#scenario-2-nezia-lite-existing-amneziavpn-server-zero-downtime)
 - **Multi-node fleet, L4 Relay, or Smart Entry:** [Getting Started → Scenario 3](docs/how-to/getting-started.md#scenario-3-add-a-second-server-l4-relay-or-smart-entry)
 - **Home router (`Amnis` on Keenetic / OpenWrt):** [Getting Started → Scenario 4](docs/how-to/getting-started.md#scenario-4-connect-a-home-router-amnis-on-keenetic--openwrt)
+- **Free domain & Auto-HTTPS (`deSEC` / `DuckDNS` + Let's Encrypt, optional Public `/sub`-only mode):** [Getting Started → Scenario 5](docs/how-to/getting-started.md#scenario-5-free-domain--auto-https-lets-encrypt-in-2-minutes)
 - **AI Coding Agents:** point your agent to [`llms.txt`](llms.txt) and [`skills/nezia/SKILL.md`](skills/nezia/SKILL.md).
 
 ---

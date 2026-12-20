@@ -1,0 +1,137 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/NeziaProject/nezia/internal/core/auth"
+	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/platform/sqlite"
+)
+
+func TestDomainValidationAndPublicSubOnlyMiddleware(t *testing.T) {
+	t.Parallel()
+
+	if got := normalizeDomainInput(" https://MyVPN.dedyn.io:443/sub/abc "); got != "myvpn.dedyn.io" {
+		t.Fatalf("normalizeDomainInput = %q, want myvpn.dedyn.io", got)
+	}
+	if !isValidPublicDomain("myvpn.dedyn.io") || !isValidPublicDomain("node.duckdns.org") {
+		t.Fatal("expected valid public domains")
+	}
+	for _, bad := range []string{"198.51.100.1", "localhost", "box.local", "bad domain", "a"} {
+		if isValidPublicDomain(bad) {
+			t.Fatalf("expected %q to be rejected", bad)
+		}
+	}
+	if warns := domainProviderWarnings("198-51-100-1.nip.io"); len(warns) == 0 {
+		t.Fatal("expected rate-limit warning for nip.io")
+	}
+	if hint := domainProviderHint("myvpn.dedyn.io"); hint == "" {
+		t.Fatal("expected PSL hint for dedyn.io")
+	}
+
+	srv := &Server{}
+	protected := srv.publicSubOnlyMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	cases := []struct {
+		path   string
+		remote string
+		want   int
+	}{
+		{"/sub/tok123", "198.51.100.5:41234", http.StatusOK},
+		{"/health", "198.51.100.5:41234", http.StatusOK},
+		{"/", "198.51.100.5:41234", http.StatusNotFound},
+		{"/api/v1/peers", "198.51.100.5:41234", http.StatusNotFound},
+		{"/", "10.200.10.2:41234", http.StatusOK},
+		{"/api/v1/peers", "100.64.0.5:41234", http.StatusOK},
+		{"/api/v1/peers", "127.0.0.1:41234", http.StatusOK},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
+		req.RemoteAddr = tc.remote
+		rec := httptest.NewRecorder()
+		protected.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Fatalf("path=%s remote=%s got=%d want=%d", tc.path, tc.remote, rec.Code, tc.want)
+		}
+	}
+}
+
+func TestDomainSettingsAPIApplyAndRestart(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	srv := New(&Config{MTLSAddr: "198.51.100.42:8443"}, db, nil, nil, nil)
+	var restarted atomic.Bool
+	srv.SetRestartHook(func() { restarted.Store(true) })
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+
+	rawSetup := "setup-tok-domain-test"
+	if err = db.CreateSetupToken(ctx, &domain.SetupToken{
+		TokenHash: auth.HashToken(rawSetup),
+		ExpiresAt: time.Now().UTC().Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("CreateSetupToken: %v", err)
+	}
+	setupRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/setup/complete", map[string]string{
+		"token": rawSetup, "username": "admin", "password": "strong-password-123",
+	}, nil, nil)
+	var setupBody struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	_ = json.NewDecoder(setupRes.Body).Decode(&setupBody)
+	cookies := setupRes.Cookies()
+	_ = setupRes.Body.Close()
+	hdr := map[string]string{"X-CSRF-Token": setupBody.CSRFToken}
+
+	getRes := doJSON(t, http.MethodGet, ts.URL+"/api/v1/settings/domain", nil, hdr, cookies)
+	var st struct {
+		ServerIP   string `json:"server_ip"`
+		CertStatus string `json:"cert_status"`
+	}
+	_ = json.NewDecoder(getRes.Body).Decode(&st)
+	_ = getRes.Body.Close()
+	if getRes.StatusCode != http.StatusOK || st.ServerIP != "198.51.100.42" || st.CertStatus != "disabled" {
+		t.Fatalf("unexpected domain status: code=%d %+v", getRes.StatusCode, st)
+	}
+
+	applyRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/settings/domain/apply", map[string]any{
+		"domain":          "https://myvpn.dedyn.io/",
+		"public_sub_only": true,
+	}, hdr, cookies)
+	var appBody struct {
+		OK               bool   `json:"ok"`
+		Domain           string `json:"domain"`
+		PublicSubOnly    bool   `json:"public_sub_only"`
+		RestartScheduled bool   `json:"restart_scheduled"`
+	}
+	_ = json.NewDecoder(applyRes.Body).Decode(&appBody)
+	_ = applyRes.Body.Close()
+	if applyRes.StatusCode != http.StatusOK || !appBody.OK || appBody.Domain != "myvpn.dedyn.io" || !appBody.PublicSubOnly || !appBody.RestartScheduled {
+		t.Fatalf("unexpected apply response: code=%d %+v", applyRes.StatusCode, appBody)
+	}
+	pubURL, _ := db.GetSetting(ctx, "public_base_url")
+	if pubURL == nil || pubURL.Value != "https://myvpn.dedyn.io" {
+		t.Fatalf("expected public_base_url auto-updated, got %+v", pubURL)
+	}
+	time.Sleep(450 * time.Millisecond)
+	if !restarted.Load() {
+		t.Fatal("expected restart hook to be triggered")
+	}
+}

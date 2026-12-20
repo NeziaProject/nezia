@@ -7,7 +7,6 @@ package httpapi
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,8 +16,6 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/acme/autocert"
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/delivery"
@@ -31,19 +28,21 @@ import (
 
 // Config configures the multi-contour built-in HTTP/TLS listeners (ADR-0011).
 type Config struct {
-	LoopbackAddr    string // Default 127.0.0.1:8443 (emergency ssh -L / nezia-helper)
-	UnixSocketPath  string // Optional privilege-separated /agent/v1 socket for local nezia-agent
-	VPNGatewayAddr  string // Optional VPN-First HTTPS bind (e.g. 10.8.1.1:443)
-	PublicDomain    string // Optional Let's Encrypt ACME domain
-	MTLSAddr        string // Optional On-Demand Fleet mTLS bind (e.g. :8443)
-	CertCacheDir    string
-	DataDir         string
-	PKIDir          string
-	BackupDir       string
-	SecureCookie    bool
-	ServiceToken    string
-	AllowPrivateSSH bool
-	SSHInstallURL   string
+	LoopbackAddr        string // Default 127.0.0.1:8443 (emergency ssh -L / nezia-helper)
+	UnixSocketPath      string // Optional privilege-separated /agent/v1 socket for local nezia-agent
+	VPNGatewayAddr      string // Optional VPN-First HTTPS bind (e.g. 10.8.1.1:443)
+	PublicDomain        string // Optional Let's Encrypt ACME domain
+	PublicDomainFromEnv bool   // True when PublicDomain was pinned via NEZIA_DOMAIN/-domain
+	PublicSubOnly       bool   // Restrict public :443 to /sub/* + health (admin VPN/loopback only)
+	MTLSAddr            string // Optional On-Demand Fleet mTLS bind (e.g. :8443)
+	CertCacheDir        string
+	DataDir             string
+	PKIDir              string
+	BackupDir           string
+	SecureCookie        bool
+	ServiceToken        string
+	AllowPrivateSSH     bool
+	SSHInstallURL       string
 }
 
 // BotStatus exposes runtime Telegram bot health for WebUI Settings without leaking tokens.
@@ -185,52 +184,8 @@ func (s *Server) Run(ctx context.Context) error {
 		start("agent-unix", uLn, s.AgentHandler())
 	}
 
-	// 3. Opt-in Public Domain (ACME Let's Encrypt) OR VPN-First internal TLS
-	if s.cfg.PublicDomain != "" {
-		mgr := &autocert.Manager{
-			Prompt:     autocert.AcceptTOS,
-			HostPolicy: autocert.HostWhitelist(s.cfg.PublicDomain),
-			Cache:      autocert.DirCache(s.cfg.CertCacheDir),
-		}
-		tlsCfg := mgr.TLSConfig()
-		tlsCfg.MinVersion = tls.VersionTLS13
-		ln, lErr := tls.Listen("tcp", ":443", tlsCfg)
-		if lErr != nil {
-			return fmt.Errorf("listen acme :443: %w", lErr)
-		}
-		start("public-acme", ln, s.Handler())
-	} else if s.cfg.VPNGatewayAddr != "" && s.cfg.PKIDir != "" {
-		host, _, _ := net.SplitHostPort(s.cfg.VPNGatewayAddr)
-		tlsCfg, fp, tErr := s.pki.ServerTLSConfig("nezia-vpn", []string{host, "127.0.0.1", "localhost"}, false)
-		if tErr != nil {
-			return fmt.Errorf("init vpn-first tls: %w", tErr)
-		}
-		ln, lErr := tls.Listen("tcp", s.cfg.VPNGatewayAddr, tlsCfg)
-		if lErr != nil {
-			return fmt.Errorf("listen vpn-first %s: %w", s.cfg.VPNGatewayAddr, lErr)
-		}
-		if s.log != nil {
-			s.log.Info("vpn-first tls ready", "addr", s.cfg.VPNGatewayAddr, "sha256_fp", fp)
-		}
-		start("vpn-first", ln, s.Handler())
-	}
-
-	// 4. On-Demand Fleet mTLS listener (:8443, /agent/v1 only)
-	if s.cfg.MTLSAddr != "" && s.cfg.PKIDir != "" {
-		host, _, _ := net.SplitHostPort(s.cfg.MTLSAddr)
-		sans := []string{"127.0.0.1"}
-		if host != "" {
-			sans = append(sans, host)
-		}
-		tlsCfg, _, tErr := s.pki.ServerTLSConfig("nezia-fleet-mtls", sans, true)
-		if tErr != nil {
-			return fmt.Errorf("init fleet mtls: %w", tErr)
-		}
-		ln, lErr := tls.Listen("tcp", s.cfg.MTLSAddr, tlsCfg)
-		if lErr != nil {
-			return fmt.Errorf("listen fleet mtls %s: %w", s.cfg.MTLSAddr, lErr)
-		}
-		start("fleet-mtls", ln, s.AgentHandler())
+	if err := s.startTLSListeners(ctx, start); err != nil {
+		return err
 	}
 
 	var runErr error

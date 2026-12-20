@@ -85,6 +85,7 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | `GET / POST / DELETE /api/v1/users`, `POST /api/v1/users/{id}/api-key` | Manages users, roles, calendar-month traffic totals, and user API keys. |
 | `GET / PATCH /api/v1/requests`, `GET / POST / PATCH /api/v1/tickets` | Access requests and support ticket inbox (synced with Telegram Bot). |
 | `GET / PUT /api/v1/settings`, `GET /api/v1/bot/status` | Manages encrypted runtime settings and hot-reloads the in-process Telegram Bot. |
+| `GET /api/v1/settings/domain`, `POST /api/v1/settings/domain/{check,apply}` | Inspects Let's Encrypt certificate & `:443` readiness, validates DNS records, and enables/disables Auto-HTTPS (including `public_sub_only` Zero-Exposure mode) with graceful restart. |
 | `GET /api/v1/system/updates`, `POST /api/v1/system/updates/check` | Tracks Control Plane & fleet agent versions against GitHub Releases. |
 | `GET /api/v1/maintenance/backups`, `GET / DELETE /api/v1/maintenance/backups/{name}` | Lists, downloads, or deletes local Control Plane backup bundles (`*.tar.gz` / `*.nezia-backup.enc`). |
 | `POST /api/v1/maintenance/backup/export` | Exports a full Control Plane bundle (`VACUUM INTO` SQLite + `master.key` + `pki/*` + SHA-256 manifest, optional Argon2id + AES-256-GCM passphrase). |

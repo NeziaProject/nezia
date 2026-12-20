@@ -64,3 +64,25 @@ func TestParseMemInfoAndScore(t *testing.T) {
 		t.Fatalf("expected critical, got %q", s)
 	}
 }
+
+func TestParseSSHEffectiveConfig(t *testing.T) {
+	t.Parallel()
+
+	var sa agentv1.SystemAudit
+	ParseSSHEffectiveConfig("port 5559\npasswordauthentication no\nkbdinteractiveauthentication no\n", &sa)
+	if sa.SSHPort != 5559 || !sa.SSHPasswordAuthOff {
+		t.Fatalf("expected port 5559 and key-only true, got %+v", sa)
+	}
+
+	var sa22 agentv1.SystemAudit
+	ParseSSHEffectiveConfig("port 22\npasswordauthentication no\n", &sa22)
+	if sa22.SSHPort != 22 || !sa22.SSHPasswordAuthOff {
+		t.Fatalf("standard port 22 with PasswordAuthentication no should pass, got %+v", sa22)
+	}
+
+	var saWeak agentv1.SystemAudit
+	ParseSSHEffectiveConfig("port 22\npasswordauthentication yes\n", &saWeak)
+	if saWeak.SSHPasswordAuthOff {
+		t.Fatalf("password auth yes must not pass key-only check: %+v", saWeak)
+	}
+}

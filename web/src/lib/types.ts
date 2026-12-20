@@ -395,6 +395,30 @@ export interface BackupManifest {
   users_count?: number;
 }
 
+export interface DomainSettings {
+  active_domain: string;
+  configured_domain: string;
+  managed_by_env: boolean;
+  public_sub_only: boolean;
+  public_url: string;
+  server_ip: string;
+  can_bind_443: boolean;
+  cert_status: 'disabled' | 'pending' | 'active';
+  cert_expires_at?: string;
+  cert_issuer?: string;
+}
+
+export interface DomainCheckResult {
+  valid: boolean;
+  domain: string;
+  resolved_ips?: string[];
+  expected_ip?: string;
+  dns_matches: boolean;
+  can_bind_443: boolean;
+  provider_hint?: string;
+  warnings?: string[];
+}
+
 export interface SystemUpdatesResponse {
   check_enabled: boolean;
   check_status: 'ok' | 'disabled' | 'unreachable';

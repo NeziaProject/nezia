@@ -22,7 +22,8 @@
 - `nezia uninstall [--keep-vpn]` — clean removal preserving active VPN containers/interfaces when `--keep-vpn` is passed.
 
 ## Key HTTP Contracts
-- Admin REST & SSE API: `/api/v1/{setup,auth,nodes,peers,users,relays,requests,tickets,analytics,events,audit-logs,settings,bot,maintenance/backups,maintenance/backup/{export,verify,restore},system/updates,stream}` (same-origin `HttpOnly` cookie + `X-CSRF-Token`).
+- Admin REST & SSE API: `/api/v1/{setup,auth,nodes,peers,users,relays,requests,tickets,analytics,events,audit-logs,settings,settings/domain,bot,maintenance/backups,maintenance/backup/{export,verify,restore},system/updates,stream}` (same-origin `HttpOnly` cookie + `X-CSRF-Token`).
+- Auto-HTTPS & Zero-Exposure `/sub`-only mode: WebUI *Settings → General* (`POST /api/v1/settings/domain/{check,apply}`) configures Let's Encrypt ACME (`TLS-ALPN-01` `:443` + optional `:80` HTTP-01 redirect) using PSL-listed free domains (`*.dedyn.io`, `*.duckdns.org`) and optional `public_sub_only=true` (public IPs see only `/sub/*`; admin UI stays VPN/loopback-only).
 - Peer roles (`device_type`): `standard` (client), `router` (Amnis `MTU=1340` + `AMNIS_S2S`), `infra` (backbone/site-to-site, auto-classified on adopt and excluded from client traffic totals; editable via `PATCH /api/v1/peers/{id}`).
 - Node protocol adaptation: `PATCH /api/v1/nodes/{id}/protocol` (`mtu`, forward-compatible `extra_params` for AWG 3.2+/4.0).
 - Pull-only Node Agent contract (ADR-0005): `/agent/v1/{register,desired-state,report}` (`X-Node-Token`, `ETag`/`304 Not Modified`, monotonic traffic deltas).

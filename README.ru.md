@@ -64,6 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/boot
 - **Поверх существующей AmneziaVPN / переход со старого AWG `< 3.1`:** [Быстрый старт → Сценарий 2](docs/how-to/getting-started.ru.md)
 - **Второй сервер, L4-релей или Точка входа (Smart Entry):** [Быстрый старт → Сценарий 3](docs/how-to/getting-started.ru.md)
 - **Домашний роутер `Amnis` (Keenetic / OpenWrt):** [Быстрый старт → Сценарий 4](docs/how-to/getting-started.ru.md)
+- **Бесплатный домен и авто-HTTPS (`deSEC` / `DuckDNS` + Let's Encrypt, режим «снаружи только `/sub/*`»):** [Быстрый старт → Сценарий 5](docs/how-to/getting-started.ru.md)
 - **Работа через AI-агентов (Antigravity / Claude Code / Cursor / Codex):** укажите агенту [`llms.txt`](llms.txt) и [`skills/nezia/SKILL.md`](skills/nezia/SKILL.md).
 
 ---

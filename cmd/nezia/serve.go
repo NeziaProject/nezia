@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -50,25 +51,43 @@ func runServe(args []string, stderr io.Writer) int {
 	}
 	defer func() { _ = db.Close() }()
 
+	effectiveDomain := strings.TrimSpace(*domainName)
+	domainFromEnv := effectiveDomain != ""
+	if !domainFromEnv {
+		if st, sErr := db.GetSetting(ctx, "public_domain"); sErr == nil && st != nil {
+			effectiveDomain = strings.TrimSpace(st.Value)
+		}
+	}
+	publicSubOnly := false
+	if st, sErr := db.GetSetting(ctx, "public_sub_only"); sErr == nil && st != nil {
+		publicSubOnly = strings.EqualFold(strings.TrimSpace(st.Value), "true")
+	}
+
 	bus := plugins.NewBus()
 	srv := httpapi.New(&httpapi.Config{
-		LoopbackAddr:   *loopback,
-		UnixSocketPath: *unixSock,
-		VPNGatewayAddr: *vpnAddr,
-		PublicDomain:   strings.TrimSpace(*domainName),
-		MTLSAddr:       strings.TrimSpace(*mtlsAddr),
-		DataDir:        *dataDir,
-		CertCacheDir:   filepath.Join(*dataDir, "certs"),
-		PKIDir:         filepath.Join(*dataDir, "pki"),
-		BackupDir:      filepath.Join(*dataDir, "backups"),
-		SecureCookie:   *domainName != "" || *vpnAddr != "",
-		ServiceToken:   os.Getenv("NEZIA_SERVICE_TOKEN"),
+		LoopbackAddr:        *loopback,
+		UnixSocketPath:      *unixSock,
+		VPNGatewayAddr:      *vpnAddr,
+		PublicDomain:        effectiveDomain,
+		PublicDomainFromEnv: domainFromEnv,
+		PublicSubOnly:       publicSubOnly,
+		MTLSAddr:            strings.TrimSpace(*mtlsAddr),
+		DataDir:             *dataDir,
+		CertCacheDir:        filepath.Join(*dataDir, "certs"),
+		PKIDir:              filepath.Join(*dataDir, "pki"),
+		BackupDir:           filepath.Join(*dataDir, "backups"),
+		SecureCookie:        effectiveDomain != "" || *vpnAddr != "",
+		ServiceToken:        os.Getenv("NEZIA_SERVICE_TOKEN"),
 	}, db, sealer, bus, log)
 
+	var restartRequested atomic.Bool
 	botMgr := tgbot.NewManager(db, sealer, nil, nil, bus, log)
 	srv.SetBotReloadHook(botMgr.Reload)
 	srv.SetPeerDeliverHook(botMgr.NotifyPeerTransferred)
-	srv.SetRestartHook(stop)
+	srv.SetRestartHook(func() {
+		restartRequested.Store(true)
+		stop()
+	})
 	srv.SetBotStatusProvider(func() httpapi.BotStatus {
 		st := botMgr.Status()
 		return httpapi.BotStatus{
@@ -85,6 +104,10 @@ func runServe(args []string, stderr io.Writer) int {
 	if err := srv.Run(ctx); err != nil {
 		log.Error("control plane exited with error", logger.KeyError, err)
 		return 1
+	}
+	if restartRequested.Load() {
+		log.Info("exiting with EX_TEMPFAIL (75) so systemd Restart=on-failure relaunches control plane")
+		return 75
 	}
 	return 0
 }

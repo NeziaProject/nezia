@@ -4,6 +4,17 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- **Zero-SSH Domain & Auto-HTTPS Wizard (Let's Encrypt):** new *Settings → General → Domain & Auto-HTTPS* panel (`GET /api/v1/settings/domain`, `POST /api/v1/settings/domain/{check,apply}`) with live DNS A-record validation, PSL-listed free domain guidance (`deSEC *.dedyn.io`, `DuckDNS *.duckdns.org`, rate-limit warnings for `nip.io`/`sslip.io`), Let's Encrypt certificate expiry inspection, automatic `public_base_url` sync, optional `:80` ACME HTTP-01 + HTTP→HTTPS redirect alongside `:443` TLS-ALPN-01, and graceful self-restart (`EX_TEMPFAIL` for systemd `Restart=on-failure`) without manual `/etc/nezia/serve.env` edits.
+- **Public `/sub/*`-Only Mode (`public_sub_only`):** optional Zero-Exposure guard on the public `:443` listener allowing internet clients to open `/sub/<token>` over trusted Let's Encrypt HTTPS while restricting the Admin WebUI & `/api/v1/*` strictly to private/VPN/loopback addresses.
+
+### Fixed
+
+- **Host Security Audit (`SSH Key-Only Access` & Port):** `nezia-agent` now inspects the effective OpenSSH configuration via `sshd -T` (with `/etc/ssh/sshd_config.d/*.conf` + `/etc/ssh/sshd_config` fallback), accurately reporting both the real listening SSH port and key-only status (`PasswordAuthentication no` + `KbdInteractiveAuthentication no`; port `22` is treated as valid).
+
 ## [1.1.1] - 2026-12-20
 
 ### Fixed

@@ -1,0 +1,105 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package audit
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
+)
+
+// inspectSSH populates SSHPort and SSHPasswordAuthOff using the effective OpenSSH
+// daemon configuration (`sshd -T`), falling back to /etc/ssh/sshd_config* files.
+// Standard port 22 is valid and never flagged as an issue when key-only auth is active.
+func inspectSSH(ctx context.Context, sa *agentv1.SystemAudit) {
+	sa.SSHPort = 22
+	if sshdPath, err := findSSHDBinary(); err == nil {
+		if out, runErr := exec.CommandContext(ctx, sshdPath, "-T").Output(); runErr == nil { //nolint:gosec // fixed sshd -T probe
+			ParseSSHEffectiveConfig(string(out), sa)
+			return
+		}
+	}
+	parseSSHConfigFiles(sa)
+}
+
+func findSSHDBinary() (string, error) {
+	if p, err := exec.LookPath("sshd"); err == nil {
+		return p, nil
+	}
+	for _, cand := range []string{"/usr/sbin/sshd", "/sbin/sshd"} {
+		if _, err := os.Stat(cand); err == nil {
+			return cand, nil
+		}
+	}
+	return "", os.ErrNotExist
+}
+
+// ParseSSHEffectiveConfig parses `sshd -T` key-value lines into SystemAudit.
+func ParseSSHEffectiveConfig(raw string, sa *agentv1.SystemAudit) {
+	port := 0
+	passAuth := ""
+	kbdAuth := ""
+	for line := range strings.SplitSeq(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		key := strings.ToLower(fields[0])
+		val := strings.ToLower(fields[1])
+		switch key {
+		case "port":
+			if port == 0 {
+				if n, err := strconv.Atoi(val); err == nil && n > 0 && n <= 65535 {
+					port = n
+				}
+			}
+		case "passwordauthentication":
+			if passAuth == "" {
+				passAuth = val
+			}
+		case "kbdinteractiveauthentication", "challengeresponseauthentication":
+			if kbdAuth == "" {
+				kbdAuth = val
+			}
+		}
+	}
+	if port > 0 {
+		sa.SSHPort = port
+	}
+	sa.SSHPasswordAuthOff = passAuth == "no" && kbdAuth != "yes"
+}
+
+func parseSSHConfigFiles(sa *agentv1.SystemAudit) {
+	var paths []string
+	if matches, err := filepath.Glob("/etc/ssh/sshd_config.d/*.conf"); err == nil {
+		sort.Strings(matches)
+		paths = append(paths, matches...)
+	}
+	paths = append(paths, "/etc/ssh/sshd_config")
+
+	var combined strings.Builder
+	for _, p := range paths {
+		raw, err := os.ReadFile(p) //nolint:gosec // reads system OpenSSH config paths only
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || strings.HasPrefix(t, "#") {
+				continue
+			}
+			combined.WriteString(t)
+			combined.WriteByte('\n')
+		}
+	}
+	if combined.Len() > 0 {
+		ParseSSHEffectiveConfig(combined.String(), sa)
+	}
+}

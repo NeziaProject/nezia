@@ -101,6 +101,20 @@ If you prefer not to type SSH commands, download the portable **[Nezia Helper](h
 
 ---
 
+## Scenario 5: Free Domain & Auto-HTTPS (Let's Encrypt) in 2 Minutes
+
+By default Nezia runs in **Zero-Exposure** mode (ports `80`/`443` stay closed to the internet). If you want end users to open revocable `/sub/<token>` links over trusted HTTPS without browser warnings:
+
+1. **Get a free PSL-listed domain** (dedicated Let's Encrypt rate limit — avoid `nip.io` / `sslip.io`):
+   - **[deSEC](https://desec.io/)** (`*.dedyn.io`, recommended) or **[DuckDNS](https://www.duckdns.org/)** (`*.duckdns.org`).
+2. Point the domain's **A record** to your Control Plane server IP and make sure **TCP port `443`** is open in your VDS firewall (port `80` is optional — used automatically if free for HTTP-01 and HTTP→HTTPS redirect; otherwise Nezia uses **TLS-ALPN-01** on `:443`).
+3. Open **Settings → General → Domain & Auto-HTTPS** in the Web Admin Panel:
+   - Switch to **Domain + Let's Encrypt HTTPS**, enter your domain, and click **Check DNS**.
+   - Keep **Public `/sub/*` only** enabled (recommended): end users open `https://<domain>/sub/<token>` with a green Let's Encrypt certificate, while the Admin Panel returns `404` on public IPs and stays reachable only inside VPN or via **Nezia Helper**.
+   - Click **Enable HTTPS & Restart** — no manual SSH or `/etc/nezia/serve.env` edits required.
+
+---
+
 ## Keeping Nezia & Protocols Up to Date
 
 Open **Settings → Updates & Protocol** in the Web Admin Panel (or click **Update Nezia** in **Nezia Helper**):

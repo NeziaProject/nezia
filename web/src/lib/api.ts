@@ -6,6 +6,8 @@ import type {
   BackupManifest,
   BotStatus,
   ClientAppsResponse,
+  DomainCheckResult,
+  DomainSettings,
   FleetEvent,
   MigrateLegacySummary,
   MigrateSummary,
@@ -257,6 +259,14 @@ export const api = {
   listSettings: () => request<{ settings: Record<string, string> }>('/api/v1/settings'),
   updateSettings: (settings: Record<string, string>) =>
     request<{ ok: boolean }>('/api/v1/settings', { method: 'PUT', body: settings }),
+  getDomainSettings: () => request<DomainSettings>('/api/v1/settings/domain'),
+  checkDomain: (domain: string) =>
+    request<DomainCheckResult>('/api/v1/settings/domain/check', { method: 'POST', body: { domain } }),
+  applyDomain: (body: { domain: string; public_sub_only: boolean; update_public_url?: boolean }) =>
+    request<{ ok: boolean; domain: string; public_sub_only: boolean; restart_scheduled: boolean }>(
+      '/api/v1/settings/domain/apply',
+      { method: 'POST', body }
+    ),
   botStatus: () => request<BotStatus>('/api/v1/bot/status'),
   backupNow: () => request<{ backup: string }>('/api/v1/maintenance/backup', { method: 'POST' }),
   listBackups: () => request<{ backups: BackupFileInfo[] }>('/api/v1/maintenance/backups'),
