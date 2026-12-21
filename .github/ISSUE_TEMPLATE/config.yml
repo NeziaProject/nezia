@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation (EN / RU)
+    url: https://neziaproject.github.io/nezia/
+    about: Read VDS install, Nezia Helper, Nezia Lite, and AWG 3.1+ migration guides first.
+  - name: Community Chat — Amnis & Nezia (Telegram, RU)
+    url: https://t.me/amnis_help
+    about: Ask setup questions in the Nezia & Helper topic and discuss Nezia + Amnis stacks.
+  - name: Private Support & Logs (Telegram, RU / EN)
+    url: https://t.me/a1go_support_bot?start=nezia
+    about: Self-service FAQ or private ticket bridge for redacted VDS diagnostic logs.
+  - name: Security Vulnerability Report
+    url: https://github.com/NeziaProject/nezia/security/advisories/new
+    about: Report auth bypass, private key exposure, or agent mTLS issues privately.
