@@ -40,7 +40,7 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	if len(rep.Audit) > 0 {
 		node.LastAudit = rep.Audit
 	}
-	if wasOffline && rep.Health != "error" {
+	if wasOffline {
 		node.Status = domain.NodeStatusActive
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 			NodeID: node.ID, Severity: "info", Kind: "node_online",
@@ -53,14 +53,6 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 			Message:  fmt.Sprintf("Node %s recovered online", node.Name),
 		})
 	}
-	if rep.Health == "error" {
-		s.emit(&plugins.Event{
-			Type:     "node.reconcile_error",
-			NodeID:   node.ID,
-			Severity: "crit",
-			Message:  fmt.Sprintf("Node %s reported reconcile error", node.Name),
-		})
-	}
 	if err := s.Store.UpdateNode(ctx, node); err != nil {
 		return err
 	}
@@ -70,6 +62,9 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	s.ingestRelayStats(ctx, node, rep.RelayStats)
 	provSummary := s.ingestProvisioningResults(ctx, node, rep.ProvisioningResults)
 	s.clearFinishedAWGSetup(ctx, node)
+	s.clearFinishedSSHHarden(ctx, node, false)
+	s.trackHealthTransition(ctx, node, rep.Health, provSummary)
+	s.trackAuditScoreTransition(node, rep.Audit)
 
 	// Safe-Merge: import any externally discovered peers without deleting them.
 	if len(rep.ExternalPeers) > 0 {
@@ -115,6 +110,9 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 			lastSummary = "error: " + detail
 			if strings.HasPrefix(detail, "agent self-update:") {
 				s.recordAgentUpgradeFailure(ctx, node, detail)
+			}
+			if strings.HasPrefix(detail, "ssh-harden:") {
+				s.clearFinishedSSHHarden(ctx, node, true)
 			}
 			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 				NodeID: node.ID, Severity: "crit", Kind: "node_reconcile_error",

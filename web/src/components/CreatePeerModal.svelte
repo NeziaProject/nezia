@@ -16,21 +16,43 @@
 
   let name = $state('');
   let nodeId = $state('');
+  let interfaceName = $state('');
   let userId = $state('');
   let protocol = $state<'awg' | 'xray'>('awg');
   let deviceType = $state<'standard' | 'router'>('standard');
+  let tunnelMode = $state<'full' | 'split'>('full');
+  let splitCidrs = $state('');
   let routedCidrs = $state('');
   let expiryDays = $state(0);
   let busy = $state(false);
   let error = $state('');
 
   const selectedNode = $derived(nodes.find((n) => n.id === nodeId));
+  const awgInterfaces = $derived(
+    (selectedNode?.interfaces ?? []).filter(
+      (i) => i.protocol === 'awg' && i.client_params?.manage_mode !== 'readonly'
+    )
+  );
+  const selectedIface = $derived(awgInterfaces.find((i) => i.name === interfaceName) ?? awgInterfaces[0] ?? null);
+  const showSplitOption = $derived(
+    protocol === 'awg' &&
+      deviceType === 'standard' &&
+      (awgInterfaces.length > 1 || selectedIface?.client_params?.network_role === 'roam')
+  );
   const hasXray = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'xray'));
   const hasAWG = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'awg') || !hasXray);
 
   $effect(() => {
     if (!hasXray && protocol === 'xray') protocol = 'awg';
     if (!hasAWG && hasXray && protocol === 'awg') protocol = 'xray';
+  });
+
+  $effect(() => {
+    if (awgInterfaces.length === 0) {
+      interfaceName = '';
+    } else if (!awgInterfaces.some((i) => i.name === interfaceName)) {
+      interfaceName = (awgInterfaces.find((i) => i.is_primary) ?? awgInterfaces[0])?.name ?? '';
+    }
   });
 
   $effect(() => {
@@ -55,15 +77,20 @@
     try {
       const res = await api.createPeer({
         node_id: nodeId,
+        interface_name: protocol === 'awg' && interfaceName ? interfaceName : undefined,
         user_id: userId || undefined,
         protocol,
         name: name.trim(),
         device_type: protocol === 'xray' ? 'standard' : deviceType,
         routed_cidrs: protocol === 'awg' && deviceType === 'router' ? routedCidrs.trim() : undefined,
+        tunnel_mode: showSplitOption ? tunnelMode : undefined,
+        split_cidrs: showSplitOption && tunnelMode === 'split' && splitCidrs.trim() ? splitCidrs.trim() : undefined,
         expiry_days: expiryDays > 0 ? expiryDays : undefined,
       });
       name = '';
       routedCidrs = '';
+      splitCidrs = '';
+      tunnelMode = 'full';
       app.toast(app.t('saved'));
       oncreated(res);
     } catch (err) {
@@ -123,6 +150,19 @@
     {/if}
 
     {#if protocol === 'awg'}
+      {#if awgInterfaces.length > 1}
+        <div class="field">
+          <label for="peer-iface">{app.lang === 'ru' ? 'Сеть (интерфейс)' : 'Network (interface)'}</label>
+          <select id="peer-iface" class="select mono" bind:value={interfaceName}>
+            {#each awgInterfaces as iface (iface.name)}
+              <option value={iface.name}>
+                {iface.name} ({iface.subnet_prefix || '—'}.0/24 · {iface.client_params?.network_role || 'vpn'})
+              </option>
+            {/each}
+          </select>
+        </div>
+      {/if}
+
       <div class="pills">
         <button type="button" class="pill" class:active={deviceType === 'standard'} onclick={() => (deviceType = 'standard')}>
           {app.t('device_standard')}
@@ -131,6 +171,29 @@
           {app.t('device_router')}
         </button>
       </div>
+
+      {#if showSplitOption}
+        <div class="field">
+          <span>{app.lang === 'ru' ? 'Режим туннеля' : 'Tunnel Routing'}</span>
+          <div class="pills">
+            <button type="button" class="pill" class:active={tunnelMode === 'full'} onclick={() => (tunnelMode = 'full')}>
+              {app.lang === 'ru' ? 'Весь интернет (Full VPN)' : 'Full Internet VPN'}
+            </button>
+            <button type="button" class="pill" class:active={tunnelMode === 'split'} onclick={() => (tunnelMode = 'split')}>
+              {app.lang === 'ru' ? 'Только дом и Roam (Split)' : 'Home & Roam Only (Split)'}
+            </button>
+          </div>
+          {#if tunnelMode === 'split'}
+            <input
+              id="peer-split-cidrs"
+              class="input mono"
+              style="margin-top:6px"
+              bind:value={splitCidrs}
+              placeholder={app.lang === 'ru' ? 'Авто из политики Roam (или 10.200.20.0/24, 10.42.0.0/24)' : 'Auto from Roam policy (or 10.200.20.0/24, 10.42.0.0/24)'}
+            />
+          {/if}
+        </div>
+      {/if}
 
       {#if deviceType === 'router'}
         <div class="field">

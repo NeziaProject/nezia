@@ -16,10 +16,7 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
-	"github.com/NeziaProject/nezia/internal/dataplane/audit"
-	"github.com/NeziaProject/nezia/internal/dataplane/awg"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
-	"github.com/NeziaProject/nezia/internal/dataplane/relay"
 )
 
 // Transport is the narrow /agent/v1 client contract used by Runner.
@@ -41,7 +38,7 @@ type Applier interface {
 	Apply(ctx context.Context, st *agentv1.DesiredState) (*ApplyOutcome, error)
 }
 
-var agentCapabilities = []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update", "awg-setup"}
+var agentCapabilities = []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update", "awg-setup", "ssh-harden"}
 
 // Config configures the pull-only agent loop.
 type Config struct {
@@ -51,6 +48,7 @@ type Config struct {
 	CollectStats func(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat)
 	SelfUpdater  func(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error)
 	AWGSetup     func(ctx context.Context, spec *agentv1.AWGSetupSpec) (detail string, err error)
+	HardenSSH    func(ctx context.Context, spec *agentv1.SSHHardenSpec) (detail string, err error)
 	OnRestart    func()
 }
 
@@ -63,6 +61,7 @@ type Runner struct {
 	etag           string
 	generation     int64
 	lastSetupReqID string
+	lastSSHReqID   string
 }
 
 // New creates a Runner with sensible production defaults for discovery and audit.
@@ -86,6 +85,9 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg Config) *Runne
 	}
 	if cfg.AWGSetup == nil {
 		cfg.AWGSetup = defaultSetupAWG
+	}
+	if cfg.HardenSSH == nil {
+		cfg.HardenSSH = defaultHardenSSH
 	}
 	if cfg.OnRestart == nil {
 		cfg.OnRestart = func() { os.Exit(exitCodeRestart) }
@@ -162,6 +164,11 @@ func (r *Runner) Step(ctx context.Context) {
 					detail = appendDetail(detail, setupDetail)
 				}
 			}
+			if st.HardenSSH != nil && len(rep.ProvisioningResults) == 0 {
+				if sshDetail, sshErr := r.executeHardenSSH(ctx, st, rep); sshErr == nil && sshDetail != "" {
+					detail = appendDetail(detail, sshDetail)
+				}
+			}
 			if st.TargetAgentVersion != "" && r.cfg.SelfUpdater != nil && len(rep.ProvisioningResults) == 0 {
 				upgraded, upgDetail, upgErr := r.cfg.SelfUpdater(ctx, st.TargetAgentVersion)
 				if upgErr != nil {
@@ -196,46 +203,4 @@ func (r *Runner) Step(ctx context.Context) {
 		}
 		r.cfg.OnRestart()
 	}
-}
-
-func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {
-	sys := audit.InspectSystem(ctx)
-	adopted := driver.DiscoverAdopted(ctx)
-	insts := make([]agentv1.VPNInstanceAudit, 0, len(adopted))
-	for i := range adopted {
-		a := &adopted[i]
-		ia := agentv1.VPNInstanceAudit{
-			Name:       a.Container,
-			Runtime:    a.Engine,
-			ListenPort: a.ListenPort,
-			PeersCount: len(a.Peers),
-		}
-		if a.Protocol == "xray" {
-			ia.Protocol = "xray"
-		} else {
-			ia.Protocol = audit.DetectAWGMode(a.Interface)
-			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
-		}
-		insts = append(insts, ia)
-	}
-	rep := &agentv1.AuditReport{System: sys, Instances: insts}
-	rep.Score = audit.ComputeScore(rep)
-	return rep
-}
-
-func defaultCollectStats(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) {
-	adopted := driver.DiscoverAdopted(ctx)
-	var samples []agentv1.TrafficSample
-	for i := range adopted {
-		a := &adopted[i]
-		if a.Protocol != "awg" {
-			continue
-		}
-		target := driver.NewTarget(a.Container, "")
-		iface := awg.IfaceName(a.ConfigPath)
-		if s, err := awg.CollectTraffic(ctx, target, a.Tool, iface); err == nil {
-			samples = append(samples, s...)
-		}
-	}
-	return samples, relay.CollectStats(ctx)
 }

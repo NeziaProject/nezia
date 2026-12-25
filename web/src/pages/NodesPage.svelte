@@ -1,8 +1,10 @@
 <script lang="ts">
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
+  import HardenSSHModal from '../components/HardenSSHModal.svelte';
   import Icon from '../components/Icon.svelte';
   import LiteMigrateModal from '../components/LiteMigrateModal.svelte';
   import NodeActionBanner, { type NodeOpResult, type PendingNodeOp } from '../components/NodeActionBanner.svelte';
+  import NodeMeshPanel from '../components/NodeMeshPanel.svelte';
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
   import RelayModal from '../components/RelayModal.svelte';
   import SetupAWGModal from '../components/SetupAWGModal.svelte';
@@ -22,6 +24,7 @@
   let relayOpen = $state(false);
   let liteModalOpen = $state(false);
   let setupAWGOpen = $state(false);
+  let hardenSSHOpen = $state(false);
   let pendingOps = $state<Record<string, PendingNodeOp>>({});
   let opResults = $state<Record<string, NodeOpResult>>({});
   let nowMs = $state(Date.now());
@@ -142,6 +145,8 @@
         ev.type === 'node.registered' ||
         ev.type === 'node.online' ||
         ev.type === 'node.offline' ||
+        ev.type === 'node.reconcile_error' ||
+        ev.type === 'node.reconcile_recovered' ||
         ev.type === 'node.adopted'
       ) {
         void load();
@@ -225,6 +230,22 @@
         targetGen: info.targetGen,
         startedAt: Date.now(),
         profile: `${info.ifaceName} :${info.port}/udp`,
+      },
+    };
+    void load();
+  }
+
+  function handleSSHHardenStarted(nodeId: string, info: { targetGen: number; detail: string }): void {
+    const nextResults = { ...opResults };
+    delete nextResults[nodeId];
+    opResults = nextResults;
+    pendingOps = {
+      ...pendingOps,
+      [nodeId]: {
+        kind: 'ssh_harden',
+        targetGen: info.targetGen,
+        startedAt: Date.now(),
+        profile: info.detail || 'SSH Key-Only',
       },
     };
     void load();
@@ -410,7 +431,18 @@
       </div>
     </div>
 
-    <NodeTelemetryCard node={n} />
+    <NodeTelemetryCard node={n} onHardenSSH={() => (hardenSSHOpen = true)} />
+    <NodeMeshPanel
+      node={n}
+      onAddNetwork={() => (setupAWGOpen = true)}
+      onUpdated={(info) => {
+        pendingOps = {
+          ...pendingOps,
+          [n.id]: { kind: 'reconcile', targetGen: info.targetGen, startedAt: Date.now(), profile: info.detail },
+        };
+        void load();
+      }}
+    />
   {/if}
 
   <!-- L4 Transit Relays -->
@@ -494,6 +526,7 @@
 <EnrolNodeModal
   open={enrolOpen}
   defaultControlPlaneUrl={defaultAgentUrl}
+  existingNodes={nodes}
   onclose={() => (enrolOpen = false)}
   oncreated={() => void load()}
 />
@@ -505,6 +538,14 @@
   onclose={() => (setupAWGOpen = false)}
   onstarted={(info) => {
     if (selectedNode) handleAWGSetupStarted(selectedNode.id, info);
+  }}
+/>
+<HardenSSHModal
+  node={selectedNode}
+  open={hardenSSHOpen}
+  onclose={() => (hardenSSHOpen = false)}
+  onstarted={(info) => {
+    if (selectedNode) handleSSHHardenStarted(selectedNode.id, info);
   }}
 />
 

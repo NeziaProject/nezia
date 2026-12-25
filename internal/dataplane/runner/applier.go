@@ -74,6 +74,14 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		details = append(details, fmt.Sprintf("relays:%d", count))
 	}
 
+	if st.MeshPolicy != nil {
+		rules, err := relay.SyncMesh(ctx, st.MeshPolicy, a.Log)
+		if err != nil {
+			return nil, fmt.Errorf("reconcile mesh: %w", err)
+		}
+		details = append(details, fmt.Sprintf("mesh:%d", rules))
+	}
+
 	out.Detail = strings.Join(details, "; ")
 	return out, nil
 }

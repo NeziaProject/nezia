@@ -6,9 +6,10 @@
 
   interface Props {
     node: NodeItem;
+    onHardenSSH?: () => void;
   }
 
-  let { node }: Props = $props();
+  let { node, onHardenSSH }: Props = $props();
 
   const audit = $derived(node.last_audit);
   const sys = $derived(audit?.system);
@@ -82,26 +83,29 @@
   });
 
   const checks = $derived.by(() => {
-    if (!sys) return [] as Array<{ label: string; detail?: string; ok: boolean }>;
+    if (!sys) return [] as Array<{ id: string; label: string; detail?: string; ok: boolean }>;
     return [
       {
+        id: 'kmod',
         label: app.t('sec_kmod'),
         detail: sys.awg_kmod_version ? `v${sys.awg_kmod_version}` : undefined,
         ok: Boolean(sys.awg_kmod_loaded),
       },
-      { label: app.t('sec_bbr'), ok: Boolean(sys.bbr_enabled) },
+      { id: 'bbr', label: app.t('sec_bbr'), ok: Boolean(sys.bbr_enabled) },
       {
+        id: 'cve',
         label: app.t('sec_kernel_net'),
         detail: 'CVE-2026-98432',
         ok: Boolean(sys.cve_2026_98432_protected),
       },
       {
+        id: 'ssh',
         label: app.t('sec_ssh_keys'),
         detail: `:${sys.ssh_port ?? 22}`,
         ok: Boolean(sys.ssh_password_auth_off),
       },
-      { label: app.t('sec_fail2ban'), ok: Boolean(sys.fail2ban_active) },
-      { label: app.t('sec_dpkg'), ok: Boolean(sys.dpkg_clean) },
+      { id: 'f2b', label: app.t('sec_fail2ban'), ok: Boolean(sys.fail2ban_active) },
+      { id: 'dpkg', label: app.t('sec_dpkg'), ok: Boolean(sys.dpkg_clean) },
     ];
   });
 
@@ -210,12 +214,17 @@
 
     {#if checks.length > 0}
       <div class="checks-grid">
-        {#each checks as c (c.label)}
+        {#each checks as c (c.id)}
           <div class="check-chip" class:pass={c.ok} class:fail={!c.ok} title={c.detail ?? c.label}>
             <Icon name={c.ok ? 'check' : 'warn'} size={13} />
             <span class="check-label">{c.label}</span>
             {#if c.detail && c.detail.startsWith(':')}
               <span class="mono" style="opacity:0.75;font-size:11px">{c.detail}</span>
+            {/if}
+            {#if c.id === 'ssh' && !c.ok && onHardenSSH}
+              <button type="button" class="chip-action" onclick={onHardenSSH}>
+                {app.lang === 'ru' ? 'Настроить →' : 'Configure →'}
+              </button>
             {/if}
           </div>
         {/each}
@@ -330,6 +339,22 @@
     color: var(--warn);
     border-color: rgba(245, 158, 11, 0.28);
     background: var(--warn-soft);
+  }
+
+  .chip-action {
+    margin-left: auto;
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.14);
+    color: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .chip-action:hover {
+    background: rgba(245, 158, 11, 0.25);
   }
 
   .issue-row {

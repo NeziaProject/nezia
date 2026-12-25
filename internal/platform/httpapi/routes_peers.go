@@ -90,6 +90,8 @@ func (s *Server) handleCreatePeer(w http.ResponseWriter, r *http.Request) {
 		Name          string `json:"name"`
 		DeviceType    string `json:"device_type"`  // standard | router (Amnis)
 		RoutedCIDRs   string `json:"routed_cidrs"` // Optional LAN CIDRs for Amnis S2S
+		TunnelMode    string `json:"tunnel_mode"`  // full | split (Roam)
+		SplitCIDRs    string `json:"split_cidrs"`  // Optional explicit CIDRs for split mode
 		ExpiryDays    int    `json:"expiry_days"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
@@ -109,6 +111,8 @@ func (s *Server) handleCreatePeer(w http.ResponseWriter, r *http.Request) {
 		Name:          name,
 		DeviceType:    domain.DeviceType(req.DeviceType),
 		RoutedCIDRs:   req.RoutedCIDRs,
+		TunnelMode:    req.TunnelMode,
+		SplitCIDRs:    req.SplitCIDRs,
 		ExpiryDays:    req.ExpiryDays,
 		ActorID:       actorFrom(r.Context()).AdminID,
 		Contour:       "web",

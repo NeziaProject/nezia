@@ -63,12 +63,14 @@ func WithPollTimeout(d time.Duration) Option {
 
 // RuntimeConfig holds the active Telegram bot configuration loaded from SQLite.
 type RuntimeConfig struct {
-	Enabled       bool
-	Token         string
-	AdminIDs      map[int64]bool
-	AlertsEnabled bool
-	PublicBaseURL string
-	Fingerprint   string
+	Enabled          bool
+	Token            string
+	AdminIDs         map[int64]bool
+	AlertsEnabled    bool
+	PublicBaseURL    string
+	BackupSchedule   string
+	BackupPassphrase string
+	Fingerprint      string
 }
 
 // LoadConfig reads Telegram bot settings from store and decrypts the bot token via sealer.
@@ -117,6 +119,25 @@ func LoadConfig(ctx context.Context, st store.Store, sealer *auth.Sealer) (Runti
 		return cfg, err
 	} else {
 		cfg.PublicBaseURL = strings.TrimRight(strings.TrimSpace(val), "/")
+	}
+
+	if val, err := getSettingValue(ctx, st, SettingBackupSchedule); err != nil {
+		return cfg, err
+	} else {
+		cfg.BackupSchedule = strings.ToLower(strings.TrimSpace(val))
+	}
+
+	if bpSetting, err := st.GetSetting(ctx, SettingBackupPassphrase); err == nil {
+		raw := strings.TrimSpace(bpSetting.Value)
+		if raw != "" {
+			if bpSetting.Encrypted && sealer != nil {
+				if plain, openErr := sealer.Open(raw); openErr == nil {
+					cfg.BackupPassphrase = strings.TrimSpace(plain)
+				}
+			} else {
+				cfg.BackupPassphrase = raw
+			}
+		}
 	}
 
 	cfg.Fingerprint = computeFingerprint(&cfg)
@@ -182,6 +203,10 @@ func computeFingerprint(cfg *RuntimeConfig) string {
 	b.WriteString(strconv.FormatBool(cfg.AlertsEnabled))
 	b.WriteByte('|')
 	b.WriteString(cfg.PublicBaseURL)
+	b.WriteByte('|')
+	b.WriteString(cfg.BackupSchedule)
+	b.WriteByte('|')
+	b.WriteString(cfg.BackupPassphrase)
 	for _, id := range ids {
 		b.WriteByte(',')
 		b.WriteString(strconv.FormatInt(id, 10))

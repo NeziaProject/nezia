@@ -12,11 +12,16 @@ import (
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
+	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/plugins"
+	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
 
 const (
-	defaultReleaseAPIURL = "https://api.github.com/repos/NeziaProject/nezia/releases/latest"
-	updateCacheTTL       = time.Hour
+	defaultReleaseAPIURL   = "https://api.github.com/repos/NeziaProject/nezia/releases/latest"
+	updateCacheTTL         = time.Hour
+	releaseNotifyInterval  = 6 * time.Hour
+	lastNotifiedReleaseKey = "last_notified_release"
 )
 
 type cachedRelease struct {
@@ -98,4 +103,45 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, apiURL string)
 		Status:      "ok",
 		CheckedAt:   now,
 	}
+}
+
+func (s *Server) runReleaseNotifier(ctx context.Context) {
+	if s.updates == nil || s.bus == nil {
+		return
+	}
+	s.checkAndNotifyRelease(ctx)
+	ticker := time.NewTicker(releaseNotifyInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.checkAndNotifyRelease(ctx)
+		}
+	}
+}
+
+func (s *Server) checkAndNotifyRelease(ctx context.Context) {
+	cur := strings.TrimSpace(buildinfo.Version)
+	if cur == "" || cur == "dev" {
+		return
+	}
+	rel := s.updates.get(ctx, false)
+	if rel.Status != "ok" || rel.TagName == "" || vpn.CompareSemVer(cur, rel.TagName) >= 0 {
+		return
+	}
+	if st, err := s.store.GetSetting(ctx, lastNotifiedReleaseKey); err == nil && strings.TrimSpace(st.Value) == rel.TagName {
+		return
+	}
+	_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{Key: lastNotifiedReleaseKey, Value: rel.TagName})
+	msg := "New Nezia release " + rel.TagName + " available (running " + cur + ")"
+	if rel.HTMLURL != "" {
+		msg += "\n" + rel.HTMLURL
+	}
+	s.bus.Publish(&plugins.Event{
+		Type:     "update.available",
+		Severity: severityInfo,
+		Message:  msg,
+	})
 }

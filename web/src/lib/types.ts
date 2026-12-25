@@ -36,13 +36,38 @@ export interface NodeInterface {
   protocol: 'awg' | 'xray';
   engine: string;
   container_name?: string;
+  config_path?: string;
   listen_port: number;
   subnet_prefix: string;
+  client_params?: {
+    manage_mode?: 'managed' | 'safe_merge' | 'readonly';
+    network_role?: 'vpn' | 'home' | 'roam' | 'infra';
+    protocol_mode?: string;
+    tool?: string;
+  };
   adopted: boolean;
   is_primary: boolean;
   rx_bytes: number;
   tx_bytes: number;
   peer_count: number;
+}
+
+export interface MeshRule {
+  from_iface: string;
+  to_iface: string;
+  dest_cidrs?: string[];
+}
+
+export interface MeshPolicy {
+  mss_clamping: boolean;
+  p2p_ifaces?: string[];
+  bridges?: MeshRule[];
+}
+
+export interface MeshRoutedHint {
+  interface_name: string;
+  peer_name: string;
+  cidr: string;
 }
 
 export interface SystemAudit {
@@ -53,6 +78,7 @@ export interface SystemAudit {
   cve_2026_98432_protected?: boolean;
   ssh_port?: number;
   ssh_password_auth_off?: boolean;
+  ssh_authorized_keys_count?: number;
   fail2ban_active?: boolean;
   swap_total_mb?: number;
   dpkg_clean?: boolean;

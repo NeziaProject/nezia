@@ -107,10 +107,7 @@ Type=simple
 ExecStart=%s
 Restart=on-failure
 RestartSec=5s
-NoNewPrivileges=yes
 PrivateTmp=yes
-ProtectHome=yes
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_DAC_OVERRIDE
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 
 [Install]

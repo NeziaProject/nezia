@@ -4,6 +4,34 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-25
+
+### Added
+
+- **Zero-SSH OpenSSH Hardening from WebUI (`POST /api/v1/nodes/{id}/harden-ssh`):**
+  - `nezia-agent` now counts valid OpenSSH public keys in `/root/.ssh/authorized_keys` (`ssh_authorized_keys_count` in `SystemAudit`) and executes pull-only `DesiredState.harden_ssh` with fail-closed `sshd -t` validation and automatic rollback.
+  - Password authentication is **never** disabled unless at least one valid root SSH public key is already present or supplied in the same request; optional SSH port changes automatically sync Fail2Ban and active UFW rules before reloading `sshd`.
+  - WebUI `NodeTelemetryCard` adds a contextual **"Configure →"** button inline on the *SSH Key-Only* security chip opening `HardenSSHModal` with live progress via `NodeActionBanner`.
+- **Real Fleet Offline/Online Watchdog & Edge-Triggered Telegram Alerts:**
+  - Added a background `fleet.Service.RunWatchdog` ticker (30s interval, `max(3*poll + 30s, 120s)` threshold) that transitions silent active nodes to `offline` and publishes `node.offline`, while subsequent heartbeats reliably recover to `active` and emit `node.online`.
+  - Added edge-triggered `node.reconcile_error` → `node.reconcile_recovered` and `node.audit_warn` transitions, plus a 6-hour background release notifier (`update.available`) deduplicated via `last_notified_release`.
+  - Telegram bot (`tgbot/alerts.go`) now delivers red/green edge-triggered alerts for offline/online, reconcile error/recovery, audit degradation, and new Nezia releases.
+- **1-Click Turnkey Node Onboarding (`POST /api/v1/nodes/ssh/bootstrap` & `EnrolNodeModal`):**
+  - Added a single turnkey toggle on Step 2 of the SSH onboarding wizard (`auto_harden`, `auto_setup_awg`, optional `target_exit_node_id` for L4 Relay nodes) so fresh VDS nodes automatically apply D-47 hardening (BBR, CVE, Swap, Fail2Ban) and deploy AmneziaWG 3.1+ Mode A right after agent enrolment, while collapsing prefilled Control Plane URLs into a clean details drawer.
+- **Multi-Interface Management Modes & Native Roam / Home LAN Mesh (`table inet nezia_mesh`):**
+  - `nezia-agent` now discovers both `/etc/amnezia/amneziawg/*.conf` and third-party `/etc/wireguard/*.conf` interfaces. Every interface stores full per-interface client parameters plus an explicit management mode (`managed` / `safe_merge` / `readonly`, editable via `PATCH /api/v1/nodes/{id}/interfaces/{name}`) and network role (`vpn` / `home` / `roam` / `infra`). Read-only interfaces (default for `/etc/wireguard/*.conf` and `proxy`/`infra` networks) are monitored without ever modifying their configs.
+  - Added declarative Roam / Home LAN mesh policies (`GET/PUT /api/v1/nodes/{id}/mesh`, `DesiredState.mesh_policy`) reconciled into an isolated `table inet nezia_mesh` (P2P client-to-client forwarding, cross-interface CIDR bridges such as `awg-roam -> awg-home 10.42.0.0/24`, and TCP MSS clamping) without touching Docker or custom firewall tables.
+  - WebUI `NodeMeshPanel` uses progressive disclosure (visible only on multi-interface or Home LAN nodes with 1-click routed CIDR hints), and `CreatePeerModal` supports interface selection plus **Full Internet VPN** vs **Split Roam / Home LAN** (`tunnel_mode: "split"`).
+- **Telegram Bot Admin Parity, QR Codes, Amnis CLI & Scheduled Encrypted Backups:**
+  - Clickable admin fleet cards (`adm:node:view:*`) now display live RAM/Disk/uptime/audit telemetry with safe quick actions (**Sync**, **Harden**, **Upgrade Agent**).
+  - Admin peer panel adds pagination, search, direct peer creation, **Pause/Enable**, **Rotate Keys**, and 2-step confirmed **Delete**; multi-node fleets also prompt admins to pick the target node when approving VPN requests.
+  - User `/configs` now generates scannable 512×512 PNG QR codes (`cfg:qr:*`) and displays ready-to-paste **Amnis Router CLI** commands (`amnis vpn add` / `amnis route add`) for router peers.
+  - Added on-demand (`/backup` & admin menu button) and scheduled (`daily` / `weekly`) full Control Plane backups (`SQLite + master.key + mTLS PKI`, encrypted with Argon2id + AES-256-GCM via `telegram_backup_passphrase` configurable in *Settings → Telegram Bot*) delivered straight to admin chats.
+
+### Fixed
+
+- **Dataplane Agent Systemd Capabilities & OTA Unit Migration:** removed overly restrictive `NoNewPrivileges=yes`, `ProtectHome=yes`, and narrow `CapabilityBoundingSet` from `nezia-agent.service` (keeping `nezia.service` strictly unprivileged per ADR-0011) so `swapon`, `apt-get install fail2ban`, `dkms`/`modprobe`, and `/root/.ssh/authorized_keys` inspection succeed cleanly. Agent OTA (`SelfUpdate`) also auto-refreshes `/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf` to heal legacy nodes on upgrade.
+
 ## [1.4.1] - 2026-12-25
 
 ### Fixed

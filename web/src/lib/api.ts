@@ -9,8 +9,11 @@ import type {
   DomainCheckResult,
   DomainSettings,
   FleetEvent,
+  MeshPolicy,
+  MeshRoutedHint,
   MigrateLegacySummary,
   MigrateSummary,
+  NodeInterface,
   NodeItem,
   Peer,
   PeerDetailResponse,
@@ -138,7 +141,11 @@ export const api = {
     private_key_pem?: string;
     expected_host_key_sha256: string;
     control_plane_url: string;
-  }) => request<{ node: NodeItem }>('/api/v1/nodes/ssh/bootstrap', { method: 'POST', body }),
+    auto_harden?: boolean;
+    auto_setup_awg?: boolean;
+    awg_port?: number;
+    target_exit_node_id?: string;
+  }) => request<{ node: NodeItem; turnkey?: Record<string, unknown> }>('/api/v1/nodes/ssh/bootstrap', { method: 'POST', body }),
   patchNode: (id: string, body: { endpoint?: string; status?: string; poll_interval_sec?: number; safe_merge?: boolean }) =>
     request<NodeItem>(`/api/v1/nodes/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   patchNodeProtocol: (id: string, body: { mtu?: number; extra_params: Record<string, string> }) =>
@@ -170,6 +177,32 @@ export const api = {
       desired_generation: number;
       i1_warning?: string;
     }>(`/api/v1/nodes/${encodeURIComponent(id)}/setup-awg`, { method: 'POST', body }),
+  hardenNodeSSH: (
+    id: string,
+    body: { disable_password_auth: boolean; ssh_port?: number; authorized_key?: string }
+  ) =>
+    request<{ request_id: string; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(id)}/harden-ssh`,
+      { method: 'POST', body }
+    ),
+  patchNodeInterface: (
+    nodeId: string,
+    ifaceName: string,
+    body: { manage_mode?: 'managed' | 'safe_merge' | 'readonly'; network_role?: 'vpn' | 'home' | 'roam' | 'infra' }
+  ) =>
+    request<{ interface: NodeInterface; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/interfaces/${encodeURIComponent(ifaceName)}`,
+      { method: 'PATCH', body }
+    ),
+  getNodeMesh: (nodeId: string) =>
+    request<{ policy: MeshPolicy; routed_hints: MeshRoutedHint[] }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/mesh`
+    ),
+  putNodeMesh: (nodeId: string, body: MeshPolicy) =>
+    request<{ policy: MeshPolicy; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/mesh`,
+      { method: 'PUT', body }
+    ),
   migrateNodeConfigs: (id: string, mode: 'rerender' | 'rotate_keys' = 'rerender') =>
     request<MigrateSummary>(`/api/v1/nodes/${encodeURIComponent(id)}/migrate-configs`, {
       method: 'POST',
@@ -217,6 +250,8 @@ export const api = {
     name: string;
     device_type: 'standard' | 'router';
     routed_cidrs?: string;
+    tunnel_mode?: 'full' | 'split';
+    split_cidrs?: string;
     expiry_days?: number;
   }) => request<PeerDetailResponse>('/api/v1/peers', { method: 'POST', body }),
   getPeer: (id: string) => request<PeerDetailResponse>(`/api/v1/peers/${encodeURIComponent(id)}`),

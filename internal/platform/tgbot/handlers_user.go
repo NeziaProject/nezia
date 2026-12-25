@@ -93,6 +93,12 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 			return
 		}
 		m.showAdminMenu(ctx, b, chatID, user)
+	case "/backup":
+		if !isAdmin {
+			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
+			return
+		}
+		m.sendManualBackupToChat(ctx, b, chatID, user)
 	case "/weblogin", "/otp":
 		if arg == "" {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "otp_usage"), nil)
@@ -139,6 +145,8 @@ func (m *Manager) handleCallback(ctx context.Context, b *bot.Bot, cq *models.Cal
 		m.showConfigDetail(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:show:"))
 	case strings.HasPrefix(data, "cfg:conf:"):
 		m.sendPeerConfDocument(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:conf:"))
+	case strings.HasPrefix(data, "cfg:qr:"):
+		m.sendPeerQRPhoto(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:qr:"))
 	case strings.HasPrefix(data, "req:"):
 		m.handleRequestCallback(ctx, b, chatID, user, isAdmin, data)
 	case strings.HasPrefix(data, "tk:"):
@@ -166,6 +174,14 @@ func (m *Manager) handleFSMInput(ctx context.Context, b *bot.Bot, chatID int64, 
 	case stepTransferPeer:
 		if isAdmin {
 			m.finalizeTransferPeer(ctx, b, chatID, user, st.TargetID, text)
+		}
+	case stepAdminCreatePeer:
+		if isAdmin {
+			m.finalizeAdminCreatePeer(ctx, b, chatID, user, st.NodeID, text)
+		}
+	case stepAdminPeerSearch:
+		if isAdmin {
+			m.showAdminPeersPage(ctx, b, chatID, user, 0, text)
 		}
 	}
 }
@@ -210,32 +226,8 @@ func (m *Manager) mainMenuMarkup(lang string, isAdmin bool) *models.InlineKeyboa
 	}
 	if isAdmin {
 		rows = append(rows, []models.InlineKeyboardButton{
-			{Text: tr(lang, "btn_admin"), CallbackData: "adm:menu"},
+			{Text: tr(lang, "btn_admin"), CallbackData: cbAdmMenu},
 		})
 	}
 	return &models.InlineKeyboardMarkup{InlineKeyboard: rows}
-}
-
-func (m *Manager) sendMainMenu(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, isAdmin bool) {
-	m.sendHTML(ctx, b, chatID, tr(user.Language, "welcome"), m.mainMenuMarkup(user.Language, isAdmin))
-}
-
-func (m *Manager) toggleLanguage(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, isAdmin bool) {
-	if normalizeLang(user.Language) == langRU {
-		user.Language = langEN
-	} else {
-		user.Language = langRU
-	}
-	_ = m.store.UpdateUser(ctx, user)
-	m.sendHTML(ctx, b, chatID, tr(user.Language, "lang_switched"), m.mainMenuMarkup(user.Language, isAdmin))
-}
-
-func callbackChatID(cq *models.CallbackQuery) int64 {
-	if cq.Message.Message != nil && cq.Message.Message.Chat.ID != 0 {
-		return cq.Message.Message.Chat.ID
-	}
-	if cq.Message.InaccessibleMessage != nil && cq.Message.InaccessibleMessage.Chat.ID != 0 {
-		return cq.Message.InaccessibleMessage.Chat.ID
-	}
-	return cq.From.ID
 }

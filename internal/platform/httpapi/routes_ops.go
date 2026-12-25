@@ -16,8 +16,9 @@ import (
 )
 
 var sensitiveSettingKeys = map[string]bool{
-	"telegram_bot_token": true,
-	"plugin_secret":      true,
+	"telegram_bot_token":         true,
+	"telegram_backup_passphrase": true,
+	"plugin_secret":              true,
 }
 
 func (s *Server) handleAnalyticsHistory(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +84,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	botTouched := false
 	for k, v := range req {
-		if strings.HasPrefix(k, "telegram_bot_") || k == "public_base_url" {
+		if strings.HasPrefix(k, "telegram_bot_") || strings.HasPrefix(k, "telegram_backup_") || k == "public_base_url" {
 			botTouched = true
 		}
 		enc := sensitiveSettingKeys[k]

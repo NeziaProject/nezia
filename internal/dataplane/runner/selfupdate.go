@@ -132,6 +132,7 @@ func SelfUpdate(ctx context.Context, targetVersion string, cfg *SelfUpdateConfig
 	if err := atomicReplaceAgent(ctx, targetPath, binBytes); err != nil {
 		return false, "", err
 	}
+	ensureAgentUnitDropIn(ctx)
 	return true, fmt.Sprintf("agent:%s->%s", binName, tag), nil
 }
 

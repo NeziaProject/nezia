@@ -13,7 +13,6 @@ import (
 	"github.com/go-telegram/bot/models"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
-	"github.com/NeziaProject/nezia/internal/core/store"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
 
@@ -47,26 +46,6 @@ func (m *Manager) showClientApps(ctx context.Context, b *bot.Bot, chatID int64, 
 	m.sendHTML(ctx, b, chatID, sb.String(), kb)
 }
 
-func (m *Manager) showAdminPeers(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User) {
-	peers, _, err := m.store.ListPeers(ctx, &store.PeerFilter{Limit: 25})
-	if err != nil {
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "err_generic"), nil)
-		return
-	}
-	rows := make([][]models.InlineKeyboardButton, 0, len(peers)+1)
-	for i := range peers {
-		p := &peers[i]
-		owner := shortID(p.UserID)
-		if u, uErr := m.store.GetUserByID(ctx, p.UserID); uErr == nil {
-			owner = formatUserHandle(u)
-		}
-		label := fmt.Sprintf("🔐 %s · %s", p.Name, owner)
-		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: "adm:peer:" + p.ID}})
-	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: tr(user.Language, "btn_back"), CallbackData: "adm:menu"}})
-	m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_peers_title"), &models.InlineKeyboardMarkup{InlineKeyboard: rows})
-}
-
 func (m *Manager) showAdminPeerDetail(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, peerID string) {
 	p, err := m.store.GetPeerByID(ctx, peerID)
 	if err != nil {
@@ -77,12 +56,36 @@ func (m *Manager) showAdminPeerDetail(ctx context.Context, b *bot.Bot, chatID in
 	if u, uErr := m.store.GetUserByID(ctx, p.UserID); uErr == nil {
 		owner = formatUserHandle(u)
 	}
-	msg := tr(user.Language, "admin_peer_card", esc(p.Name), owner, esc(p.AllowedIPs), string(p.Status))
-	kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{{Text: tr(user.Language, "btn_transfer_peer"), CallbackData: "adm:xfer:" + p.ID}},
-		{{Text: tr(user.Language, "btn_back"), CallbackData: "adm:peers"}},
-	}}
-	m.sendHTML(ctx, b, chatID, msg, kb)
+	nodeName := shortID(p.NodeID)
+	if n, nErr := m.store.GetNodeByID(ctx, p.NodeID); nErr == nil {
+		nodeName = n.Name
+	}
+	msg := tr(user.Language, "admin_peer_card", esc(p.Name), owner, esc(p.AllowedIPs), string(p.Status)) +
+		fmt.Sprintf("\nNode: <code>%s</code> (%s · %s)", esc(nodeName), esc(p.InterfaceName), strings.ToUpper(string(p.Protocol)))
+
+	isRU := normalizeLang(user.Language) == langRU
+	toggleLbl, reissueLbl, delLbl := "⏸ Pause", "♻️ Rotate Keys", "🗑 Delete"
+	if p.Status == domain.PeerStatusDisabled {
+		toggleLbl = "▶️ Enable"
+	}
+	if isRU {
+		toggleLbl, reissueLbl, delLbl = "⏸ Пауза", "♻️ Перевыпустить", "🗑 Удалить"
+		if p.Status == domain.PeerStatusDisabled {
+			toggleLbl = "▶️ Включить"
+		}
+	}
+	rows := [][]models.InlineKeyboardButton{
+		{
+			{Text: toggleLbl, CallbackData: "adm:peer:toggle:" + p.ID},
+			{Text: reissueLbl, CallbackData: "adm:peer:reissue:" + p.ID},
+		},
+		{
+			{Text: tr(user.Language, "btn_transfer_peer"), CallbackData: "adm:xfer:" + p.ID},
+			{Text: delLbl, CallbackData: "adm:peer:del:" + p.ID},
+		},
+		{{Text: tr(user.Language, "btn_back"), CallbackData: cbAdmPeers}},
+	}
+	m.sendHTML(ctx, b, chatID, msg, &models.InlineKeyboardMarkup{InlineKeyboard: rows})
 }
 
 func (m *Manager) startTransferPeer(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, peerID string) {
@@ -91,7 +94,7 @@ func (m *Manager) startTransferPeer(ctx context.Context, b *bot.Bot, chatID int6
 	}
 	m.states.Set(*user.TelegramID, &userStep{Kind: stepTransferPeer, TargetID: peerID})
 	kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{{Text: tr(user.Language, "btn_cancel"), CallbackData: "adm:peers"}},
+		{{Text: tr(user.Language, "btn_cancel"), CallbackData: cbAdmPeers}},
 	}}
 	m.sendHTML(ctx, b, chatID, tr(user.Language, "transfer_ask_tgid"), kb)
 }
@@ -102,14 +105,14 @@ func (m *Manager) finalizeTransferPeer(ctx context.Context, b *bot.Bot, chatID i
 		m.sendHTML(ctx, b, chatID, tr(admin.Language, "transfer_invalid_id"), nil)
 		return
 	}
-	peer, target, err := m.fleet.TransferPeer(ctx, peerID, "", &tgID, admin.ID, "bot")
+	peer, target, err := m.fleet.TransferPeer(ctx, peerID, "", &tgID, admin.ID, contourBot)
 	if err != nil {
 		m.sendHTML(ctx, b, chatID, tr(admin.Language, "err_generic"), nil)
 		return
 	}
 	m.sendHTML(ctx, b, chatID, tr(admin.Language, "transfer_done_admin", esc(peer.Name), tgID), &models.InlineKeyboardMarkup{
 		InlineKeyboard: [][]models.InlineKeyboardButton{
-			{{Text: tr(admin.Language, "btn_back"), CallbackData: "adm:peers"}},
+			{{Text: tr(admin.Language, "btn_back"), CallbackData: cbAdmPeers}},
 		},
 	})
 	m.notifyPeerTransferredWithBot(ctx, b, peer, target)

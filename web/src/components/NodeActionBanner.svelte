@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte';
 
   export interface PendingNodeOp {
-    kind: 'harden' | 'reconcile' | 'awg_setup';
+    kind: 'harden' | 'reconcile' | 'awg_setup' | 'ssh_harden';
     targetGen: number;
     startedAt: number;
     profile?: string;
@@ -13,7 +13,7 @@
 
   export interface NodeOpResult {
     ok: boolean;
-    kind: 'harden' | 'reconcile' | 'awg_setup';
+    kind: 'harden' | 'reconcile' | 'awg_setup' | 'ssh_harden';
     targetGen: number;
     detail: string;
     at: number;
@@ -74,8 +74,16 @@
         case 'fail2ban:active':
           labels.push('Fail2Ban');
           break;
+        case 'ssh-harden:password_auth:off':
+        case 'password_auth:off':
+          labels.push('SSH Key-Only');
+          break;
+        case 'ssh-harden:key:added':
+        case 'key:added':
+          labels.push('SSH Key Installed');
+          break;
         default:
-          labels.push(cleaned.replace(/^awg-setup:/, 'AWG: '));
+          labels.push(cleaned.replace(/^awg-setup:/, 'AWG: ').replace(/^ssh-harden:/, 'SSH: '));
           break;
       }
     }
@@ -85,6 +93,7 @@
   const targetGen = $derived(pending?.targetGen ?? node.desired_generation);
   const isHarden = $derived(pending?.kind === 'harden' || result?.kind === 'harden');
   const isAWGSetup = $derived(pending?.kind === 'awg_setup');
+  const isSSHHarden = $derived(pending?.kind === 'ssh_harden');
   const resultChips = $derived(result?.ok ? parseDetailChips(result.detail) : []);
 </script>
 
@@ -97,6 +106,8 @@
         <strong class="op-title">
           {#if isAWGSetup}
             {app.lang === 'ru' ? 'Разворачиваем AmneziaWG 3.1+…' : 'Deploying AmneziaWG 3.1+…'}
+          {:else if isSSHHarden}
+            {app.lang === 'ru' ? 'Применяем защиту SSH…' : 'Applying SSH hardening…'}
           {:else if pending?.kind === 'harden'}
             {app.t('harden_running')}
           {:else}
@@ -119,6 +130,10 @@
         {app.lang === 'ru'
           ? 'Агент устанавливает amneziawg-tools и собирает DKMS-модуль ядра (2–4 мин), затем поднимет интерфейс и сам зарегистрирует его в панели.'
           : 'Agent is installing amneziawg-tools and building the kernel DKMS module (2–4 min), then bringing up the interface and registering it automatically.'}
+      {:else if isSSHHarden}
+        {app.lang === 'ru'
+          ? 'Агент обновляет OpenSSH drop-in, проверяет sshd -t и безопасно перезагружает sshd.'
+          : 'Agent is writing the OpenSSH drop-in, validating with sshd -t, and reloading sshd safely.'}
       {:else if pending?.kind === 'harden'}
         {app.t('op_harden_hint')}
       {:else}

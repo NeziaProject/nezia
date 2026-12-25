@@ -108,11 +108,19 @@ func (s *Service) ingestAdoptedInstances(ctx context.Context, node *domain.Node,
 			primaryXray = inst
 		}
 	}
+	existingMap := make(map[string]json.RawMessage)
+	if prev, lErr := s.Store.ListNodeInterfaces(ctx, node.ID); lErr == nil {
+		for i := range prev {
+			existingMap[prev[i].Name] = prev[i].ClientParams
+		}
+	}
+	host := extractHost(node.Endpoint)
 	activeNames := make([]string, 0, len(adopted))
 	for i := range adopted {
 		inst := &adopted[i]
 		proto := defaultProto(inst.Protocol)
 		name := adoptedInterfaceName(inst)
+		isPrimary := (primaryAWG == inst) || (primaryAWG == nil && i == 0)
 		activeNames = append(activeNames, name)
 		_ = s.Store.UpsertNodeInterface(ctx, &domain.NodeInterface{
 			NodeID:        node.ID,
@@ -124,9 +132,9 @@ func (s *Service) ingestAdoptedInstances(ctx context.Context, node *domain.Node,
 			ListenPort:    inst.ListenPort,
 			SubnetPrefix:  inst.SubnetPrefix,
 			ServerPubKey:  inst.ServerPubKey,
-			ClientParams:  buildInterfaceClientMeta(inst),
+			ClientParams:  buildInterfaceClientMeta(host, inst, isPrimary, node.SafeMerge, existingMap[name]),
 			Adopted:       true,
-			IsPrimary:     (primaryAWG == inst) || (primaryAWG == nil && i == 0),
+			IsPrimary:     isPrimary,
 			PeerCount:     len(inst.Peers),
 		})
 	}
@@ -231,18 +239,4 @@ func (s *Service) ensureDefaultOwner(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return admin.ID, nil
-}
-
-func defaultProto(p string) string {
-	if p == "xray" {
-		return "xray"
-	}
-	return "awg"
-}
-
-func defaultEngine(e string) string {
-	if e == "" {
-		return "kernel"
-	}
-	return e
 }

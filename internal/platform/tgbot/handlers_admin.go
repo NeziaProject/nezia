@@ -22,12 +22,36 @@ func (m *Manager) handleAdminCallback(ctx context.Context, b *bot.Bot, chatID in
 		return
 	}
 	switch {
-	case data == "adm:menu":
+	case data == cbAdmMenu:
 		m.showAdminMenu(ctx, b, chatID, user)
 	case data == "adm:fleet":
 		m.showAdminFleet(ctx, b, chatID, user)
-	case data == "adm:peers":
-		m.showAdminPeers(ctx, b, chatID, user)
+	case strings.HasPrefix(data, "adm:node:view:"):
+		m.showAdminNodeDetail(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:node:view:"))
+	case strings.HasPrefix(data, "adm:node:sync:"):
+		m.handleAdminNodeAction(ctx, b, chatID, user, "sync", strings.TrimPrefix(data, "adm:node:sync:"))
+	case strings.HasPrefix(data, "adm:node:harden:"):
+		m.handleAdminNodeAction(ctx, b, chatID, user, "harden", strings.TrimPrefix(data, "adm:node:harden:"))
+	case strings.HasPrefix(data, "adm:node:upgrade:"):
+		m.handleAdminNodeAction(ctx, b, chatID, user, "upgrade", strings.TrimPrefix(data, "adm:node:upgrade:"))
+	case data == cbAdmPeers:
+		m.showAdminPeersPage(ctx, b, chatID, user, 0, "")
+	case strings.HasPrefix(data, "adm:peers:"):
+		m.handleAdminPeersPageCallback(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peers:"))
+	case data == "adm:peernew":
+		m.startAdminCreatePeer(ctx, b, chatID, user)
+	case strings.HasPrefix(data, "adm:peernew:"):
+		m.askAdminCreatePeerName(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peernew:"))
+	case data == "adm:peersearch":
+		m.startAdminPeerSearch(ctx, b, chatID, user)
+	case strings.HasPrefix(data, "adm:peer:toggle:"):
+		m.toggleAdminPeerStatus(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peer:toggle:"))
+	case strings.HasPrefix(data, "adm:peer:reissue:"):
+		m.reissueAdminPeer(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peer:reissue:"))
+	case strings.HasPrefix(data, "adm:peer:del:"):
+		m.confirmDeleteAdminPeer(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peer:del:"))
+	case strings.HasPrefix(data, "adm:peer:delok:"):
+		m.deleteAdminPeer(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peer:delok:"))
 	case strings.HasPrefix(data, "adm:peer:"):
 		m.showAdminPeerDetail(ctx, b, chatID, user, strings.TrimPrefix(data, "adm:peer:"))
 	case strings.HasPrefix(data, "adm:xfer:"):
@@ -36,6 +60,8 @@ func (m *Manager) handleAdminCallback(ctx context.Context, b *bot.Bot, chatID in
 		m.showAdminRequests(ctx, b, chatID, user)
 	case data == "adm:tickets":
 		m.showAdminTickets(ctx, b, chatID, user)
+	case data == "adm:backup":
+		m.sendManualBackupToChat(ctx, b, chatID, user)
 	}
 }
 
@@ -50,47 +76,23 @@ func (m *Manager) showAdminMenu(ctx context.Context, b *bot.Bot, chatID int64, u
 	reqs, _ := m.store.ListRequests(ctx, domain.RequestPending, 50, 0)
 	tks, _ := m.store.ListTickets(ctx, "", domain.TicketOpen, 50, 0)
 
+	backupBtn := "💾 Backup Now"
+	if normalizeLang(user.Language) == langRU {
+		backupBtn = "💾 Сделать бэкап"
+	}
 	kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
 		{
 			{Text: tr(user.Language, "btn_fleet"), CallbackData: "adm:fleet"},
-			{Text: tr(user.Language, "btn_admin_peers"), CallbackData: "adm:peers"},
+			{Text: tr(user.Language, "btn_admin_peers"), CallbackData: cbAdmPeers},
 		},
 		{
 			{Text: tr(user.Language, "btn_inbox_reqs", len(reqs)), CallbackData: "adm:reqs"},
 			{Text: tr(user.Language, "btn_inbox_tickets", len(tks)), CallbackData: "adm:tickets"},
 		},
+		{{Text: backupBtn, CallbackData: "adm:backup"}},
 		{{Text: tr(user.Language, "btn_back"), CallbackData: "menu:main"}},
 	}}
 	m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_menu", len(nodes), online, len(reqs), len(tks)), kb)
-}
-
-func (m *Manager) showAdminFleet(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User) {
-	nodes, err := m.store.ListNodes(ctx)
-	if err != nil {
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "err_generic"), nil)
-		return
-	}
-	kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-		{{Text: tr(user.Language, "btn_back"), CallbackData: "adm:menu"}},
-	}}
-	if len(nodes) == 0 {
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "fleet_empty"), kb)
-		return
-	}
-	var sb strings.Builder
-	sb.WriteString(tr(user.Language, "fleet_title"))
-	for i := range nodes {
-		n := &nodes[i]
-		icon := "🟢"
-		if n.Status == domain.NodeStatusOffline {
-			icon = "🔴"
-		} else if n.Status == domain.NodeStatusDraining {
-			icon = "🟡"
-		}
-		fmt.Fprintf(&sb, "\n%s <b>%s</b> [%s] · gen <code>%d/%d</code>",
-			icon, esc(n.Name), esc(string(n.Role)), n.ReportedGeneration, n.DesiredGeneration)
-	}
-	m.sendHTML(ctx, b, chatID, sb.String(), kb)
 }
 
 func (m *Manager) showAdminRequests(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User) {
@@ -101,7 +103,7 @@ func (m *Manager) showAdminRequests(ctx context.Context, b *bot.Bot, chatID int6
 	}
 	if len(reqs) == 0 {
 		kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-			{{Text: tr(user.Language, "btn_back"), CallbackData: "adm:menu"}},
+			{{Text: tr(user.Language, "btn_back"), CallbackData: cbAdmMenu}},
 		}}
 		m.sendHTML(ctx, b, chatID, tr(user.Language, "reqs_empty"), kb)
 		return
@@ -134,7 +136,7 @@ func (m *Manager) showAdminTickets(ctx context.Context, b *bot.Bot, chatID int64
 		label := fmt.Sprintf("🎫 #%s · %s", shortID(tk.ID), shortSubject(tk.Subject, 28))
 		rows = append(rows, []models.InlineKeyboardButton{{Text: label, CallbackData: "tk:view:" + tk.ID}})
 	}
-	rows = append(rows, []models.InlineKeyboardButton{{Text: tr(user.Language, "btn_back"), CallbackData: "adm:menu"}})
+	rows = append(rows, []models.InlineKeyboardButton{{Text: tr(user.Language, "btn_back"), CallbackData: cbAdmMenu}})
 	m.sendHTML(ctx, b, chatID, tr(user.Language, "tickets_title"), &models.InlineKeyboardMarkup{InlineKeyboard: rows})
 }
 
@@ -203,7 +205,7 @@ func (m *Manager) handleOTPCallback(ctx context.Context, b *bot.Bot, chatID int6
 		return
 	}
 	_ = m.store.InsertAuditLog(ctx, &domain.AuditLog{
-		ActorID: ch.AdminID, Contour: "bot", Action: auditAction, TargetID: ch.ID,
+		ActorID: ch.AdminID, Contour: contourBot, Action: auditAction, TargetID: ch.ID,
 	})
 	m.sendHTML(ctx, b, chatID, tr(user.Language, replyKey), nil)
 }

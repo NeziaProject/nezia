@@ -15,11 +15,12 @@ import (
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
-// inspectSSH populates SSHPort and SSHPasswordAuthOff using the effective OpenSSH
-// daemon configuration (`sshd -T`), falling back to /etc/ssh/sshd_config* files.
+// inspectSSH populates SSHPort, SSHPasswordAuthOff, and SSHAuthorizedKeysCount
+// using `sshd -T` (falling back to /etc/ssh/sshd_config*) and /root/.ssh/authorized_keys.
 // Standard port 22 is valid and never flagged as an issue when key-only auth is active.
 func inspectSSH(ctx context.Context, sa *agentv1.SystemAudit) {
 	sa.SSHPort = 22
+	sa.SSHAuthorizedKeysCount = CountAuthorizedKeys(defaultRootAuthorizedKeysPath)
 	if sshdPath, err := findSSHDBinary(); err == nil {
 		if out, runErr := exec.CommandContext(ctx, sshdPath, "-T").Output(); runErr == nil { //nolint:gosec // fixed sshd -T probe
 			ParseSSHEffectiveConfig(string(out), sa)
@@ -27,6 +28,43 @@ func inspectSSH(ctx context.Context, sa *agentv1.SystemAudit) {
 		}
 	}
 	parseSSHConfigFiles(sa)
+}
+
+const defaultRootAuthorizedKeysPath = "/root/.ssh/authorized_keys"
+
+// IsValidSSHPublicKey validates that a single authorized_keys line uses a standard OpenSSH key type.
+func IsValidSSHPublicKey(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.ContainsAny(trimmed, "\r\n") {
+		return false
+	}
+	fields := strings.Fields(trimmed)
+	if len(fields) < 2 || len(fields[1]) < 32 {
+		return false
+	}
+	switch fields[0] {
+	case "ssh-ed25519", "ssh-rsa",
+		"ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
+		"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
+		return true
+	default:
+		return false
+	}
+}
+
+// CountAuthorizedKeys counts valid OpenSSH public keys in the given authorized_keys file.
+func CountAuthorizedKeys(path string) int {
+	raw, err := os.ReadFile(path) //nolint:gosec // controlled authorized_keys path
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		if IsValidSSHPublicKey(line) {
+			count++
+		}
+	}
+	return count
 }
 
 func findSSHDBinary() (string, error) {

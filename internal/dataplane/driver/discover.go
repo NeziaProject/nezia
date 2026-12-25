@@ -142,16 +142,30 @@ func inspectDockerXray(ctx context.Context, cname string) (agentv1.AdoptedInstan
 }
 
 func discoverHostAdopted(ctx context.Context) []agentv1.AdoptedInstance {
-	matches, err := filepath.Glob("/etc/amnezia/amneziawg/*.conf")
-	if err != nil || len(matches) == 0 {
+	awgMatches, _ := filepath.Glob("/etc/amnezia/amneziawg/*.conf")
+	wgMatches, _ := filepath.Glob("/etc/wireguard/*.conf")
+	sort.Strings(awgMatches)
+	sort.Strings(wgMatches)
+
+	allPaths := make([]string, 0, len(awgMatches)+len(wgMatches))
+	seenNames := make(map[string]bool, len(awgMatches)+len(wgMatches))
+	for _, p := range append(awgMatches, wgMatches...) {
+		ifaceName := strings.TrimSuffix(filepath.Base(p), ".conf")
+		if ifaceName == "" || seenNames[ifaceName] {
+			continue
+		}
+		seenNames[ifaceName] = true
+		allPaths = append(allPaths, p)
+	}
+	if len(allPaths) == 0 {
 		return nil
 	}
-	sort.Strings(matches)
+
 	ctBytes, _ := os.ReadFile("/etc/amnezia/amneziawg/clientsTable")
 	eng := string(DetectEngine(ctx))
-	out := make([]agentv1.AdoptedInstance, 0, len(matches))
+	out := make([]agentv1.AdoptedInstance, 0, len(allPaths))
 
-	for _, cpath := range matches {
+	for _, cpath := range allPaths {
 		confBytes, readErr := os.ReadFile(cpath)
 		if readErr != nil {
 			continue
@@ -190,8 +204,11 @@ func detectVerTool(iface map[string]string, cpath string) (ver, tool string) {
 	if _, ok := iface["HeaderProtectionKey"]; ok {
 		return "3.1", "awg"
 	}
-	if _, hasS3 := iface["S3"]; hasS3 || strings.HasSuffix(cpath, "awg0.conf") {
+	if _, hasS3 := iface["S3"]; hasS3 || strings.Contains(cpath, "/amneziawg/") || strings.HasSuffix(cpath, "awg0.conf") {
 		return "2.0", "awg"
+	}
+	if strings.HasPrefix(cpath, "/etc/wireguard/") {
+		return "wg", "wg"
 	}
 	return "1.5", "wg"
 }

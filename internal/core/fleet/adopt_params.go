@@ -141,12 +141,24 @@ func nodeHasModernAWG(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &p) == nil && strings.TrimSpace(p.HeaderProtectionKey) != ""
 }
 
-func buildInterfaceClientMeta(inst *AdoptedInstanceInput) json.RawMessage {
-	raw, _ := json.Marshal(map[string]any{
-		"protocol_mode": classifyAdoptedMode(inst),
-		"version":       inst.Version,
-		"tool":          inst.Tool,
-	})
+func buildInterfaceClientMeta(host string, inst *AdoptedInstanceInput, isPrimary, nodeSafeMerge bool, existing json.RawMessage) json.RawMessage {
+	meta := buildClientParams(host, inst)
+	meta["protocol_mode"] = classifyAdoptedMode(inst)
+	meta["version"] = inst.Version
+	meta["tool"] = inst.Tool
+	if len(inst.Interface) > 0 {
+		meta["server_interface"] = inst.Interface
+	}
+	prevMode, prevRole := ReadInterfaceMeta(existing)
+	if prevMode == "" {
+		prevMode = defaultManageMode(adoptedInterfaceName(inst), inst, isPrimary, nodeSafeMerge)
+	}
+	if prevRole == "" {
+		prevRole = defaultNetworkRole(adoptedInterfaceName(inst), inst)
+	}
+	meta["manage_mode"] = prevMode
+	meta["network_role"] = prevRole
+	raw, _ := json.Marshal(meta)
 	return raw
 }
 
@@ -209,4 +221,18 @@ func classifyAdoptedDeviceType(role domain.NodeRole, allowedIPs string) domain.D
 		}
 	}
 	return domain.DeviceStandard
+}
+
+func defaultProto(p string) string {
+	if p == "xray" {
+		return "xray"
+	}
+	return "awg"
+}
+
+func defaultEngine(e string) string {
+	if e == "" {
+		return "kernel"
+	}
+	return e
 }

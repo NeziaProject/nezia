@@ -42,15 +42,15 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 	}
 
 	switch ev.Type {
-	case "node.offline", "node.online", "node.audit_warn":
+	case "node.offline", "node.online", "node.reconcile_error", "node.reconcile_recovered", "node.audit_warn":
 		if !cfg.AlertsEnabled || !m.allowAlert(ev.Type+":"+ev.NodeID) {
 			return
 		}
 		icon := "ℹ️"
 		switch {
-		case ev.Type == "node.offline" || ev.Severity == "crit":
+		case ev.Type == "node.offline" || ev.Type == "node.reconcile_error" || ev.Severity == "crit":
 			icon = "🔴"
-		case ev.Type == "node.online":
+		case ev.Type == "node.online" || ev.Type == "node.reconcile_recovered":
 			icon = "🟢"
 		case ev.Severity == "warn":
 			icon = "⚠️"
@@ -58,6 +58,15 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
 			lang := m.langForTelegramID(ctx, chatID)
 			m.sendHTML(ctx, b, chatID, tr(lang, "alert_fleet", icon, esc(ev.Message)), nil)
+		}
+
+	case "update.available":
+		if !cfg.AlertsEnabled || !m.allowAlert("update.available") {
+			return
+		}
+		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
+			lang := m.langForTelegramID(ctx, chatID)
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_update", esc(ev.Message)), nil)
 		}
 
 	case "request.created":

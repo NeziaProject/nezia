@@ -25,7 +25,7 @@ func normalizeLang(code string) string {
 var messages = map[string]map[string]string{
 	langEN: {
 		"welcome":              "<b>Nezia VPN</b>\n\nManage your VPN configurations, submit access requests, or contact support.",
-		"help":                 "<b>Available Commands</b>\n/start — Main menu\n/configs — Your VPN configs\n/request — Request a new VPN config\n/support — Support tickets\n/lang — Switch language (EN/RU)\n/admin — Admin panel (admins only)\n/weblogin &lt;code&gt; — Confirm Web Panel login",
+		"help":                 "<b>Available Commands</b>\n/start — Main menu\n/configs — Your VPN configs\n/request — Request a new VPN config\n/support — Support tickets\n/lang — Switch language (EN/RU)\n/admin — Admin panel (admins only)\n/backup — Export encrypted backup (admins)\n/weblogin &lt;code&gt; — Confirm Web Panel login",
 		"btn_configs":          "🔐 My Configs",
 		"btn_apps":             "📱 VPN Apps",
 		"btn_request":          "➕ Request VPN",
@@ -91,6 +91,7 @@ var messages = map[string]map[string]string{
 		"otp_approved":         "✅ Web Panel login approved. Return to your browser.",
 		"otp_rejected":         "❌ Web Panel login rejected.",
 		"alert_fleet":          "%s <b>Fleet Alert</b>\n%s",
+		"alert_update":         "🆕 <b>Nezia Update Available</b>\n%s",
 		"apps_title":           "<b>Recommended VPN Apps (AmneziaWG 3.1+)</b>\n<i>DefaultVPN is the #1 choice for iOS (RU App Store).</i>",
 		"admin_peers_title":    "<b>VPN Configs — Select to Transfer</b>",
 		"admin_peer_card":      "<b>%s</b>\nOwner: %s\nIP: <code>%s</code> · Status: <code>%s</code>",
@@ -103,7 +104,7 @@ var messages = map[string]map[string]string{
 	},
 	langRU: {
 		"welcome":              "<b>Nezia VPN</b>\n\nУправляйте VPN-конфигурациями, отправляйте заявки на доступ и обращайтесь в поддержку.",
-		"help":                 "<b>Доступные команды</b>\n/start — Главное меню\n/configs — Мои VPN-конфиги\n/request — Запросить новый VPN\n/support — Поддержка и тикеты\n/lang — Сменить язык (RU/EN)\n/admin — Админ-панель (для админов)\n/weblogin &lt;код&gt; — Подтвердить вход в Web-панель",
+		"help":                 "<b>Доступные команды</b>\n/start — Главное меню\n/configs — Мои VPN-конфиги\n/request — Запросить новый VPN\n/support — Поддержка и тикеты\n/lang — Сменить язык (RU/EN)\n/admin — Админ-панель (для админов)\n/backup — Скачать зашифрованный бэкап (админы)\n/weblogin &lt;код&gt; — Подтвердить вход в Web-панель",
 		"btn_configs":          "🔐 Мои конфиги",
 		"btn_apps":             "📱 Приложения VPN",
 		"btn_request":          "➕ Запросить VPN",
@@ -169,6 +170,7 @@ var messages = map[string]map[string]string{
 		"otp_approved":         "✅ Вход в Web-панель подтверждён. Вернитесь в браузер.",
 		"otp_rejected":         "❌ Вход в Web-панель отклонён.",
 		"alert_fleet":          "%s <b>Оповещение флота</b>\n%s",
+		"alert_update":         "🆕 <b>Доступно обновление Nezia</b>\n%s",
 		"apps_title":           "<b>Приложения для подключения (AmneziaWG 3.1+)</b>\n<i>DefaultVPN — приоритет #1 для iOS (AmneziaVPN заблокирован в РФ App Store).</i>",
 		"admin_peers_title":    "<b>VPN-конфиги — выберите для передачи</b>",
 		"admin_peer_card":      "<b>%s</b>\nВладелец: %s\nIP: <code>%s</code> · Статус: <code>%s</code>",

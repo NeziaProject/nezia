@@ -1,9 +1,7 @@
 // Copyright (c) 2026 Nezia Project
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package agentv1 implements the pull-only /agent/v1 wire protocol (ADR-0005),
-// preserving 100% wire compatibility with Nezia v1 agents (nezia-agent v0.10.0)
-// while adding additive v2 capabilities (Safe-Merge, multi-protocol Xray, Unix sockets).
+// Package agentv1 implements the pull-only /agent/v1 wire protocol (ADR-0005).
 package agentv1
 
 import (
@@ -75,6 +73,29 @@ type AWGSetupSpec struct {
 	Script        string `json:"script"`
 }
 
+// SSHHardenSpec carries an operator-approved Zero-SSH OpenSSH hardening task
+// executed pull-only by nezia-agent with fail-closed `sshd -t` validation.
+type SSHHardenSpec struct {
+	RequestID           string `json:"request_id"`
+	DisablePasswordAuth bool   `json:"disable_password_auth"`
+	SSHPort             int    `json:"ssh_port,omitempty"`
+	AuthorizedKey       string `json:"authorized_key,omitempty"`
+}
+
+// MeshRule allows L3 forwarding between two interfaces (optionally scoped to CIDRs).
+type MeshRule struct {
+	FromIface string   `json:"from_iface"`
+	ToIface   string   `json:"to_iface"`
+	DestCIDRs []string `json:"dest_cidrs,omitempty"`
+}
+
+// MeshPolicy declares native Roam P2P, Home LAN bridge, and MSS clamping rules.
+type MeshPolicy struct {
+	MSSClamping bool       `json:"mss_clamping"`
+	P2PIfaces   []string   `json:"p2p_ifaces,omitempty"`
+	Bridges     []MeshRule `json:"bridges,omitempty"`
+}
+
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
 	SchemaVersion      string          `json:"schema_version"`
@@ -83,6 +104,8 @@ type DesiredState struct {
 	HardeningProfile   string          `json:"hardening_profile,omitempty"`
 	TargetAgentVersion string          `json:"target_agent_version,omitempty"`
 	SetupAWG           *AWGSetupSpec   `json:"setup_awg,omitempty"`
+	HardenSSH          *SSHHardenSpec  `json:"harden_ssh,omitempty"`
+	MeshPolicy         *MeshPolicy     `json:"mesh_policy,omitempty"`
 	SafeMerge          bool            `json:"safe_merge,omitempty"`
 	Containers         []ContainerSpec `json:"containers"`
 	Relays             []RelayRule     `json:"relays,omitempty"`
@@ -114,27 +137,28 @@ type TrafficSample struct {
 
 // SystemAudit captures host security baseline (D-47) and resource telemetry.
 type SystemAudit struct {
-	KernelVersion         string   `json:"kernel_version"`
-	AWGKmodLoaded         bool     `json:"awg_kmod_loaded"`
-	AWGKmodVersion        string   `json:"awg_kmod_version,omitempty"`
-	BBREnabled            bool     `json:"bbr_enabled"`
-	CVE202698432Protected bool     `json:"cve_2026_98432_protected"`
-	SSHPort               int      `json:"ssh_port,omitempty"`
-	SSHPasswordAuthOff    bool     `json:"ssh_password_auth_off"`
-	Fail2banActive        bool     `json:"fail2ban_active"`
-	SwapTotalMB           int64    `json:"swap_total_mb"`
-	DpkgClean             bool     `json:"dpkg_clean"`
-	DockerPresent         bool     `json:"docker_present,omitempty"`
-	CPUPercent            float64  `json:"cpu_percent,omitempty"`
-	LoadAvg1              float64  `json:"load_avg_1,omitempty"`
-	RAMUsedMB             int64    `json:"ram_used_mb,omitempty"`
-	RAMTotalMB            int64    `json:"ram_total_mb,omitempty"`
-	RAMPercent            float64  `json:"ram_percent,omitempty"`
-	DiskFreeGB            float64  `json:"disk_free_gb,omitempty"`
-	DiskTotalGB           float64  `json:"disk_total_gb,omitempty"`
-	DiskPercent           float64  `json:"disk_percent,omitempty"`
-	UptimeSec             int64    `json:"uptime_sec,omitempty"`
-	Issues                []string `json:"issues,omitempty"`
+	KernelVersion          string   `json:"kernel_version"`
+	AWGKmodLoaded          bool     `json:"awg_kmod_loaded"`
+	AWGKmodVersion         string   `json:"awg_kmod_version,omitempty"`
+	BBREnabled             bool     `json:"bbr_enabled"`
+	CVE202698432Protected  bool     `json:"cve_2026_98432_protected"`
+	SSHPort                int      `json:"ssh_port,omitempty"`
+	SSHPasswordAuthOff     bool     `json:"ssh_password_auth_off"`
+	SSHAuthorizedKeysCount int      `json:"ssh_authorized_keys_count,omitempty"`
+	Fail2banActive         bool     `json:"fail2ban_active"`
+	SwapTotalMB            int64    `json:"swap_total_mb"`
+	DpkgClean              bool     `json:"dpkg_clean"`
+	DockerPresent          bool     `json:"docker_present,omitempty"`
+	CPUPercent             float64  `json:"cpu_percent,omitempty"`
+	LoadAvg1               float64  `json:"load_avg_1,omitempty"`
+	RAMUsedMB              int64    `json:"ram_used_mb,omitempty"`
+	RAMTotalMB             int64    `json:"ram_total_mb,omitempty"`
+	RAMPercent             float64  `json:"ram_percent,omitempty"`
+	DiskFreeGB             float64  `json:"disk_free_gb,omitempty"`
+	DiskTotalGB            float64  `json:"disk_total_gb,omitempty"`
+	DiskPercent            float64  `json:"disk_percent,omitempty"`
+	UptimeSec              int64    `json:"uptime_sec,omitempty"`
+	Issues                 []string `json:"issues,omitempty"`
 }
 
 // VPNInstanceAudit captures D-50 protocol linting and aggregate counters for one VPN instance.

@@ -188,6 +188,9 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 
+	go s.fleet.RunWatchdog(ctx, 30*time.Second)
+	go s.runReleaseNotifier(ctx)
+
 	var runErr error
 	select {
 	case <-ctx.Done():

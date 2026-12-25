@@ -9,8 +9,13 @@
   let token = $state('');
   let adminIds = $state('');
   let alertsEnabled = $state(true);
+  let backupSchedule = $state<'off' | 'daily' | 'weekly'>('off');
+  let backupPassphrase = $state('');
   let showToken = $state(false);
+  let showBackupPass = $state(false);
   let busy = $state(false);
+
+  const ru = $derived(app.lang === 'ru');
 
   async function load(): Promise<void> {
     try {
@@ -20,6 +25,9 @@
       token = map['telegram_bot_token'] ?? '';
       adminIds = map['telegram_bot_admin_ids'] ?? '';
       alertsEnabled = map['telegram_bot_alerts_enabled'] !== 'false';
+      const sched = map['telegram_backup_schedule'] ?? 'off';
+      backupSchedule = sched === 'daily' || sched === 'weekly' ? sched : 'off';
+      backupPassphrase = map['telegram_backup_passphrase'] ?? '';
       status = bRes;
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
@@ -39,6 +47,8 @@
         telegram_bot_token: token.trim(),
         telegram_bot_admin_ids: adminIds.trim(),
         telegram_bot_alerts_enabled: alertsEnabled ? 'true' : 'false',
+        telegram_backup_schedule: backupSchedule,
+        telegram_backup_passphrase: backupPassphrase.trim(),
       });
       app.toast(app.t('saved'));
       setTimeout(() => void load(), 600);
@@ -123,6 +133,43 @@
       </span>
       <input class="switch" type="checkbox" bind:checked={alertsEnabled} />
     </label>
+
+    <div class="surface stack" style="gap:10px;padding:12px">
+      <strong style="font-size:13px">
+        {ru ? 'Автобэкапы Control Plane в Telegram' : 'Scheduled Control Plane Backups to Telegram'}
+      </strong>
+      <div class="grid-2">
+        <div class="field">
+          <label for="bot-bak-sched">{ru ? 'Расписание отправки' : 'Delivery Schedule'}</label>
+          <select id="bot-bak-sched" class="select" bind:value={backupSchedule}>
+            <option value="off">{ru ? 'Отключено (только вручную /backup)' : 'Off (manual /backup only)'}</option>
+            <option value="daily">{ru ? 'Ежедневно (раз в 24 часа)' : 'Daily (every 24h)'}</option>
+            <option value="weekly">{ru ? 'Еженедельно (раз в 7 дней)' : 'Weekly (every 7 days)'}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="bot-bak-pass">{ru ? 'Пароль шифрования (.nezia-backup.enc)' : 'Encryption Passphrase (.nezia-backup.enc)'}</label>
+          <div class="row">
+            <input
+              id="bot-bak-pass"
+              class="input mono"
+              type={showBackupPass ? 'text' : 'password'}
+              bind:value={backupPassphrase}
+              placeholder={ru ? 'Рекомендуется задать пароль' : 'Recommended passphrase'}
+              autocomplete="off"
+            />
+            <button type="button" class="btn btn-sm" onclick={() => (showBackupPass = !showBackupPass)}>
+              {showBackupPass ? (ru ? 'Скрыть' : 'Hide') : ru ? 'Показать' : 'Show'}
+            </button>
+          </div>
+        </div>
+      </div>
+      <span class="field-hint">
+        {ru
+          ? 'Полный бэкап (SQLite + master.key + mTLS PKI) шифруется Argon2id + AES-256-GCM и доставляется в админ-чат. Также доступен по команде /backup.'
+          : 'Full snapshot (SQLite + master.key + mTLS PKI) is encrypted with Argon2id + AES-256-GCM and sent to admin chats. Also available on-demand via /backup.'}
+      </span>
+    </div>
 
     <div class="card-footer">
       <button type="submit" class="btn btn-primary" disabled={busy}>{app.t('save')}</button>

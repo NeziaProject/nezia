@@ -2,18 +2,19 @@
   import { api, ApiError } from '../lib/api';
   import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
-  import type { SSHProbeResult } from '../lib/types';
+  import type { NodeItem, SSHProbeResult } from '../lib/types';
   import Icon, { type IconName } from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
   interface Props {
     open: boolean;
     defaultControlPlaneUrl?: string;
+    existingNodes?: NodeItem[];
     onclose: () => void;
     oncreated: () => void;
   }
 
-  let { open, defaultControlPlaneUrl = '', onclose, oncreated }: Props = $props();
+  let { open, defaultControlPlaneUrl = '', existingNodes = [], onclose, oncreated }: Props = $props();
 
   type Mode = 'ssh' | 'manual';
   type Role = 'standalone' | 'relay' | 'entry' | 'exit';
@@ -63,9 +64,18 @@
   let engine = $state<Engine>('auto');
   let endpoint = $state('');
   let safeMerge = $state(false);
+  let turnkeySetup = $state(true);
+  let targetExitNodeId = $state('');
   let revealedToken = $state('');
   let busy = $state(false);
   let errorMsg = $state('');
+
+  const exitCandidates = $derived(
+    existingNodes.filter((n) => n.role === 'exit' || n.role === 'standalone')
+  );
+  const isCleanHost = $derived(
+    Boolean(probe && probe.amnezia_containers.length === 0 && probe.host_awg_interfaces.length === 0)
+  );
 
   const roles: Array<{ id: Role; icon: IconName }> = [
     { id: 'standalone', icon: 'server' },
@@ -123,6 +133,8 @@
     errorMsg = '';
     cpUrlTouched = false;
     installStartedAt = 0;
+    turnkeySetup = true;
+    targetExitNodeId = '';
     onclose();
   }
 
@@ -175,6 +187,9 @@
         private_key_pem: sshAuthType === 'key' ? sshPrivateKey : '',
         expected_host_key_sha256: probe.host_key_sha256,
         control_plane_url: controlPlaneUrl.trim(),
+        auto_harden: turnkeySetup,
+        auto_setup_awg: turnkeySetup && role !== 'relay' && engine !== 'docker' && isCleanHost,
+        target_exit_node_id: role === 'relay' ? targetExitNodeId : '',
       });
       app.toast(app.t('saved'));
       oncreated();
@@ -363,11 +378,24 @@
           </div>
 
           {#if role === 'relay'}
-            <div class="surface muted" style="font-size:12px">
-              <Icon name="network" size={13} />
-              {isRu
-                ? ' L4-релей работает напрямую через nftables на хосте — VPN-движок и Safe-Merge не требуются.'
-                : ' L4 Relay runs directly via host nftables — no VPN engine or Safe-Merge needed.'}
+            <div class="surface stack" style="gap:8px;padding:10px 12px">
+              <div class="muted" style="font-size:12px">
+                <Icon name="network" size={13} />
+                {isRu
+                  ? ' L4-релей работает напрямую через nftables на хосте — VPN-движок и Safe-Merge не требуются.'
+                  : ' L4 Relay runs directly via host nftables — no VPN engine or Safe-Merge needed.'}
+              </div>
+              {#if mode === 'ssh' && exitCandidates.length > 0}
+                <div class="field">
+                  <label for="enr-exit">{isRu ? 'Сразу пробрасывать на ноду (опционально)' : 'Auto-forward to Exit node (optional)'}</label>
+                  <select id="enr-exit" class="select" bind:value={targetExitNodeId}>
+                    <option value="">{isRu ? 'Настрою правила позже' : 'Configure relay rules later'}</option>
+                    {#each exitCandidates as ex (ex.id)}
+                      <option value={ex.id}>{ex.name} ({ex.endpoint || ex.role})</option>
+                    {/each}
+                  </select>
+                </div>
+              {/if}
             </div>
           {:else}
             <div class="field">
@@ -387,36 +415,69 @@
             </label>
           {/if}
 
+          {#if mode === 'ssh'}
+            <label class="turnkey-box">
+              <input type="checkbox" bind:checked={turnkeySetup} />
+              <div class="stack" style="gap:2px">
+                <strong style="font-size:12.5px">
+                  {#if role === 'relay'}
+                    {isRu ? 'Сразу применить защиту сети (BBR, CVE, Swap, Fail2Ban)' : 'Auto-harden host (BBR, CVE, Swap, Fail2Ban)'}
+                  {:else if isCleanHost && engine !== 'docker'}
+                    {isRu ? 'Настроить под ключ: защита хоста + AmneziaWG 3.1+' : 'Turnkey setup: host hardening + AmneziaWG 3.1+'}
+                  {:else}
+                    {isRu ? 'Сразу применить защиту (docker-safe) и импортировать пиров' : 'Auto-harden (docker-safe) & adopt existing peers'}
+                  {/if}
+                </strong>
+                <span class="muted" style="font-size:11.5px;line-height:1.35">
+                  {#if role !== 'relay' && isCleanHost && engine !== 'docker'}
+                    {isRu
+                      ? 'После установки агента сервер сам включит D-47, Swap, Fail2Ban и развернёт AWG 3.1+ Mode A (awg0) — без лишних кликов.'
+                      : 'Right after agent install, the host applies D-47, Swap, Fail2Ban and deploys AWG 3.1+ Mode A (awg0) automatically.'}
+                  {:else}
+                    {isRu
+                      ? 'Агент сразу применит безопасный профиль защиты при первом подключении.'
+                      : 'The agent applies the baseline security profile on its first heartbeat.'}
+                  {/if}
+                </span>
+              </div>
+            </label>
+          {/if}
+
           <div class="field">
             <label for="enr-ep">Endpoint (IP:Port)</label>
             <input id="enr-ep" class="input mono" bind:value={endpoint} placeholder="198.51.100.10:51820" />
           </div>
 
           {#if mode === 'ssh'}
-            <div class="field">
-              <label for="enr-cp">{isRu ? 'Адрес Control Plane для агента' : 'Control Plane URL for Agent'}</label>
-              <input
-                id="enr-cp"
-                class="input mono"
-                bind:value={controlPlaneUrl}
-                oninput={() => (cpUrlTouched = true)}
-                required
-                placeholder="https://198.51.100.1:8443"
-              />
-              {#if cpUrlLooksPrivate}
-                <span class="field-hint" style="color:var(--warn)">
-                  {isRu
-                    ? 'Указан приватный VPN/локальный IP: внешняя VDS не достучится до него без туннеля. Обычно нужен внешний mTLS-порт :8443.'
-                    : 'Private/local IP detected: an external VDS cannot reach it without an existing tunnel. Usually use the public :8443 mTLS port.'}
-                </span>
-              {:else if defaultControlPlaneUrl && controlPlaneUrl.trim() === defaultControlPlaneUrl}
-                <span class="field-hint">
-                  {isRu
-                    ? 'Рекомендуемый mTLS-адрес флота — клиентские сертификаты загрузятся автоматически.'
-                    : 'Recommended Fleet mTLS endpoint — client certificates will be provisioned automatically.'}
-                </span>
-              {/if}
-            </div>
+            <details class="cp-details" open={!defaultControlPlaneUrl || cpUrlLooksPrivate}>
+              <summary class="cp-summary">
+                <span>{isRu ? 'Адрес Control Plane для агента' : 'Control Plane URL for Agent'}</span>
+                <span class="mono muted" style="font-size:11px">{controlPlaneUrl || '—'}</span>
+              </summary>
+              <div class="field" style="margin-top:8px">
+                <input
+                  id="enr-cp"
+                  class="input mono"
+                  bind:value={controlPlaneUrl}
+                  oninput={() => (cpUrlTouched = true)}
+                  required
+                  placeholder="https://198.51.100.1:8443"
+                />
+                {#if cpUrlLooksPrivate}
+                  <span class="field-hint" style="color:var(--warn)">
+                    {isRu
+                      ? 'Указан приватный VPN/локальный IP: внешняя VDS не достучится до него без туннеля. Обычно нужен внешний mTLS-порт :8443.'
+                      : 'Private/local IP detected: an external VDS cannot reach it without an existing tunnel. Usually use the public :8443 mTLS port.'}
+                  </span>
+                {:else if defaultControlPlaneUrl && controlPlaneUrl.trim() === defaultControlPlaneUrl}
+                  <span class="field-hint">
+                    {isRu
+                      ? 'Рекомендуемый mTLS-адрес флота — клиентские сертификаты загрузятся автоматически.'
+                      : 'Recommended Fleet mTLS endpoint — client certificates will be provisioned automatically.'}
+                  </span>
+                {/if}
+              </div>
+            </details>
 
             {#if busy}
               <div class="install-progress" role="status" aria-live="polite">
@@ -519,6 +580,31 @@
   .role-card.active { border-color: var(--accent); background: var(--accent-soft); }
   .role-ico { color: var(--accent); display: inline-flex; }
   .role-desc { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--fg-secondary); }
+  .turnkey-box {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    background: var(--ok-soft);
+    cursor: pointer;
+  }
+  .cp-details {
+    padding: 8px 11px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+  }
+  .cp-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--fg-secondary);
+    cursor: pointer;
+  }
   .install-progress {
     position: relative;
     overflow: hidden;

@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -62,6 +61,8 @@ type DesiredState struct {
 	HardeningProfile   string             `json:"hardening_profile,omitempty"`
 	TargetAgentVersion string             `json:"target_agent_version,omitempty"`
 	SetupAWG           *AWGSetupSpec      `json:"setup_awg,omitempty"`
+	HardenSSH          *SSHHardenSpec     `json:"harden_ssh,omitempty"`
+	MeshPolicy         *MeshPolicy        `json:"mesh_policy,omitempty"`
 	SafeMerge          bool               `json:"safe_merge,omitempty"`
 	Containers         []DesiredContainer `json:"containers"`
 	Relays             []DesiredRelay     `json:"relays,omitempty"`
@@ -73,8 +74,11 @@ type Service struct {
 	Store store.Store
 	Bus   *plugins.Bus
 
-	snapMu   sync.Mutex
-	lastSnap map[string]time.Time
+	snapMu      sync.Mutex
+	lastSnap    map[string]time.Time
+	stateMu     sync.Mutex
+	errNodes    map[string]bool
+	auditScores map[string]string
 }
 
 // BuildDesiredState constructs the declarative desired-state and ETag for node.
@@ -84,52 +88,15 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		return nil, "", fmt.Errorf("list peers for node %s: %w", node.Name, err)
 	}
 
-	awgIfaceCount := 0
-	if ifaces, iErr := s.Store.ListNodeInterfaces(ctx, node.ID); iErr == nil {
-		for i := range ifaces {
-			if ifaces[i].Protocol == domain.ProtocolAWG {
-				awgIfaceCount++
-			}
-		}
-	}
-	primaryAWGIface := primaryAWGInterfaceName(node.AWGServerConfig)
-
-	awgPeers := make([]DesiredPeer, 0, len(peers))
 	xrayClients := make([]DesiredXrayClient, 0)
 	for i := range peers {
 		p := &peers[i]
-		if p.Status != domain.PeerStatusActive && p.Status != domain.PeerStatusProvisioning {
-			continue
-		}
-		if p.Protocol == domain.ProtocolXray {
+		if (p.Status == domain.PeerStatusActive || p.Status == domain.PeerStatusProvisioning) && p.Protocol == domain.ProtocolXray {
 			xrayClients = append(xrayClients, DesiredXrayClient{ID: p.ClientID, Email: p.Name})
-			continue
 		}
-		if awgIfaceCount > 1 && p.InterfaceName != "" && p.InterfaceName != primaryAWGIface {
-			continue
-		}
-		allowed := p.AllowedIPs
-		if strings.TrimSpace(p.RoutedCIDRs) != "" && allowed != "" {
-			allowed = allowed + ", " + strings.TrimSpace(p.RoutedCIDRs)
-		}
-		awgPeers = append(awgPeers, DesiredPeer{
-			PublicKey:    p.PublicKey,
-			AllowedIPs:   allowed,
-			PresharedKey: p.PresharedKey,
-		})
 	}
 
-	containers := make([]DesiredContainer, 0, 2)
-	if len(node.AWGServerConfig) > 0 {
-		containers = append(containers, DesiredContainer{
-			Name:         containerNameFromConfig(node.AWGServerConfig, "awg"),
-			Protocol:     "awg",
-			Engine:       string(node.Engine),
-			SafeMerge:    node.SafeMerge,
-			ServerConfig: node.AWGServerConfig,
-			Peers:        awgPeers,
-		})
-	}
+	containers := s.buildAWGContainers(ctx, node, peers)
 	if len(node.XrayServerConfig) > 0 {
 		containers = append(containers, DesiredContainer{
 			Name:         containerNameFromConfig(node.XrayServerConfig, "xray"),
@@ -152,6 +119,8 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	}
 	targetAgentVer := s.pendingAgentUpgrade(ctx, node)
 	setupAWG := s.pendingAWGSetup(ctx, node)
+	hardenSSH := s.pendingSSHHarden(ctx, node)
+	meshPolicy := s.GetMeshPolicy(ctx, node.ID)
 	ds := &DesiredState{
 		SchemaVersion:      "1.0",
 		NodeID:             node.Name,
@@ -159,6 +128,8 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		HardeningProfile:   node.HardeningProfile,
 		TargetAgentVersion: targetAgentVer,
 		SetupAWG:           setupAWG,
+		HardenSSH:          hardenSSH,
+		MeshPolicy:         meshPolicy,
 		SafeMerge:          node.SafeMerge,
 		Containers:         containers,
 		Relays:             relays,
@@ -174,17 +145,10 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	if setupAWG != nil {
 		etag += "-awg-" + setupAWG.RequestID
 	}
+	if hardenSSH != nil {
+		etag += "-ssh-" + hardenSSH.RequestID
+	}
 	return ds, etag, nil
-}
-
-func containerNameFromConfig(raw json.RawMessage, fallback string) string {
-	var cfg struct {
-		Container string `json:"container"`
-	}
-	if err := json.Unmarshal(raw, &cfg); err == nil && strings.TrimSpace(cfg.Container) != "" {
-		return strings.TrimSpace(cfg.Container)
-	}
-	return fallback
 }
 
 func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role domain.NodeRole) ([]DesiredRelay, error) {
@@ -221,23 +185,6 @@ func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role 
 		return []DesiredRelay{}, nil
 	}
 	return out, nil
-}
-
-func extractHost(endpoint string) string {
-	s := strings.TrimSpace(endpoint)
-	if s == "" {
-		return ""
-	}
-	if i := strings.Index(s, "://"); i >= 0 {
-		s = s[i+3:]
-	}
-	if i := strings.IndexByte(s, '/'); i >= 0 {
-		s = s[:i]
-	}
-	if host, _, ok := strings.Cut(s, ":"); ok {
-		return host
-	}
-	return s
 }
 
 func (s *Service) emit(ev *plugins.Event) {

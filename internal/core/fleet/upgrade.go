@@ -17,7 +17,17 @@ const (
 	agentUpgradeKeyPrefix    = "agent_upgrade:"
 	agentUpgradeErrKeyPrefix = "agent_upgrade_err:"
 	awgSetupKeyPrefix        = "awg_setup:"
+	sshHardenKeyPrefix       = "ssh_harden:"
 )
+
+// SSHHardenSpec is an operator-approved Zero-SSH OpenSSH hardening task queued for an agent.
+type SSHHardenSpec struct {
+	RequestID           string `json:"request_id"`
+	DisablePasswordAuth bool   `json:"disable_password_auth"`
+	SSHPort             int    `json:"ssh_port,omitempty"`
+	AuthorizedKey       string `json:"authorized_key,omitempty"`
+	TargetGen           int64  `json:"target_gen,omitempty"`
+}
 
 // AWGSetupSpec is an operator-approved AWG 3.1+ Mode A setup task queued for a pull-only agent.
 type AWGSetupSpec struct {
@@ -43,6 +53,11 @@ func AgentUpgradeErrSettingKey(nodeID string) string {
 // AWGSetupSettingKey returns the settings key storing a pending AWG 3.1+ setup task for nodeID.
 func AWGSetupSettingKey(nodeID string) string {
 	return awgSetupKeyPrefix + strings.TrimSpace(nodeID)
+}
+
+// SSHHardenSettingKey returns the settings key storing a pending Zero-SSH hardening task for nodeID.
+func SSHHardenSettingKey(nodeID string) string {
+	return sshHardenKeyPrefix + strings.TrimSpace(nodeID)
 }
 
 func (s *Service) pendingAgentUpgrade(ctx context.Context, node *domain.Node) string {
@@ -113,4 +128,65 @@ func (s *Service) clearFinishedAWGSetup(ctx context.Context, node *domain.Node) 
 	if spec.TargetGen == 0 || node.ReportedGeneration >= spec.TargetGen {
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(node.ID), Value: ""})
 	}
+}
+
+func (s *Service) pendingSSHHarden(ctx context.Context, node *domain.Node) *SSHHardenSpec {
+	st, err := s.Store.GetSetting(ctx, SSHHardenSettingKey(node.ID))
+	if err != nil || strings.TrimSpace(st.Value) == "" {
+		return nil
+	}
+	var spec SSHHardenSpec
+	if err := json.Unmarshal([]byte(st.Value), &spec); err != nil || spec.RequestID == "" {
+		return nil
+	}
+	if spec.TargetGen > 0 && node.ReportedGeneration >= spec.TargetGen {
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SSHHardenSettingKey(node.ID), Value: ""})
+		return nil
+	}
+	return &spec
+}
+
+func (s *Service) clearFinishedSSHHarden(ctx context.Context, node *domain.Node, force bool) {
+	st, err := s.Store.GetSetting(ctx, SSHHardenSettingKey(node.ID))
+	if err != nil || strings.TrimSpace(st.Value) == "" {
+		return
+	}
+	if force {
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SSHHardenSettingKey(node.ID), Value: ""})
+		return
+	}
+	var spec SSHHardenSpec
+	if err := json.Unmarshal([]byte(st.Value), &spec); err != nil {
+		return
+	}
+	if spec.TargetGen == 0 || node.ReportedGeneration >= spec.TargetGen {
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SSHHardenSettingKey(node.ID), Value: ""})
+	}
+}
+
+func containerNameFromConfig(raw json.RawMessage, fallback string) string {
+	var cfg struct {
+		Container string `json:"container"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err == nil && strings.TrimSpace(cfg.Container) != "" {
+		return strings.TrimSpace(cfg.Container)
+	}
+	return fallback
+}
+
+func extractHost(endpoint string) string {
+	s := strings.TrimSpace(endpoint)
+	if s == "" {
+		return ""
+	}
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		s = s[:i]
+	}
+	if host, _, ok := strings.Cut(s, ":"); ok {
+		return host
+	}
+	return s
 }

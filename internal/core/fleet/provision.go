@@ -5,7 +5,6 @@ package fleet
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -24,6 +23,8 @@ type ProvisionInput struct {
 	Name          string
 	DeviceType    domain.DeviceType
 	RoutedCIDRs   string
+	TunnelMode    string // full (default) | split (Roam / Home LAN only)
+	SplitCIDRs    string // Optional explicit CIDRs for split tunnel mode
 	ExpiryDays    int
 	ActorID       string
 	Contour       string
@@ -117,12 +118,16 @@ func (s *Service) ProvisionPeer(ctx context.Context, in *ProvisionInput) (*Provi
 		return nil, err
 	}
 
-	var awgParams vpn.AWGParams
-	if len(node.AWGClientParams) > 0 {
-		_ = json.Unmarshal(node.AWGClientParams, &awgParams)
+	awgParams, paramsRaw, err := s.resolveAWGParams(ctx, node, ifaceName)
+	if err != nil {
+		return nil, err
 	}
-	if awgParams.SubnetPrefix == "" {
-		awgParams.SubnetPrefix = "10.8.1"
+	if strings.EqualFold(strings.TrimSpace(in.TunnelMode), "split") {
+		splitCIDRs, sErr := s.resolveSplitTunnelCIDRs(ctx, node.ID, ifaceName, awgParams.SubnetPrefix, in.SplitCIDRs)
+		if sErr != nil {
+			return nil, sErr
+		}
+		awgParams.ClientAllowedIPs = splitCIDRs
 	}
 	used, err := s.Store.ListUsedAllowedIPs(ctx, node.ID, ifaceName)
 	if err != nil {
@@ -154,7 +159,7 @@ func (s *Service) ProvisionPeer(ctx context.Context, in *ProvisionInput) (*Provi
 		t := time.Now().UTC().AddDate(0, 0, in.ExpiryDays)
 		exp = &t
 	}
-	protoProfile, paramsHash := vpn.NodeParamsHash(node.AWGClientParams)
+	protoProfile, paramsHash := vpn.NodeParamsHash(paramsRaw)
 	peer := &domain.Peer{
 		UserID:            userID,
 		NodeID:            node.ID,

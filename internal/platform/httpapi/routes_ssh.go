@@ -67,6 +67,10 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		PrivateKeyPEM         string `json:"private_key_pem"`
 		ExpectedHostKeySHA256 string `json:"expected_host_key_sha256"`
 		ControlPlaneURL       string `json:"control_plane_url"`
+		AutoHarden            bool   `json:"auto_harden"`
+		AutoSetupAWG          bool   `json:"auto_setup_awg"`
+		AWGPort               int    `json:"awg_port"`
+		TargetExitNodeID      string `json:"target_exit_node_id"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid SSH bootstrap request")
@@ -145,13 +149,15 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	turnkey := s.applyBootstrapTurnkey(r.Context(), node, req.AutoHarden, req.AutoSetupAWG, req.AWGPort, req.TargetExitNodeID)
+
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
 		ActorID:  actorFrom(r.Context()).AdminID,
 		Contour:  actorFrom(r.Context()).Contour,
 		Action:   "ssh_bootstrap_node",
 		TargetID: node.ID,
 	})
-	writeJSON(w, http.StatusCreated, map[string]any{"node": node})
+	writeJSON(w, http.StatusCreated, map[string]any{"node": node, "turnkey": turnkey})
 }
 
 func normalizeRole(raw string) domain.NodeRole {

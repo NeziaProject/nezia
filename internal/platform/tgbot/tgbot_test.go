@@ -106,12 +106,14 @@ func (f *fakeTGAPI) serveHTTP(w http.ResponseWriter, r *http.Request) {
 				if call.Text == "" {
 					call.Text = r.FormValue("caption")
 				}
-				if r.MultipartForm != nil && len(r.MultipartForm.File["document"]) > 0 {
-					fh := r.MultipartForm.File["document"][0]
-					if file, err := fh.Open(); err == nil {
-						b, _ := io.ReadAll(file)
-						_ = file.Close()
-						call.Body = fh.Filename + ":" + string(b)
+				for _, field := range []string{"document", "photo"} {
+					if r.MultipartForm != nil && len(r.MultipartForm.File[field]) > 0 {
+						fh := r.MultipartForm.File[field][0]
+						if file, err := fh.Open(); err == nil {
+							b, _ := io.ReadAll(file)
+							_ = file.Close()
+							call.Body = fh.Filename + ":" + string(b)
+						}
 					}
 				}
 			}

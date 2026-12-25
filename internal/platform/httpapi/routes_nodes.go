@@ -13,6 +13,11 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/domain"
 )
 
+const (
+	severityInfo         = "info"
+	keyDesiredGeneration = "desired_generation"
+)
+
 func (s *Server) registerNodeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/nodes", s.requireAdmin(s.handleListNodes))
 	mux.HandleFunc("POST /api/v1/nodes/enrol", s.requireAdmin(s.handleEnrolNode))
@@ -28,6 +33,10 @@ func (s *Server) registerNodeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/nodes/{id}/reconcile", s.requireAdmin(s.handleForceReconcile))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/upgrade-agent", s.requireAdmin(s.handleUpgradeNodeAgent))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/setup-awg", s.requireAdmin(s.handleSetupNodeAWG))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/harden-ssh", s.requireAdmin(s.handleHardenNodeSSH))
+	mux.HandleFunc("PATCH /api/v1/nodes/{id}/interfaces/{name}", s.requireAdmin(s.handlePatchNodeInterface))
+	mux.HandleFunc("GET /api/v1/nodes/{id}/mesh", s.requireAdmin(s.handleGetNodeMesh))
+	mux.HandleFunc("PUT /api/v1/nodes/{id}/mesh", s.requireAdmin(s.handlePutNodeMesh))
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}", s.requireAdmin(s.handleDeleteNode))
 
 	mux.HandleFunc("GET /api/v1/relays", s.requireAdmin(s.handleListRelays))
@@ -204,11 +213,11 @@ func (s *Server) handleHardenNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
-		NodeID: node.ID, Severity: "info", Kind: "harden_queued",
+		NodeID: node.ID, Severity: severityInfo, Kind: "harden_queued",
 		Message: fmt.Sprintf("Node %s hardening queued (%s, rev %d)", node.Name, node.HardeningProfile, gen),
 	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "harden_node", TargetID: node.ID})
-	writeJSON(w, http.StatusOK, map[string]any{"hardening_profile": node.HardeningProfile, "desired_generation": gen})
+	writeJSON(w, http.StatusOK, map[string]any{"hardening_profile": node.HardeningProfile, keyDesiredGeneration: gen})
 }
 
 func (s *Server) handleForceReconcile(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +226,7 @@ func (s *Server) handleForceReconcile(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"desired_generation": gen})
+	writeJSON(w, http.StatusOK, map[string]any{keyDesiredGeneration: gen})
 }
 
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {

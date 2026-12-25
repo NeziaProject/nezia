@@ -52,7 +52,16 @@ func (m *Manager) handleRequestCallback(ctx context.Context, b *bot.Bot, chatID 
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
 			return
 		}
-		m.approveRequest(ctx, b, chatID, user, strings.TrimPrefix(data, "req:approve:"))
+		m.startApproveRequest(ctx, b, chatID, user, strings.TrimPrefix(data, "req:approve:"))
+	case strings.HasPrefix(data, "req:appnode:"):
+		if !isAdmin {
+			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
+			return
+		}
+		rest := strings.TrimPrefix(data, "req:appnode:")
+		if reqID, nodeID, ok := strings.Cut(rest, ":"); ok {
+			m.approveRequestOnNode(ctx, b, chatID, user, reqID, nodeID)
+		}
 	case strings.HasPrefix(data, "req:reject:"):
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
@@ -99,19 +108,65 @@ func (m *Manager) submitVPNRequest(ctx context.Context, b *bot.Bot, chatID int64
 	}
 }
 
-func (m *Manager) approveRequest(ctx context.Context, b *bot.Bot, adminChatID int64, adminUser *domain.User, reqID string) {
+func (m *Manager) startApproveRequest(ctx context.Context, b *bot.Bot, adminChatID int64, adminUser *domain.User, reqID string) {
 	vr, err := m.store.GetRequestByID(ctx, reqID)
 	if err != nil || vr.Status != domain.RequestPending {
 		m.sendHTML(ctx, b, adminChatID, tr(adminUser.Language, "err_generic"), nil)
 		return
 	}
+	if vr.NodeID != "" {
+		m.approveRequestOnNode(ctx, b, adminChatID, adminUser, reqID, vr.NodeID)
+		return
+	}
+	nodes, _ := m.store.ListNodes(ctx)
+	var choices []domain.Node
+	for i := range nodes {
+		if nodes[i].Role != domain.NodeRoleRelay && nodes[i].Status == domain.NodeStatusActive {
+			choices = append(choices, nodes[i])
+		}
+	}
+	if len(choices) <= 1 {
+		nodeID := ""
+		if len(choices) == 1 {
+			nodeID = choices[0].ID
+		}
+		m.approveRequestOnNode(ctx, b, adminChatID, adminUser, reqID, nodeID)
+		return
+	}
+	rows := make([][]models.InlineKeyboardButton, 0, len(choices)+1)
+	for i := range choices {
+		n := &choices[i]
+		rows = append(rows, []models.InlineKeyboardButton{{
+			Text:         fmt.Sprintf("🟢 %s (%s)", n.Name, n.Role),
+			CallbackData: "req:appnode:" + vr.ID + ":" + n.ID,
+		}})
+	}
+	rows = append(rows, []models.InlineKeyboardButton{{Text: tr(adminUser.Language, "btn_cancel"), CallbackData: "adm:reqs"}})
+	prompt := fmt.Sprintf("Select node for <b>%s</b>:", esc(vr.Label))
+	if normalizeLang(adminUser.Language) == langRU {
+		prompt = fmt.Sprintf("Выберите ноду для заявки <b>%s</b>:", esc(vr.Label))
+	}
+	m.sendHTML(ctx, b, adminChatID, prompt, &models.InlineKeyboardMarkup{InlineKeyboard: rows})
+}
+
+func (m *Manager) approveRequestOnNode(ctx context.Context, b *bot.Bot, adminChatID int64, adminUser *domain.User, reqID, nodeID string) {
+	vr, err := m.store.GetRequestByID(ctx, reqID)
+	if err != nil || vr.Status != domain.RequestPending {
+		m.sendHTML(ctx, b, adminChatID, tr(adminUser.Language, "err_generic"), nil)
+		return
+	}
+	targetNodeID := strings.TrimSpace(nodeID)
+	if targetNodeID == "" {
+		targetNodeID = vr.NodeID
+	}
 	res, err := m.fleet.ProvisionPeer(ctx, &fleet.ProvisionInput{
 		UserID:     vr.UserID,
-		NodeID:     vr.NodeID,
+		NodeID:     targetNodeID,
+		Protocol:   vr.Protocol,
 		Name:       vr.Label,
 		DeviceType: vr.DeviceType,
 		ActorID:    adminUser.ID,
-		Contour:    "bot",
+		Contour:    contourBot,
 	})
 	if err != nil {
 		m.sendHTML(ctx, b, adminChatID, tr(adminUser.Language, "err_generic"), nil)
@@ -125,7 +180,7 @@ func (m *Manager) approveRequest(ctx context.Context, b *bot.Bot, adminChatID in
 		return
 	}
 	_ = m.store.InsertAuditLog(ctx, &domain.AuditLog{
-		ActorID: adminUser.ID, Contour: "bot", Action: "approve_request", TargetID: vr.ID,
+		ActorID: adminUser.ID, Contour: contourBot, Action: "approve_request", TargetID: vr.ID,
 	})
 	m.sendHTML(ctx, b, adminChatID, tr(adminUser.Language, "req_approved_admin", esc(res.Peer.Name)), nil)
 	m.notifyRequestDecision(ctx, b, vr)
@@ -149,7 +204,7 @@ func (m *Manager) finalizeRejectRequest(ctx context.Context, b *bot.Bot, adminCh
 		return
 	}
 	_ = m.store.InsertAuditLog(ctx, &domain.AuditLog{
-		ActorID: adminUser.ID, Contour: "bot", Action: "reject_request", TargetID: vr.ID,
+		ActorID: adminUser.ID, Contour: contourBot, Action: "reject_request", TargetID: vr.ID,
 	})
 	m.sendHTML(ctx, b, adminChatID, tr(adminUser.Language, "req_rejected_admin"), nil)
 	m.notifyRequestDecision(ctx, b, vr)

@@ -81,7 +81,10 @@ func runServe(args []string, stderr io.Writer) int {
 	}, db, sealer, bus, log)
 
 	var restartRequested atomic.Bool
-	botMgr := tgbot.NewManager(db, sealer, nil, nil, bus, log)
+	botMgr := tgbot.NewManager(
+		db, sealer, nil, nil, bus, log,
+		tgbot.WithBackupDirs(*dataDir, filepath.Join(*dataDir, "backups")),
+	)
 	srv.SetBotReloadHook(botMgr.Reload)
 	srv.SetPeerDeliverHook(botMgr.NotifyPeerTransferred)
 	srv.SetRestartHook(func() {

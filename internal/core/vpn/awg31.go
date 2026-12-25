@@ -34,6 +34,7 @@ type AWGParams struct {
 	ListenPort             int               `json:"listen_port"`
 	ServerPublicKey        string            `json:"server_public_key"`
 	SubnetPrefix           string            `json:"subnet_prefix"`
+	ClientAllowedIPs       string            `json:"client_allowed_ips,omitempty"`
 	MTU                    int               `json:"mtu,omitempty"`
 	DNS1                   string            `json:"dns1,omitempty"`
 	DNS2                   string            `json:"dns2,omitempty"`
@@ -114,7 +115,11 @@ func RenderClientConf(p *AWGParams, clientPriv, clientPSK, clientIP string, rout
 		}
 		b.WriteString("PresharedKey = " + clientPSK + "\n")
 	}
-	b.WriteString("AllowedIPs = 0.0.0.0/0, ::/0\n")
+	clientAllowed := strings.TrimSpace(p.ClientAllowedIPs)
+	if clientAllowed == "" {
+		clientAllowed = "0.0.0.0/0, ::/0"
+	}
+	b.WriteString("AllowedIPs = " + clientAllowed + "\n")
 	b.WriteString("Endpoint = " + net.JoinHostPort(p.EndpointHost, strconv.Itoa(p.ListenPort)) + "\n")
 	b.WriteString("PersistentKeepalive = " + strconv.Itoa(RouterKeepaliveSec) + "\n")
 	return b.String(), nil
@@ -141,6 +146,15 @@ func BuildAmneziaVPNURI(p *AWGParams, clientConf, clientPriv, clientPSK, clientI
 		containerName = "amnezia-awg"
 	}
 
+	allowedList := []string{"0.0.0.0/0", "::/0"}
+	if custom := strings.TrimSpace(p.ClientAllowedIPs); custom != "" {
+		allowedList = nil
+		for part := range strings.SplitSeq(custom, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				allowedList = append(allowedList, s)
+			}
+		}
+	}
 	lastConfigMap := map[string]any{
 		"config":                clientConf,
 		"hostName":              p.EndpointHost,
@@ -151,7 +165,7 @@ func BuildAmneziaVPNURI(p *AWGParams, clientConf, clientPriv, clientPSK, clientI
 		"server_pub_key":        p.ServerPublicKey,
 		"mtu":                   mtuStr,
 		"persistent_keep_alive": strconv.Itoa(RouterKeepaliveSec),
-		"allowed_ips":           []string{"0.0.0.0/0", "::/0"},
+		"allowed_ips":           allowedList,
 	}
 	awgBlock := map[string]any{
 		"port":            portStr,

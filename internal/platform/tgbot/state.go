@@ -13,12 +13,20 @@ import (
 type stepKind string
 
 const (
-	stepNone         stepKind = ""
-	stepRequestLabel stepKind = "request_label"
-	stepTicketText   stepKind = "ticket_text"
-	stepTicketReply  stepKind = "ticket_reply"
-	stepRejectReason stepKind = "reject_reason"
-	stepTransferPeer stepKind = "transfer_peer"
+	stepNone            stepKind = ""
+	stepRequestLabel    stepKind = "request_label"
+	stepTicketText      stepKind = "ticket_text"
+	stepTicketReply     stepKind = "ticket_reply"
+	stepRejectReason    stepKind = "reject_reason"
+	stepTransferPeer    stepKind = "transfer_peer"
+	stepAdminCreatePeer stepKind = "admin_create_peer"
+	stepAdminPeerSearch stepKind = "admin_peer_search"
+)
+
+const (
+	contourBot = "bot"
+	cbAdmMenu  = "adm:menu"
+	cbAdmPeers = "adm:peers"
 )
 
 const defaultStateTTL = 15 * time.Minute
@@ -28,6 +36,7 @@ type userStep struct {
 	DeviceType domain.DeviceType
 	Category   string
 	TargetID   string
+	NodeID     string
 	ExpiresAt  time.Time
 }
 

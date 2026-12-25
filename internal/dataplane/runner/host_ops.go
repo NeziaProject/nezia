@@ -1,0 +1,109 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package runner
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+
+	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
+	"github.com/NeziaProject/nezia/internal/dataplane/audit"
+	"github.com/NeziaProject/nezia/internal/dataplane/awg"
+	"github.com/NeziaProject/nezia/internal/dataplane/driver"
+	"github.com/NeziaProject/nezia/internal/dataplane/relay"
+)
+
+const (
+	agentUnitPath      = "/etc/systemd/system/nezia-agent.service"
+	agentOTADropInPath = "/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf"
+	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\n"
+)
+
+func defaultHardenSSH(ctx context.Context, spec *agentv1.SSHHardenSpec) (string, error) {
+	return audit.ApplySSHHardening(ctx, spec, nil)
+}
+
+func (r *Runner) executeHardenSSH(ctx context.Context, st *agentv1.DesiredState, rep *agentv1.Report) (string, error) {
+	spec := st.HardenSSH
+	if spec == nil || spec.RequestID == "" || spec.RequestID == r.lastSSHReqID || r.cfg.HardenSSH == nil {
+		return "", nil
+	}
+	r.lastSSHReqID = spec.RequestID
+	if r.log != nil {
+		r.log.Info("applying Zero-SSH OpenSSH hardening", "req", spec.RequestID, "disable_pw", spec.DisablePasswordAuth, "port", spec.SSHPort)
+	}
+	detail, err := r.cfg.HardenSSH(ctx, spec)
+	if err != nil {
+		rep.Health = agentv1.HealthError
+		rep.ProvisioningResults = []agentv1.ProvisioningResult{{
+			Generation: st.Generation,
+			OK:         false,
+			Detail:     "ssh-harden: " + err.Error(),
+		}}
+		return "", err
+	}
+	return detail, nil
+}
+
+// ensureAgentUnitDropIn refreshes the systemd override drop-in on legacy agent installs
+// so future OTA updates, swapfile setup, fail2ban install, and SSH key checks work seamlessly.
+func ensureAgentUnitDropIn(ctx context.Context) {
+	if _, err := os.Stat(agentUnitPath); err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o755); err != nil {
+		return
+	}
+	if cur, err := os.ReadFile(agentOTADropInPath); err == nil && string(cur) == agentOTADropInBody {
+		return
+	}
+	if err := os.WriteFile(agentOTADropInPath, []byte(agentOTADropInBody), 0o644); err != nil {
+		return
+	}
+	_ = exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
+}
+
+func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {
+	sys := audit.InspectSystem(ctx)
+	adopted := driver.DiscoverAdopted(ctx)
+	insts := make([]agentv1.VPNInstanceAudit, 0, len(adopted))
+	for i := range adopted {
+		a := &adopted[i]
+		ia := agentv1.VPNInstanceAudit{
+			Name:       a.Container,
+			Runtime:    a.Engine,
+			ListenPort: a.ListenPort,
+			PeersCount: len(a.Peers),
+		}
+		if a.Protocol == "xray" {
+			ia.Protocol = "xray"
+		} else {
+			ia.Protocol = audit.DetectAWGMode(a.Interface)
+			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
+		}
+		insts = append(insts, ia)
+	}
+	rep := &agentv1.AuditReport{System: sys, Instances: insts}
+	rep.Score = audit.ComputeScore(rep)
+	return rep
+}
+
+func defaultCollectStats(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) {
+	adopted := driver.DiscoverAdopted(ctx)
+	var samples []agentv1.TrafficSample
+	for i := range adopted {
+		a := &adopted[i]
+		if a.Protocol != "awg" {
+			continue
+		}
+		target := driver.NewTarget(a.Container, "")
+		iface := awg.IfaceName(a.ConfigPath)
+		if s, err := awg.CollectTraffic(ctx, target, a.Tool, iface); err == nil {
+			samples = append(samples, s...)
+		}
+	}
+	return samples, relay.CollectStats(ctx)
+}

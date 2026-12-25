@@ -31,6 +31,8 @@ type Manager struct {
 	serverURL   string
 	httpClient  *http.Client
 	pollTimeout time.Duration
+	dataDir     string
+	backupDir   string
 	states      *stateStore
 
 	alertMu   sync.Mutex
@@ -80,6 +82,7 @@ func (m *Manager) Start(ctx context.Context) {
 		defer close(alertDone)
 		m.runAlertLoop(ctx)
 	}()
+	go m.runBackupLoop(ctx)
 	go func() {
 		<-ctx.Done()
 		m.Stop()

@@ -74,7 +74,7 @@ func (s *Server) handleUpgradeNodeAgent(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
-		NodeID: node.ID, Severity: "info", Kind: "agent_upgrade_queued",
+		NodeID: node.ID, Severity: severityInfo, Kind: "agent_upgrade_queued",
 		Message: fmt.Sprintf("Node %s agent upgrade queued to %s (rev %d)", node.Name, target, gen),
 	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
@@ -84,7 +84,7 @@ func (s *Server) handleUpgradeNodeAgent(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"node_id":            node.ID,
 		"target_version":     target,
-		"desired_generation": gen,
+		keyDesiredGeneration: gen,
 	})
 }
 
@@ -150,7 +150,7 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
-		NodeID: node.ID, Severity: "info", Kind: "awg_setup_queued",
+		NodeID: node.ID, Severity: severityInfo, Kind: "awg_setup_queued",
 		Message: fmt.Sprintf("Node %s AWG 3.1+ setup queued (%s :%d/udp, rev %d)", node.Name, plan.InterfaceName, plan.ListenPort, gen),
 	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
@@ -162,7 +162,7 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		"interface_name":     plan.InterfaceName,
 		"listen_port":        plan.ListenPort,
 		"subnet_prefix":      plan.SubnetPrefix,
-		"desired_generation": gen,
+		keyDesiredGeneration: gen,
 		"i1_warning":         plan.I1Warning,
 	})
 }
