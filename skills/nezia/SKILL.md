@@ -27,9 +27,8 @@ journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -
 
 - **Fresh single-VDS install:** run `deploy/bootstrap/install.sh` (add `-- --lite` for zero-downtime adoption of existing Amnezia Docker containers, or `-- --domain vpn.example.com` for ACME HTTPS).
 - **Safe OTA upgrade (Control Plane or Agent):**
-  1. Dry-run first: `sudo nezia update --dry-run` (verifies SHA-256 against `checksums.txt`).
-  2. Apply: `sudo nezia update` (or `--binary nezia-agent` on remote nodes). Automatically self-checks `nezia version` and rolls back on failure.
-  3. Confirm: `nezia status`.
+  1. Control Plane: dry-run `sudo nezia update --dry-run` (verifies SHA-256 against `checksums.txt`), then apply `sudo nezia update` (auto self-check + rollback), confirm via `nezia status`.
+  2. Remote Agents (`>= v1.3.0`): trigger 1-click pull-only SHA-256 OTA from WebUI *Settings → Updates & Protocol* (`POST /api/v1/nodes/{id}/upgrade-agent`) — agents verify `checksums.txt`, self-check `version`, replace atomically, and restart via systemd (`EX_TEMPFAIL`). Older agents (`< v1.3.0`) upgrade once via `install.sh --agent-only && systemctl restart nezia-agent.service`.
 - **Protocol evolution (AWG 3.1+ -> 3.2+/4.0):**
   - Check node readiness via `GET /api/v1/system/updates` (or WebUI *Settings -> Updates & Protocol*).
   - To test or roll out new obfuscation keys without DB migrations, use `PATCH /api/v1/nodes/{id}/protocol` (`extra_params` map — reserved keys like `PrivateKey` are rejected server-side).

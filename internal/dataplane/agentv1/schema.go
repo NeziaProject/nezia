@@ -66,15 +66,16 @@ type RelayRule struct {
 
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
-	SchemaVersion    string          `json:"schema_version"`
-	NodeID           string          `json:"node_id"`
-	Generation       int64           `json:"generation"`
-	HardeningProfile string          `json:"hardening_profile,omitempty"`
-	SafeMerge        bool            `json:"safe_merge,omitempty"`
-	Containers       []ContainerSpec `json:"containers"`
-	Relays           []RelayRule     `json:"relays,omitempty"`
-	Routes           json.RawMessage `json:"routes,omitempty"`
-	State            string          `json:"state"`
+	SchemaVersion      string          `json:"schema_version"`
+	NodeID             string          `json:"node_id"`
+	Generation         int64           `json:"generation"`
+	HardeningProfile   string          `json:"hardening_profile,omitempty"`
+	TargetAgentVersion string          `json:"target_agent_version,omitempty"`
+	SafeMerge          bool            `json:"safe_merge,omitempty"`
+	Containers         []ContainerSpec `json:"containers"`
+	Relays             []RelayRule     `json:"relays,omitempty"`
+	Routes             json.RawMessage `json:"routes,omitempty"`
+	State              string          `json:"state"`
 }
 
 // ContainerStatus is one VPN instance's observed status in a report.

@@ -320,6 +320,9 @@ export interface NodeUpdateStatus {
   engine: string;
   agent_version: string;
   agent_outdated: boolean;
+  agent_can_ota?: boolean;
+  agent_upgrade_pending?: string;
+  target_agent_version?: string;
   agent_upgrade_cmd: string;
   protocol_mode: string;
   kmod_version?: string;

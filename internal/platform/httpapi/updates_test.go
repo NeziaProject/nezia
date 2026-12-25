@@ -185,4 +185,49 @@ func TestSystemUpdatesAndNodeProtocolAdaptation(t *testing.T) {
 	if xferRes.StatusCode != http.StatusOK || xferBody.User.TelegramID != tgTarget {
 		t.Fatalf("transfer failed: status=%d body=%+v", xferRes.StatusCode, xferBody)
 	}
+
+	assertAgentUpgradeOTARoundtrip(t, ts.URL, node.ID, hdr, cookies)
+}
+
+func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr map[string]string, cookies []*http.Cookie) {
+	t.Helper()
+	upgRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/nodes/"+nodeID+"/upgrade-agent", map[string]string{
+		"version": "v2.5.0",
+	}, hdr, cookies)
+	var upgBody struct {
+		TargetVersion string `json:"target_version"`
+	}
+	_ = json.NewDecoder(upgRes.Body).Decode(&upgBody)
+	_ = upgRes.Body.Close()
+	if upgRes.StatusCode != http.StatusOK || upgBody.TargetVersion != "v2.5.0" {
+		t.Fatalf("upgrade-agent failed: status=%d body=%+v", upgRes.StatusCode, upgBody)
+	}
+
+	dsRes := doJSON(t, http.MethodGet, baseURL+"/agent/v1/desired-state", nil, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	var dsBody struct {
+		TargetAgentVersion string `json:"target_agent_version"`
+	}
+	_ = json.NewDecoder(dsRes.Body).Decode(&dsBody)
+	_ = dsRes.Body.Close()
+	if dsRes.StatusCode != http.StatusOK || dsBody.TargetAgentVersion != "v2.5.0" {
+		t.Fatalf("expected target_agent_version=v2.5.0 in desired-state, status=%d body=%+v", dsRes.StatusCode, dsBody)
+	}
+
+	regRes := doJSON(t, http.MethodPost, baseURL+"/agent/v1/register", map[string]any{
+		"agent_version": "2.5.0",
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = regRes.Body.Close()
+	if regRes.StatusCode != http.StatusOK {
+		t.Fatalf("register after upgrade status=%d", regRes.StatusCode)
+	}
+
+	dsRes2 := doJSON(t, http.MethodGet, baseURL+"/agent/v1/desired-state", nil, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	var dsBody2 struct {
+		TargetAgentVersion string `json:"target_agent_version"`
+	}
+	_ = json.NewDecoder(dsRes2.Body).Decode(&dsBody2)
+	_ = dsRes2.Body.Close()
+	if dsBody2.TargetAgentVersion != "" {
+		t.Fatalf("expected target_agent_version cleared after agent registered 2.5.0, got %q", dsBody2.TargetAgentVersion)
+	}
 }

@@ -6,9 +6,11 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/fleet"
 	"github.com/NeziaProject/nezia/internal/core/store"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
@@ -72,6 +74,11 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 		if len(n.AWGClientParams) > 0 && json.Unmarshal(n.AWGClientParams, &parsed) == nil {
 			extra = parsed.ExtraParams
 		}
+		pendingUpgrade := ""
+		if st, sErr := s.store.GetSetting(r.Context(), fleet.AgentUpgradeSettingKey(n.ID)); sErr == nil {
+			pendingUpgrade = strings.TrimSpace(st.Value)
+		}
+		agentCanOTA := n.AgentVersion != "" && vpn.CompareSemVer(n.AgentVersion, minAgentOTAVersion) >= 0
 		nodeRows = append(nodeRows, map[string]any{
 			"node_id":               n.ID,
 			"node_name":             n.Name,
@@ -79,7 +86,10 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 			"engine":                n.Engine,
 			"agent_version":         n.AgentVersion,
 			"agent_outdated":        agentOutdated,
-			"agent_upgrade_cmd":     "sudo nezia update --binary nezia-agent",
+			"agent_can_ota":         agentCanOTA,
+			"agent_upgrade_pending": pendingUpgrade,
+			"target_agent_version":  targetAgentVer,
+			"agent_upgrade_cmd":     manualAgentCmd,
 			"protocol_mode":         ev.Mode,
 			"kmod_version":          ev.KmodVersion,
 			"protocol_status":       ev.Status,

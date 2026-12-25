@@ -153,6 +153,11 @@ export const api = {
     ),
   reconcileNode: (id: string) =>
     request<{ desired_generation: number }>(`/api/v1/nodes/${encodeURIComponent(id)}/reconcile`, { method: 'POST' }),
+  upgradeNodeAgent: (id: string, version?: string) =>
+    request<{ node_id: string; target_version: string; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(id)}/upgrade-agent`,
+      { method: 'POST', body: version ? { version } : {} }
+    ),
   migrateNodeConfigs: (id: string, mode: 'rerender' | 'rotate_keys' = 'rerender') =>
     request<MigrateSummary>(`/api/v1/nodes/${encodeURIComponent(id)}/migrate-configs`, {
       method: 'POST',

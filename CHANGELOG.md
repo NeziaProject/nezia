@@ -4,6 +4,15 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-25
+
+### Added
+
+- **1-Click Pull-Only Fleet Agent OTA Upgrades (`POST /api/v1/nodes/{id}/upgrade-agent`):**
+  - Control Plane queues target release versions per node via `DesiredState.target_agent_version` (zero SQLite schema migrations, cleared automatically once the upgraded agent re-registers).
+  - `nezia-agent` (and unified `nezia agent`) verifies `checksums.txt` SHA-256 (fail-closed) against official GitHub Releases, runs a `version` self-check, atomically replaces its binary with rollback protection, reports completion over `/agent/v1/report`, and restarts cleanly via systemd (`EX_TEMPFAIL`).
+  - WebUI *Settings → Updates & Protocol* adds 1-click **Upgrade** and **Upgrade All** actions with live SSE progress badges (`node.registered` / `node.report`) for OTA-capable agents (`>= v1.3.0`), plus an accurate remote `--agent-only` SSH fallback command for pre-`v1.3.0` agents.
+
 ## [1.2.2] - 2026-12-25
 
 ### Added

@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
@@ -45,6 +47,8 @@ type Config struct {
 	Discover     func(ctx context.Context) []agentv1.AdoptedInstance
 	CollectAudit func(ctx context.Context) *agentv1.AuditReport
 	CollectStats func(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat)
+	SelfUpdater  func(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error)
+	OnRestart    func()
 }
 
 // Runner coordinates register, poll, reconcile, and report cycles.
@@ -72,6 +76,14 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg Config) *Runne
 	if cfg.CollectStats == nil {
 		cfg.CollectStats = defaultCollectStats
 	}
+	if cfg.SelfUpdater == nil {
+		cfg.SelfUpdater = func(ctx context.Context, targetVersion string) (bool, string, error) {
+			return SelfUpdate(ctx, targetVersion, nil)
+		}
+	}
+	if cfg.OnRestart == nil {
+		cfg.OnRestart = func() { os.Exit(exitCodeRestart) }
+	}
 	return &Runner{client: client, applier: applier, log: log, cfg: cfg}
 }
 
@@ -81,7 +93,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	regResp, err := r.client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion:   buildinfo.Version,
 		SchemaVersions: []string{"1"},
-		Capabilities:   []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe"},
+		Capabilities:   []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update"},
 		Adopted:        adopted,
 	})
 	if err != nil {
@@ -116,6 +128,7 @@ func (r *Runner) Step(ctx context.Context) {
 		Health:               agentv1.HealthHealthy,
 	}
 
+	needRestart := false
 	switch {
 	case errors.Is(err, agentv1.ErrNotModified):
 		// Heartbeat with fresh telemetry/audit only.
@@ -137,9 +150,31 @@ func (r *Runner) Step(ctx context.Context) {
 			rep.ReconciledGeneration = st.Generation
 			rep.Containers = outcome.Containers
 			rep.ExternalPeers = outcome.ExternalPeers
-			rep.ProvisioningResults = []agentv1.ProvisioningResult{{
-				Generation: st.Generation, OK: true, Detail: outcome.Detail,
-			}}
+			detail := outcome.Detail
+			if st.TargetAgentVersion != "" && r.cfg.SelfUpdater != nil {
+				upgraded, upgDetail, upgErr := r.cfg.SelfUpdater(ctx, st.TargetAgentVersion)
+				if upgErr != nil {
+					if r.log != nil {
+						r.log.Error("agent self-update failed", "target", st.TargetAgentVersion, "error", upgErr)
+					}
+					rep.Health = agentv1.HealthError
+					rep.ProvisioningResults = []agentv1.ProvisioningResult{{
+						Generation: st.Generation, OK: false, Detail: "agent self-update: " + upgErr.Error(),
+					}}
+				} else if upgraded {
+					needRestart = true
+					if detail != "" {
+						detail += "; " + upgDetail
+					} else {
+						detail = upgDetail
+					}
+				}
+			}
+			if len(rep.ProvisioningResults) == 0 {
+				rep.ProvisioningResults = []agentv1.ProvisioningResult{{
+					Generation: st.Generation, OK: true, Detail: strings.TrimSpace(detail),
+				}}
+			}
 		}
 	}
 
@@ -147,6 +182,12 @@ func (r *Runner) Step(ctx context.Context) {
 	rep.Audit = r.cfg.CollectAudit(ctx)
 	if postErr := r.client.PostReport(ctx, rep); postErr != nil && r.log != nil {
 		r.log.Warn("post report failed", "error", postErr)
+	}
+	if needRestart && r.cfg.OnRestart != nil {
+		if r.log != nil {
+			r.log.Info("agent upgraded, triggering systemd restart", "target", st.TargetAgentVersion)
+		}
+		r.cfg.OnRestart()
 	}
 }
 

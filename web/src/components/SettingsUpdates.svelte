@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, ApiError } from '../lib/api';
   import { copyText, formatRelativeTime } from '../lib/format';
+  import { sseClient } from '../lib/sse';
   import { app } from '../lib/store.svelte';
   import type { NodeUpdateStatus, SystemUpdatesResponse } from '../lib/types';
   import Icon from './Icon.svelte';
@@ -15,6 +16,15 @@
   let extraLines = $state('');
   let savingProto = $state(false);
   let migratingNodeId = $state<string | null>(null);
+  let upgradingNodeIds = $state<Record<string, boolean>>({});
+  let upgradingAll = $state(false);
+
+  const hasPendingAgentUpgrades = $derived(
+    Boolean(data?.nodes.some((n) => Boolean(n.agent_upgrade_pending)))
+  );
+  const otaOutdatedNodes = $derived(
+    (data?.nodes ?? []).filter((n) => n.agent_outdated && n.agent_can_ota && !n.agent_upgrade_pending)
+  );
 
   async function load(force = false): Promise<void> {
     busy = true;
@@ -32,7 +42,62 @@
 
   $effect(() => {
     void load(false);
+    const unsub = sseClient.subscribe((ev) => {
+      if (ev.type === 'node.registered' || ev.type === 'node.report') {
+        void load(false);
+      }
+    });
+    return unsub;
   });
+
+  $effect(() => {
+    if (!hasPendingAgentUpgrades) return;
+    const poll = setInterval(() => {
+      void load(false);
+    }, 4000);
+    return () => clearInterval(poll);
+  });
+
+  async function upgradeAgent(n: NodeUpdateStatus): Promise<void> {
+    upgradingNodeIds = { ...upgradingNodeIds, [n.node_id]: true };
+    try {
+      const res = await api.upgradeNodeAgent(n.node_id, n.target_agent_version);
+      app.toast(
+        app.lang === 'ru'
+          ? `${n.node_name}: обновление агента до ${res.target_version} поставлено в очередь`
+          : `${n.node_name}: agent upgrade to ${res.target_version} queued`,
+        'info'
+      );
+      await load(false);
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Upgrade failed', 'err');
+    } finally {
+      const next = { ...upgradingNodeIds };
+      delete next[n.node_id];
+      upgradingNodeIds = next;
+    }
+  }
+
+  async function upgradeAllAgents(): Promise<void> {
+    if (otaOutdatedNodes.length === 0) return;
+    upgradingAll = true;
+    try {
+      for (const n of otaOutdatedNodes) {
+        await api.upgradeNodeAgent(n.node_id, n.target_agent_version);
+      }
+      app.toast(
+        app.lang === 'ru'
+          ? `Запущено обновление агентов: ${otaOutdatedNodes.length}`
+          : `Queued agent upgrades: ${otaOutdatedNodes.length}`,
+        'info'
+      );
+      await load(false);
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Upgrade failed', 'err');
+    } finally {
+      upgradingAll = false;
+    }
+  }
 
   async function toggleAutoCheck(): Promise<void> {
     try {
@@ -210,9 +275,19 @@
         </h2>
         <p class="card-desc">{app.t('upd_fleet_desc')}</p>
       </div>
-      {#if data?.protocol_standard}
-        <span class="badge badge-ok mono">{data.protocol_standard.target_label}</span>
-      {/if}
+      <div class="row" style="gap:8px;flex-wrap:wrap">
+        {#if otaOutdatedNodes.length >= 2}
+          <button type="button" class="btn btn-primary btn-sm" disabled={upgradingAll} onclick={() => void upgradeAllAgents()}>
+            <Icon name="download" size={13} />
+            {app.lang === 'ru'
+              ? `Обновить всех (${otaOutdatedNodes.length})`
+              : `Upgrade All (${otaOutdatedNodes.length})`}
+          </button>
+        {/if}
+        {#if data?.protocol_standard}
+          <span class="badge badge-ok mono">{data.protocol_standard.target_label}</span>
+        {/if}
+      </div>
     </div>
 
     {#if data && data.nodes.length > 0}
@@ -236,18 +311,48 @@
                   <div class="mono subtle" style="font-size:11px">{n.role} · {n.engine}</div>
                 </td>
                 <td class="mono">
-                  <div class="row" style="gap:6px;flex-wrap:wrap">
-                    <span>{n.agent_version || '—'}</span>
-                    {#if n.agent_outdated}
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        title={n.agent_upgrade_cmd}
-                        onclick={() => copy(n.agent_upgrade_cmd)}
-                      >
-                        <Icon name="copy" size={12} />
-                        {app.lang === 'ru' ? 'Обновить' : 'Upgrade'}
-                      </button>
+                  <div class="stack" style="gap:4px">
+                    <div class="row" style="gap:6px;flex-wrap:wrap">
+                      <span>{n.agent_version || '—'}</span>
+                      {#if n.agent_upgrade_pending}
+                        <span class="badge badge-warn mono upg-live">
+                          <span class="upg-dot" aria-hidden="true"></span>
+                          {app.lang === 'ru' ? `→ ${n.agent_upgrade_pending}…` : `→ ${n.agent_upgrade_pending}…`}
+                        </span>
+                      {:else if n.agent_outdated && n.agent_can_ota}
+                        <button
+                          type="button"
+                          class="btn btn-primary btn-sm"
+                          disabled={Boolean(upgradingNodeIds[n.node_id])}
+                          onclick={() => void upgradeAgent(n)}
+                        >
+                          <Icon name="download" size={12} />
+                          {app.lang === 'ru' ? 'Обновить' : 'Upgrade'}
+                        </button>
+                      {:else if n.agent_outdated}
+                        <button
+                          type="button"
+                          class="btn btn-sm"
+                          title={n.agent_upgrade_cmd}
+                          onclick={() => copy(n.agent_upgrade_cmd)}
+                        >
+                          <Icon name="copy" size={12} />
+                          {app.lang === 'ru' ? 'Команда SSH' : 'SSH Cmd'}
+                        </button>
+                      {/if}
+                    </div>
+                    {#if n.agent_upgrade_pending}
+                      <span class="subtle" style="font-size:10.5px;font-family:inherit">
+                        {app.lang === 'ru'
+                          ? 'Скачивает SHA-256 релиз и перезапустится (~30с)'
+                          : 'Downloading SHA-256 release & restarting (~30s)'}
+                      </span>
+                    {:else if n.agent_outdated && !n.agent_can_ota}
+                      <span class="subtle" style="font-size:10.5px;font-family:inherit">
+                        {app.lang === 'ru'
+                          ? 'Обновите 1 раз по SSH — далее в 1 клик'
+                          : 'Upgrade once via SSH — 1-click OTA afterwards'}
+                      </span>
                     {/if}
                   </div>
                 </td>
@@ -386,5 +491,21 @@
     border-radius: 12px;
     border: 1px solid rgba(239, 68, 68, 0.55);
     background: rgba(239, 68, 68, 0.08);
+  }
+  .upg-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .upg-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--warn);
+    animation: upg-pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes upg-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
   }
 </style>

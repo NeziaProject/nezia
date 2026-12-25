@@ -4,8 +4,20 @@
 package runner
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
@@ -76,5 +88,90 @@ func TestRunnerStepSuccessAndErrorPreservesGeneration(t *testing.T) {
 	r.Step(context.Background())
 	if len(tr.reports) != 2 || tr.reports[1].ReconciledGeneration != 3 || tr.reports[1].Health != agentv1.HealthError {
 		t.Fatalf("failed apply must not advance generation: %+v", tr.reports[1])
+	}
+}
+
+func TestRunnerPullSelfUpdateSHA256AndRestart(t *testing.T) {
+	t.Parallel()
+	const ver = "1.3.0"
+	asset := fmt.Sprintf("nezia-agent_%s_%s_%s.tar.gz", ver, runtime.GOOS, runtime.GOARCH)
+	goodScript := []byte("#!/bin/sh\necho nezia-agent v1.3.0\n")
+
+	var tarBuf bytes.Buffer
+	gz := gzip.NewWriter(&tarBuf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: "nezia-agent", Mode: 0o755, Size: int64(len(goodScript))})
+	_, _ = tw.Write(goodScript)
+	_ = tw.Close()
+	_ = gz.Close()
+	tarBytes := tarBuf.Bytes()
+
+	tamper := true
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/NeziaProject/nezia/releases/download/v1.3.0/checksums.txt":
+			sum := sha256.Sum256(tarBytes)
+			h := hex.EncodeToString(sum[:])
+			if tamper {
+				h = strings.Repeat("0", 64)
+			}
+			_, _ = fmt.Fprintf(w, "%s  %s\n", h, asset)
+		case "/NeziaProject/nezia/releases/download/v1.3.0/" + asset:
+			_, _ = w.Write(tarBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	targetPath := filepath.Join(t.TempDir(), "nezia-agent")
+	orig := []byte("#!/bin/sh\necho nezia-agent v1.2.0\n")
+	if err := os.WriteFile(targetPath, orig, 0o755); err != nil {
+		t.Fatalf("seed binary: %v", err)
+	}
+
+	restarted := false
+	tr := &stubTransport{
+		state: &agentv1.DesiredState{Generation: 5, State: agentv1.StateActive, TargetAgentVersion: "v1.3.0"},
+		etag:  `"g5"`,
+	}
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, Config{
+		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
+		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
+		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
+		SelfUpdater: func(ctx context.Context, targetVersion string) (bool, string, error) {
+			return SelfUpdate(ctx, targetVersion, &SelfUpdateConfig{
+				DownloadBase:   ts.URL,
+				TargetPath:     targetPath,
+				BinaryName:     "nezia-agent",
+				CurrentVersion: "1.2.0",
+				HTTPClient:     ts.Client(),
+			})
+		},
+		OnRestart: func() { restarted = true },
+	})
+
+	// 1. Tampered checksum fails closed without restarting or mutating binary.
+	r.Step(context.Background())
+	if restarted || len(tr.reports) != 1 || tr.reports[0].Health != agentv1.HealthError {
+		t.Fatalf("expected fail-closed checksum rejection, restarted=%v reports=%+v", restarted, tr.reports)
+	}
+	if got, _ := os.ReadFile(targetPath); !bytes.Equal(got, orig) {
+		t.Fatal("existing binary modified after checksum mismatch")
+	}
+
+	// 2. Valid checksum replaces binary, reports success, and triggers restart hook.
+	tamper = false
+	tr.etag = `"g6"`
+	tr.state.Generation = 6
+	r.Step(context.Background())
+	if !restarted {
+		t.Fatal("expected OnRestart hook after successful self-update")
+	}
+	if len(tr.reports) != 2 || tr.reports[1].Health != agentv1.HealthHealthy {
+		t.Fatalf("unexpected report 2: %+v", tr.reports[1])
+	}
+	if got, _ := os.ReadFile(targetPath); !bytes.Equal(got, goodScript) {
+		t.Fatalf("upgraded binary mismatch: %q", string(got))
 	}
 }

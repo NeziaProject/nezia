@@ -56,14 +56,15 @@ type DesiredRelay struct {
 
 // DesiredState is the ADR-0005 declarative payload delivered to agents.
 type DesiredState struct {
-	SchemaVersion    string             `json:"schema_version"`
-	NodeID           string             `json:"node_id"`
-	Generation       int64              `json:"generation"`
-	HardeningProfile string             `json:"hardening_profile,omitempty"`
-	SafeMerge        bool               `json:"safe_merge,omitempty"`
-	Containers       []DesiredContainer `json:"containers"`
-	Relays           []DesiredRelay     `json:"relays,omitempty"`
-	State            string             `json:"state"`
+	SchemaVersion      string             `json:"schema_version"`
+	NodeID             string             `json:"node_id"`
+	Generation         int64              `json:"generation"`
+	HardeningProfile   string             `json:"hardening_profile,omitempty"`
+	TargetAgentVersion string             `json:"target_agent_version,omitempty"`
+	SafeMerge          bool               `json:"safe_merge,omitempty"`
+	Containers         []DesiredContainer `json:"containers"`
+	Relays             []DesiredRelay     `json:"relays,omitempty"`
+	State              string             `json:"state"`
 }
 
 // Service orchestrates fleet desired-state generation and report ingestion.
@@ -148,19 +149,24 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	if node.Status == domain.NodeStatusDraining {
 		state = "draining"
 	}
+	targetAgentVer := s.pendingAgentUpgrade(ctx, node)
 	ds := &DesiredState{
-		SchemaVersion:    "1.0",
-		NodeID:           node.Name,
-		Generation:       node.DesiredGeneration,
-		HardeningProfile: node.HardeningProfile,
-		SafeMerge:        node.SafeMerge,
-		Containers:       containers,
-		Relays:           relays,
-		State:            state,
+		SchemaVersion:      "1.0",
+		NodeID:             node.Name,
+		Generation:         node.DesiredGeneration,
+		HardeningProfile:   node.HardeningProfile,
+		TargetAgentVersion: targetAgentVer,
+		SafeMerge:          node.SafeMerge,
+		Containers:         containers,
+		Relays:             relays,
+		State:              state,
 	}
 	etag := strconv.FormatInt(node.DesiredGeneration, 10)
 	if state == "draining" {
 		etag += "-draining"
+	}
+	if targetAgentVer != "" {
+		etag += "-upg-" + targetAgentVer
 	}
 	return ds, etag, nil
 }

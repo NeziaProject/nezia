@@ -5,6 +5,7 @@ type StatusListener = (connected: boolean) => void;
 
 const SSE_EVENTS = [
   'node.report',
+  'node.registered',
   'node.online',
   'node.offline',
   'node.adopted',

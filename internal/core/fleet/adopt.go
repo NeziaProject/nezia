@@ -84,6 +84,7 @@ func (s *Service) HandleRegister(ctx context.Context, node *domain.Node, req *Re
 	if err := s.Store.UpdateNode(ctx, node); err != nil {
 		return imported, err
 	}
+	s.clearCompletedAgentUpgrade(ctx, node)
 	s.emit(&plugins.Event{
 		Type:    "node.registered",
 		NodeID:  node.ID,

@@ -137,6 +137,7 @@
     const unsub = sseClient.subscribe((ev) => {
       if (
         ev.type === 'node.report' ||
+        ev.type === 'node.registered' ||
         ev.type === 'node.online' ||
         ev.type === 'node.offline' ||
         ev.type === 'node.adopted'
