@@ -69,6 +69,7 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	s.activateProvisionedPeers(ctx, node)
 	s.ingestRelayStats(ctx, node, rep.RelayStats)
 	provSummary := s.ingestProvisioningResults(ctx, node, rep.ProvisioningResults)
+	s.clearFinishedAWGSetup(ctx, node)
 
 	// Safe-Merge: import any externally discovered peers without deleting them.
 	if len(rep.ExternalPeers) > 0 {

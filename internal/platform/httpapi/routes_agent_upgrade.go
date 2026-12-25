@@ -4,10 +4,13 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
 	"github.com/NeziaProject/nezia/internal/core/domain"
@@ -78,5 +81,84 @@ func (s *Server) handleUpgradeNodeAgent(w http.ResponseWriter, r *http.Request) 
 		"node_id":            node.ID,
 		"target_version":     target,
 		"desired_generation": gen,
+	})
+}
+
+func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
+	node, err := s.store.GetNodeByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if node.Role == domain.NodeRoleRelay {
+		writeError(w, http.StatusBadRequest, "L4 relay nodes do not host VPN interfaces")
+		return
+	}
+	var req struct {
+		Mode          string `json:"mode"`
+		InterfaceName string `json:"interface_name"`
+		ListenPort    int    `json:"listen_port"`
+		SubnetPrefix  string `json:"subnet_prefix"`
+		I1            string `json:"i1"`
+	}
+	if r.ContentLength > 0 {
+		if err = decodeJSON(r, &req); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid AWG setup payload")
+			return
+		}
+	}
+	if strings.TrimSpace(req.InterfaceName) == "" {
+		req.InterfaceName = "awg0"
+	}
+	if strings.TrimSpace(req.Mode) == "" {
+		req.Mode = "parallel"
+	}
+	plan, err := vpn.BuildAWG31UpgradePlan(req.Mode, req.InterfaceName, req.ListenPort, req.SubnetPrefix, req.I1)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+
+	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	spec := &fleet.AWGSetupSpec{
+		RequestID:     uuid.NewString(),
+		Mode:          plan.Mode,
+		InterfaceName: plan.InterfaceName,
+		ListenPort:    plan.ListenPort,
+		SubnetPrefix:  plan.SubnetPrefix,
+		Script:        plan.Script,
+		TargetGen:     gen,
+	}
+	rawSpec, err := json.Marshal(spec)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if err = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+		Key:   fleet.AWGSetupSettingKey(node.ID),
+		Value: string(rawSpec),
+	}); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
+		NodeID: node.ID, Severity: "info", Kind: "awg_setup_queued",
+		Message: fmt.Sprintf("Node %s AWG 3.1+ setup queued (%s :%d/udp, rev %d)", node.Name, plan.InterfaceName, plan.ListenPort, gen),
+	})
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
+		ActorID: actorFrom(r.Context()).AdminID, Contour: actorFrom(r.Context()).Contour,
+		Action: "setup_node_awg", TargetID: node.ID,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"request_id":         spec.RequestID,
+		"interface_name":     plan.InterfaceName,
+		"listen_port":        plan.ListenPort,
+		"subnet_prefix":      plan.SubnetPrefix,
+		"desired_generation": gen,
+		"i1_warning":         plan.I1Warning,
 	})
 }

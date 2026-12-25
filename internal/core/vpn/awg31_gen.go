@@ -134,6 +134,10 @@ func BuildAWG31UpgradePlan(mode, targetIface string, listenPort int, subnetPrefi
 	b.WriteString("#!/usr/bin/env bash\nset -euo pipefail\n")
 	b.WriteString("# Nezia 2.0 — Self-Contained AmneziaWG 3.1+ Mode A Upgrade Script (" + mode + ")\n")
 	b.WriteString("if ! command -v awg >/dev/null 2>&1 || ! modprobe amneziawg 2>/dev/null; then\n")
+	b.WriteString("  if [ \"$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)\" -le 1536 ] && [ \"$(awk '/SwapTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1)\" -eq 0 ] && [ ! -f /swapfile ]; then\n")
+	b.WriteString("    echo '==> Adding 1G swapfile for low-RAM DKMS build...'\n")
+	b.WriteString("    (fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none) && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile || true\n")
+	b.WriteString("  fi\n")
 	b.WriteString("  echo '==> Installing native amneziawg-tools and amneziawg DKMS module...'\n")
 	b.WriteString("  export DEBIAN_FRONTEND=noninteractive\n")
 	b.WriteString("  apt-get update -qq\n")
@@ -182,7 +186,7 @@ func BuildAWG31UpgradePlan(mode, targetIface string, listenPort int, subnetPrefi
 	b.WriteString("EOF\nchmod 600 \"$CONF\"\n")
 	b.WriteString("sysctl -w net.ipv4.ip_forward=1 >/dev/null\n")
 	b.WriteString(fmt.Sprintf("systemctl enable --now awg-quick@%s\n", iface))
-	b.WriteString("systemctl restart nezia-agent 2>/dev/null || true\n")
+	b.WriteString("[ \"${NEZIA_AGENT_SELF_EXEC:-0}\" = \"1\" ] || systemctl restart nezia-agent 2>/dev/null || true\n")
 	b.WriteString(fmt.Sprintf("echo 'OK: AWG 3.1+ Mode A interface %s is up on UDP/%d. Return to Nezia WebUI to migrate peers.'\n", iface, listenPort))
 
 	return &AWG31UpgradePlan{

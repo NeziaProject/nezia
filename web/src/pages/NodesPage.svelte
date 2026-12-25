@@ -5,6 +5,7 @@
   import NodeActionBanner, { type NodeOpResult, type PendingNodeOp } from '../components/NodeActionBanner.svelte';
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
   import RelayModal from '../components/RelayModal.svelte';
+  import SetupAWGModal from '../components/SetupAWGModal.svelte';
   import TopologySvg from '../components/TopologySvg.svelte';
   import { api, ApiError } from '../lib/api';
   import { formatBytes, formatRelativeTime } from '../lib/format';
@@ -20,6 +21,7 @@
   let enrolOpen = $state(false);
   let relayOpen = $state(false);
   let liteModalOpen = $state(false);
+  let setupAWGOpen = $state(false);
   let pendingOps = $state<Record<string, PendingNodeOp>>({});
   let opResults = $state<Record<string, NodeOpResult>>({});
   let nowMs = $state(Date.now());
@@ -212,6 +214,22 @@
     opResults = next;
   }
 
+  function handleAWGSetupStarted(nodeId: string, info: { targetGen: number; ifaceName: string; port: number }): void {
+    const nextResults = { ...opResults };
+    delete nextResults[nodeId];
+    opResults = nextResults;
+    pendingOps = {
+      ...pendingOps,
+      [nodeId]: {
+        kind: 'awg_setup',
+        targetGen: info.targetGen,
+        startedAt: Date.now(),
+        profile: `${info.ifaceName} :${info.port}/udp`,
+      },
+    };
+    void load();
+  }
+
   async function toggleSafeMerge(n: NodeItem): Promise<void> {
     await api.patchNode(n.id, { safe_merge: !n.safe_merge });
     app.toast(app.t('saved'));
@@ -283,6 +301,7 @@
   {#if selectedNode}
     {@const n = selectedNode}
     {@const synced = n.reported_generation >= n.desired_generation}
+    {@const hasVPNIfaces = Boolean((n.interfaces && n.interfaces.length > 0) || (n.last_audit?.instances && n.last_audit.instances.length > 0))}
     <div class="card stack">
       <div class="row-between">
         <div class="row" style="flex-wrap:wrap;gap:8px">
@@ -309,6 +328,25 @@
       </div>
 
       <p class="relation-text">{nodeRelationText(n)}</p>
+
+      {#if n.role !== 'relay' && !hasVPNIfaces}
+        <div class="setup-vpn-banner">
+          <div class="stack" style="gap:4px">
+            <strong style="font-size:13.5px;color:var(--accent)">
+              {app.lang === 'ru' ? 'VPN-протокол ещё не развёрнут на этом сервере' : 'VPN Protocol Not Deployed on This Server Yet'}
+            </strong>
+            <span class="muted" style="font-size:12px">
+              {app.lang === 'ru'
+                ? 'Агент подключён. Нажмите кнопку справа, чтобы развернуть AmneziaWG 3.1+ Mode A (DKMS + конфиг + ключи прямо на VDS) без SSH.'
+                : 'Agent is online. Click to deploy AmneziaWG 3.1+ Mode A (kernel DKMS + config + on-host keys) directly without SSH.'}
+            </span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" disabled={Boolean(pendingOps[n.id])} onclick={() => (setupAWGOpen = true)}>
+            <Icon name="plus" size={13} />
+            {app.lang === 'ru' ? 'Развернуть AmneziaWG 3.1+' : 'Deploy AmneziaWG 3.1+'}
+          </button>
+        </div>
+      {/if}
 
       {#if n.engine === 'docker' || n.safe_merge}
         <div class="lite-banner">
@@ -337,6 +375,12 @@
 
       <div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">
         <div class="row" style="flex-wrap:wrap">
+          {#if n.role !== 'relay'}
+            <button type="button" class="btn btn-sm" disabled={Boolean(pendingOps[n.id])} onclick={() => (setupAWGOpen = true)}>
+              <Icon name="plus" size={13} />
+              AWG 3.1+
+            </button>
+          {/if}
           <button type="button" class="btn btn-sm" disabled={Boolean(pendingOps[n.id])} onclick={() => harden(n.id)}>
             {#if pendingOps[n.id]?.kind === 'harden'}
               <span class="btn-spin" aria-hidden="true"></span>
@@ -455,6 +499,14 @@
 />
 <RelayModal open={relayOpen} {nodes} onclose={() => (relayOpen = false)} oncreated={() => void load()} />
 <LiteMigrateModal open={liteModalOpen} node={selectedNode} onclose={() => (liteModalOpen = false)} />
+<SetupAWGModal
+  node={selectedNode}
+  open={setupAWGOpen}
+  onclose={() => (setupAWGOpen = false)}
+  onstarted={(info) => {
+    if (selectedNode) handleAWGSetupStarted(selectedNode.id, info);
+  }}
+/>
 
 <style>
   .gold-ico {
@@ -500,7 +552,8 @@
     line-height: 1.45;
   }
 
-  .lite-banner {
+  .lite-banner,
+  .setup-vpn-banner {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -508,7 +561,7 @@
     flex-wrap: wrap;
     padding: 12px 14px;
     border-radius: 10px;
-    border: 1px solid rgba(245, 180, 0, 0.3);
+    border: 1px solid rgba(245, 180, 0, 0.35);
     background: var(--accent-soft);
   }
 

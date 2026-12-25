@@ -26,7 +26,7 @@
 - Auto-HTTPS & Zero-Exposure `/sub`-only mode: WebUI *Settings → General* (`POST /api/v1/settings/domain/{check,apply}`) configures Let's Encrypt ACME (`TLS-ALPN-01` `:443` + optional `:80` HTTP-01 redirect) using PSL-listed free domains (`*.dedyn.io`, `*.duckdns.org`) and optional `public_sub_only=true` (public IPs see only `/sub/*`; admin UI stays VPN/loopback-only).
 - Peer roles (`device_type`): `standard` (client), `router` (Amnis `MTU=1340` + `AMNIS_S2S`), `infra` (backbone/site-to-site, auto-classified on adopt and excluded from client traffic totals; editable via `PATCH /api/v1/peers/{id}`).
 - Node protocol adaptation: `PATCH /api/v1/nodes/{id}/protocol` (`mtu`, forward-compatible `extra_params` for AWG 3.2+/4.0).
-- Pull-only Node Agent contract (ADR-0005): `/agent/v1/{register,desired-state,report}` (`X-Node-Token`, `ETag`/`304 Not Modified`, monotonic traffic deltas, `target_agent_version` 1-click SHA-256 OTA self-update triggered via `POST /api/v1/nodes/{id}/upgrade-agent`).
+- Pull-only Node Agent contract (ADR-0005): `/agent/v1/{register,desired-state,report}` (`X-Node-Token`, `ETag`/`304 Not Modified`, monotonic traffic deltas, `target_agent_version` 1-click SHA-256 OTA self-update via `POST /api/v1/nodes/{id}/upgrade-agent`, and `setup_awg` zero-SSH AWG 3.1+ Mode A deployment via `POST /api/v1/nodes/{id}/setup-awg`).
 - Client & Amnis router delivery: `GET /sub/{token}` (`?format=json` or `Accept: application/json`, `schema_version: "2.0"`, `ETag`/`304`, `failover_endpoints`, `AMNIS_S2S`, `amnis` CLI commands) and `GET /sub/{token}/conf`.
 
 ## Quality Gates (`Taskfile.yml`)

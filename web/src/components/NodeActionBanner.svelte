@@ -4,15 +4,16 @@
   import Icon from './Icon.svelte';
 
   export interface PendingNodeOp {
-    kind: 'harden' | 'reconcile';
+    kind: 'harden' | 'reconcile' | 'awg_setup';
     targetGen: number;
     startedAt: number;
     profile?: string;
+    detail?: string;
   }
 
   export interface NodeOpResult {
     ok: boolean;
-    kind: 'harden' | 'reconcile';
+    kind: 'harden' | 'reconcile' | 'awg_setup';
     targetGen: number;
     detail: string;
     at: number;
@@ -67,8 +68,14 @@
         case 'nft:d47-docker-safe':
           labels.push('nftables Docker-safe');
           break;
+        case 'swap:1G':
+          labels.push('Swap 1 GB');
+          break;
+        case 'fail2ban:active':
+          labels.push('Fail2Ban');
+          break;
         default:
-          labels.push(cleaned);
+          labels.push(cleaned.replace(/^awg-setup:/, 'AWG: '));
           break;
       }
     }
@@ -77,6 +84,7 @@
 
   const targetGen = $derived(pending?.targetGen ?? node.desired_generation);
   const isHarden = $derived(pending?.kind === 'harden' || result?.kind === 'harden');
+  const isAWGSetup = $derived(pending?.kind === 'awg_setup');
   const resultChips = $derived(result?.ok ? parseDetailChips(result.detail) : []);
 </script>
 
@@ -87,7 +95,13 @@
       <div class="row" style="gap:8px;min-width:0">
         <span class="live-dot" aria-hidden="true"></span>
         <strong class="op-title">
-          {pending?.kind === 'harden' ? app.t('harden_running') : app.t('op_waiting_agent')}
+          {#if isAWGSetup}
+            {app.lang === 'ru' ? 'Разворачиваем AmneziaWG 3.1+…' : 'Deploying AmneziaWG 3.1+…'}
+          {:else if pending?.kind === 'harden'}
+            {app.t('harden_running')}
+          {:else}
+            {app.t('op_waiting_agent')}
+          {/if}
         </strong>
         <span class="badge badge-warn mono">rev {node.reported_generation} → {targetGen}</span>
         {#if pending?.profile}
@@ -99,7 +113,17 @@
       {/if}
     </div>
     <p class="op-desc">
-      {pending?.kind === 'harden' ? app.t('op_harden_hint') : app.t('op_sync_hint')}
+      {#if pending?.detail}
+        {pending.detail}
+      {:else if isAWGSetup}
+        {app.lang === 'ru'
+          ? 'Агент устанавливает amneziawg-tools и собирает DKMS-модуль ядра (2–4 мин), затем поднимет интерфейс и сам зарегистрирует его в панели.'
+          : 'Agent is installing amneziawg-tools and building the kernel DKMS module (2–4 min), then bringing up the interface and registering it automatically.'}
+      {:else if pending?.kind === 'harden'}
+        {app.t('op_harden_hint')}
+      {:else}
+        {app.t('op_sync_hint')}
+      {/if}
     </p>
     {#if pending?.kind === 'harden'}
       <p class="op-note">{app.t('op_scope_note')}</p>

@@ -41,6 +41,8 @@ type Applier interface {
 	Apply(ctx context.Context, st *agentv1.DesiredState) (*ApplyOutcome, error)
 }
 
+var agentCapabilities = []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update", "awg-setup"}
+
 // Config configures the pull-only agent loop.
 type Config struct {
 	PollInterval time.Duration
@@ -48,18 +50,19 @@ type Config struct {
 	CollectAudit func(ctx context.Context) *agentv1.AuditReport
 	CollectStats func(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat)
 	SelfUpdater  func(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error)
+	AWGSetup     func(ctx context.Context, spec *agentv1.AWGSetupSpec) (detail string, err error)
 	OnRestart    func()
 }
 
 // Runner coordinates register, poll, reconcile, and report cycles.
 type Runner struct {
-	client  Transport
-	applier Applier
-	log     *slog.Logger
-	cfg     Config
-
-	etag       string
-	generation int64
+	client         Transport
+	applier        Applier
+	log            *slog.Logger
+	cfg            Config
+	etag           string
+	generation     int64
+	lastSetupReqID string
 }
 
 // New creates a Runner with sensible production defaults for discovery and audit.
@@ -81,6 +84,9 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg Config) *Runne
 			return SelfUpdate(ctx, targetVersion, nil)
 		}
 	}
+	if cfg.AWGSetup == nil {
+		cfg.AWGSetup = defaultSetupAWG
+	}
 	if cfg.OnRestart == nil {
 		cfg.OnRestart = func() { os.Exit(exitCodeRestart) }
 	}
@@ -93,7 +99,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	regResp, err := r.client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion:   buildinfo.Version,
 		SchemaVersions: []string{"1"},
-		Capabilities:   []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update"},
+		Capabilities:   agentCapabilities,
 		Adopted:        adopted,
 	})
 	if err != nil {
@@ -151,7 +157,12 @@ func (r *Runner) Step(ctx context.Context) {
 			rep.Containers = outcome.Containers
 			rep.ExternalPeers = outcome.ExternalPeers
 			detail := outcome.Detail
-			if st.TargetAgentVersion != "" && r.cfg.SelfUpdater != nil {
+			if st.SetupAWG != nil {
+				if setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep); setupErr == nil && setupDetail != "" {
+					detail = appendDetail(detail, setupDetail)
+				}
+			}
+			if st.TargetAgentVersion != "" && r.cfg.SelfUpdater != nil && len(rep.ProvisioningResults) == 0 {
 				upgraded, upgDetail, upgErr := r.cfg.SelfUpdater(ctx, st.TargetAgentVersion)
 				if upgErr != nil {
 					if r.log != nil {
@@ -163,11 +174,7 @@ func (r *Runner) Step(ctx context.Context) {
 					}}
 				} else if upgraded {
 					needRestart = true
-					if detail != "" {
-						detail += "; " + upgDetail
-					} else {
-						detail = upgDetail
-					}
+					detail = appendDetail(detail, upgDetail)
 				}
 			}
 			if len(rep.ProvisioningResults) == 0 {

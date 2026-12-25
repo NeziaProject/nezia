@@ -158,6 +158,18 @@ export const api = {
       `/api/v1/nodes/${encodeURIComponent(id)}/upgrade-agent`,
       { method: 'POST', body: version ? { version } : {} }
     ),
+  setupNodeAWG: (
+    id: string,
+    body: { mode?: 'parallel' | 'inplace'; interface_name?: string; listen_port?: number; subnet_prefix?: string; i1?: string }
+  ) =>
+    request<{
+      request_id: string;
+      interface_name: string;
+      listen_port: number;
+      subnet_prefix: string;
+      desired_generation: number;
+      i1_warning?: string;
+    }>(`/api/v1/nodes/${encodeURIComponent(id)}/setup-awg`, { method: 'POST', body }),
   migrateNodeConfigs: (id: string, mode: 'rerender' | 'rotate_keys' = 'rerender') =>
     request<MigrateSummary>(`/api/v1/nodes/${encodeURIComponent(id)}/migrate-configs`, {
       method: 'POST',

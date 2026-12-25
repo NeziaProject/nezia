@@ -61,6 +61,7 @@ type DesiredState struct {
 	Generation         int64              `json:"generation"`
 	HardeningProfile   string             `json:"hardening_profile,omitempty"`
 	TargetAgentVersion string             `json:"target_agent_version,omitempty"`
+	SetupAWG           *AWGSetupSpec      `json:"setup_awg,omitempty"`
 	SafeMerge          bool               `json:"safe_merge,omitempty"`
 	Containers         []DesiredContainer `json:"containers"`
 	Relays             []DesiredRelay     `json:"relays,omitempty"`
@@ -150,12 +151,14 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		state = "draining"
 	}
 	targetAgentVer := s.pendingAgentUpgrade(ctx, node)
+	setupAWG := s.pendingAWGSetup(ctx, node)
 	ds := &DesiredState{
 		SchemaVersion:      "1.0",
 		NodeID:             node.Name,
 		Generation:         node.DesiredGeneration,
 		HardeningProfile:   node.HardeningProfile,
 		TargetAgentVersion: targetAgentVer,
+		SetupAWG:           setupAWG,
 		SafeMerge:          node.SafeMerge,
 		Containers:         containers,
 		Relays:             relays,
@@ -167,6 +170,9 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	}
 	if targetAgentVer != "" {
 		etag += "-upg-" + targetAgentVer
+	}
+	if setupAWG != nil {
+		etag += "-awg-" + setupAWG.RequestID
 	}
 	return ds, etag, nil
 }

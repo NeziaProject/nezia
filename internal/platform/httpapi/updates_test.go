@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -229,5 +230,54 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 	_ = dsRes2.Body.Close()
 	if dsBody2.TargetAgentVersion != "" {
 		t.Fatalf("expected target_agent_version cleared after agent registered 2.5.0, got %q", dsBody2.TargetAgentVersion)
+	}
+
+	// Queue pull-only AWG 3.1+ setup -> desired-state emits setup_awg -> report clears it.
+	setupRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/nodes/"+nodeID+"/setup-awg", map[string]any{
+		"interface_name": "awg0",
+		"listen_port":    44820,
+		"subnet_prefix":  "10.9.31",
+	}, hdr, cookies)
+	var setupBody struct {
+		RequestID         string `json:"request_id"`
+		DesiredGeneration int64  `json:"desired_generation"`
+	}
+	_ = json.NewDecoder(setupRes.Body).Decode(&setupBody)
+	_ = setupRes.Body.Close()
+	if setupRes.StatusCode != http.StatusOK || setupBody.RequestID == "" {
+		t.Fatalf("setup-awg failed: status=%d body=%+v", setupRes.StatusCode, setupBody)
+	}
+
+	dsRes3 := doJSON(t, http.MethodGet, baseURL+"/agent/v1/desired-state", nil, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	var dsBody3 struct {
+		SetupAWG *struct {
+			RequestID     string `json:"request_id"`
+			InterfaceName string `json:"interface_name"`
+			Script        string `json:"script"`
+		} `json:"setup_awg"`
+	}
+	_ = json.NewDecoder(dsRes3.Body).Decode(&dsBody3)
+	_ = dsRes3.Body.Close()
+	if dsRes3.StatusCode != http.StatusOK || dsBody3.SetupAWG == nil || dsBody3.SetupAWG.RequestID != setupBody.RequestID || !strings.Contains(dsBody3.SetupAWG.Script, "NEZIA_AGENT_SELF_EXEC") {
+		t.Fatalf("expected setup_awg in desired-state, status=%d body=%+v", dsRes3.StatusCode, dsBody3)
+	}
+
+	repRes := doJSON(t, http.MethodPost, baseURL+"/agent/v1/report", map[string]any{
+		"reconciled_generation": setupBody.DesiredGeneration,
+		"health":                "healthy",
+		"provisioning_results": []map[string]any{
+			{"generation": setupBody.DesiredGeneration, "ok": true, "detail": "awg-setup:ready awg0 :44820/udp (AWG 3.1+ Mode A)"},
+		},
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = repRes.Body.Close()
+
+	dsRes4 := doJSON(t, http.MethodGet, baseURL+"/agent/v1/desired-state", nil, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	var dsBody4 struct {
+		SetupAWG *struct{ RequestID string } `json:"setup_awg"`
+	}
+	_ = json.NewDecoder(dsRes4.Body).Decode(&dsBody4)
+	_ = dsRes4.Body.Close()
+	if dsBody4.SetupAWG != nil {
+		t.Fatalf("expected setup_awg cleared after reconciled report, got %+v", dsBody4.SetupAWG)
 	}
 }

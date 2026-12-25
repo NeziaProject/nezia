@@ -64,6 +64,17 @@ type RelayRule struct {
 	TargetPort int    `json:"target_port"`
 }
 
+// AWGSetupSpec carries an operator-approved AWG 3.1+ Mode A installation script
+// executed pull-only by nezia-agent without SSH access.
+type AWGSetupSpec struct {
+	RequestID     string `json:"request_id"`
+	Mode          string `json:"mode"`
+	InterfaceName string `json:"interface_name"`
+	ListenPort    int    `json:"listen_port"`
+	SubnetPrefix  string `json:"subnet_prefix"`
+	Script        string `json:"script"`
+}
+
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
 	SchemaVersion      string          `json:"schema_version"`
@@ -71,6 +82,7 @@ type DesiredState struct {
 	Generation         int64           `json:"generation"`
 	HardeningProfile   string          `json:"hardening_profile,omitempty"`
 	TargetAgentVersion string          `json:"target_agent_version,omitempty"`
+	SetupAWG           *AWGSetupSpec   `json:"setup_awg,omitempty"`
 	SafeMerge          bool            `json:"safe_merge,omitempty"`
 	Containers         []ContainerSpec `json:"containers"`
 	Relays             []RelayRule     `json:"relays,omitempty"`

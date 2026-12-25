@@ -4,6 +4,15 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-25
+
+### Added
+
+- **Zero-SSH Pull-Only AmneziaWG 3.1+ Deployment (`POST /api/v1/nodes/{id}/setup-awg`):**
+  - Clean fleet nodes without active VPN interfaces now display a prominent **"Deploy AmneziaWG 3.1+"** call-to-action right on the node card (plus a `+ AWG 3.1+` toolbar button) opening `SetupAWGModal` with interface/port/subnet/I1 CPS controls.
+  - `nezia-agent` (`>= v1.4.0`) pulls `DesiredState.setup_awg`, streams live progress back to `NodeActionBanner`, auto-creates a 1 GB swapfile on low-RAM (`<= 1.5 GB`) hosts prior to DKMS compilation, generates the server private key strictly on the VDS, and immediately re-registers the new AWG 3.1+ Mode A interface without SSH (with an optional SSH script fallback).
+- **Complete D-47 Host Hardening (`ApplyBaselineD47`):** pressing **Harden Server** now also persists sysctl settings to `/etc/sysctl.d/99-nezia-d47.conf`, automatically configures a 1 GB `/swapfile` on low-RAM (`<= 1 GB`) hosts with sufficient disk space, and installs/enables `fail2ban` (while keeping SSH key-only auth manual to avoid locking out operators).
+
 ## [1.3.0] - 2026-12-25
 
 ### Added

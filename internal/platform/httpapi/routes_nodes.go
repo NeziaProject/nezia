@@ -27,6 +27,7 @@ func (s *Server) registerNodeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/nodes/{id}/harden", s.requireAdmin(s.handleHardenNode))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/reconcile", s.requireAdmin(s.handleForceReconcile))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/upgrade-agent", s.requireAdmin(s.handleUpgradeNodeAgent))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/setup-awg", s.requireAdmin(s.handleSetupNodeAWG))
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}", s.requireAdmin(s.handleDeleteNode))
 
 	mux.HandleFunc("GET /api/v1/relays", s.requireAdmin(s.handleListRelays))

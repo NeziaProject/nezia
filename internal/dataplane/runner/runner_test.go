@@ -175,3 +175,50 @@ func TestRunnerPullSelfUpdateSHA256AndRestart(t *testing.T) {
 		t.Fatalf("upgraded binary mismatch: %q", string(got))
 	}
 }
+
+func TestRunnerPullAWGSetupAndDedup(t *testing.T) {
+	t.Parallel()
+	runs := 0
+	tr := &stubTransport{
+		state: &agentv1.DesiredState{
+			Generation: 7,
+			State:      agentv1.StateActive,
+			SetupAWG: &agentv1.AWGSetupSpec{
+				RequestID:     "req-1",
+				InterfaceName: "awg0",
+				ListenPort:    44820,
+				Script:        "#!/usr/bin/env bash\necho ok\n",
+			},
+		},
+		etag: `"g7-awg-req-1"`,
+	}
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, Config{
+		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
+		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
+		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
+		AWGSetup: func(_ context.Context, spec *agentv1.AWGSetupSpec) (string, error) {
+			runs++
+			return "awg-setup:ready " + spec.InterfaceName, nil
+		},
+	})
+
+	r.Step(context.Background())
+	if runs != 1 {
+		t.Fatalf("expected AWGSetup called once, got %d", runs)
+	}
+	// Progress report + final report = 2 reports.
+	if len(tr.reports) != 2 || tr.reports[1].Health != agentv1.HealthHealthy {
+		t.Fatalf("unexpected reports: %+v", tr.reports)
+	}
+	if len(tr.reports[1].ProvisioningResults) == 0 || !strings.Contains(tr.reports[1].ProvisioningResults[0].Detail, "awg-setup:ready awg0") {
+		t.Fatalf("expected awg-setup ready detail, got %+v", tr.reports[1].ProvisioningResults)
+	}
+
+	// Same RequestID must NOT re-execute even if generation advances.
+	tr.state.Generation = 8
+	tr.etag = `"g8"`
+	r.Step(context.Background())
+	if runs != 1 {
+		t.Fatalf("duplicate RequestID re-executed AWGSetup: runs=%d", runs)
+	}
+}
