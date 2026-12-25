@@ -120,16 +120,26 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
-	if err := bootstrapRemoteSSH(ctx, &sshAuthParams{
-		Host:          req.Host,
-		Port:          req.Port,
-		User:          req.User,
-		Password:      req.Password,
-		PrivateKeyPEM: req.PrivateKeyPEM,
-		AllowPrivate:  s.cfg.AllowPrivateSSH,
-	}, req.ExpectedHostKeySHA256, cpURL, rawTok, s.cfg.SSHInstallURL); err != nil {
+	if err := bootstrapRemoteSSH(ctx, &sshBootstrapParams{
+		Auth: &sshAuthParams{
+			Host:          req.Host,
+			Port:          req.Port,
+			User:          req.User,
+			Password:      req.Password,
+			PrivateKeyPEM: req.PrivateKeyPEM,
+			AllowPrivate:  s.cfg.AllowPrivateSSH,
+		},
+		NodeName:     node.Name,
+		Engine:       node.Engine,
+		ExpectedFP:   req.ExpectedHostKeySHA256,
+		EndpointURL:  cpURL,
+		AgentToken:   rawTok,
+		InstallURL:   s.cfg.SSHInstallURL,
+		PKI:          s.pki,
+		PublicDomain: s.cfg.PublicDomain,
+	}); err != nil {
 		_ = s.store.DeleteNode(r.Context(), node.ID)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return

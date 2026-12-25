@@ -246,6 +246,8 @@ func TestSSHTOFUPinningAntiSSRFAndStdinSecrets(t *testing.T) {
 		t.Fatalf("expected 3 remote SSH commands, got %d", len(recorded))
 	}
 	sawTokenInStdin := false
+	sawRemoteUnit := false
+	sawSafeInstall := false
 	for _, rec := range recorded {
 		if strings.Contains(rec.cmd, secretToken) {
 			t.Fatalf("agent token leaked into remote SSH command line: %s", rec.cmd)
@@ -253,9 +255,29 @@ func TestSSHTOFUPinningAntiSSRFAndStdinSecrets(t *testing.T) {
 		if strings.Contains(rec.stdin, secretToken) {
 			sawTokenInStdin = true
 		}
+		if strings.Contains(rec.cmd, "/etc/systemd/system/nezia-agent.service") {
+			sawRemoteUnit = true
+			if strings.Contains(rec.stdin, "SupplementaryGroups=nezia") {
+				t.Fatalf("remote nezia-agent.service must not require local group 'nezia':\n%s", rec.stdin)
+			}
+		}
+		if strings.Contains(rec.cmd, "--agent-only") {
+			if strings.Contains(rec.cmd, "| bash") {
+				t.Fatalf("remote install must not pipe curl directly into bash:\n%s", rec.cmd)
+			}
+			if strings.Contains(rec.cmd, "command -v curl") && strings.Contains(rec.cmd, "set -eu") {
+				sawSafeInstall = true
+			}
+		}
 	}
 	if !sawTokenInStdin {
 		t.Fatalf("expected agent token streamed via stdin")
+	}
+	if !sawRemoteUnit {
+		t.Fatalf("expected remote nezia-agent.service unit streamed via stdin")
+	}
+	if !sawSafeInstall {
+		t.Fatalf("expected curl auto-install and set -eu in remote install command")
 	}
 }
 

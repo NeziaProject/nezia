@@ -4,7 +4,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +26,7 @@ type AgentUnitConfig struct {
 	Subcommand  string // "agent" for unified nezia binary, "" for standalone nezia-agent
 	EnvFile     string
 	AllowDocker bool // True for Nezia Lite / Docker dataplane adoption
+	Remote      bool // True for remote fleet nodes (no local nezia group or nezia.service)
 }
 
 // RenderServeUnit returns the privilege-separated systemd unit for unprivileged `nezia serve`.
@@ -77,11 +80,20 @@ func RenderAgentUnit(cfg *AgentUnitConfig) string {
 	if strings.TrimSpace(cfg.Subcommand) != "" {
 		execLine = bin + " " + strings.TrimSpace(cfg.Subcommand)
 	}
-	extraGroups := "nezia"
-	after := "network-online.target nezia.service"
+	after := "network-online.target"
+	if !cfg.Remote {
+		after += " nezia.service"
+	}
 	if cfg.AllowDocker {
-		extraGroups = "nezia docker"
 		after += " docker.service"
+	}
+	groupLine := ""
+	if !cfg.Remote {
+		extraGroups := "nezia"
+		if cfg.AllowDocker {
+			extraGroups = "nezia docker"
+		}
+		groupLine = fmt.Sprintf("SupplementaryGroups=%s\n", extraGroups)
 	}
 	return fmt.Sprintf(`[Unit]
 Description=Nezia 2.0 Pull-Only Dataplane Agent (/agent/v1)
@@ -91,8 +103,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-SupplementaryGroups=%s
-EnvironmentFile=-%s
+%sEnvironmentFile=-%s
 ExecStart=%s
 Restart=on-failure
 RestartSec=5s
@@ -104,7 +115,40 @@ AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 
 [Install]
 WantedBy=multi-user.target
-`, after, extraGroups, envFile, execLine)
+`, after, groupLine, envFile, execLine)
+}
+
+// BuildRemoteAgentInstallCmd builds a POSIX fail-fast remote installer command
+// that auto-installs curl + ca-certificates on minimal VDS hosts before running install.sh.
+func BuildRemoteAgentInstallCmd(scriptURL string) (string, error) {
+	clean := strings.TrimSpace(scriptURL)
+	u, err := url.Parse(clean)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return "", errors.New("invalid agent install script URL")
+	}
+	if strings.ContainsAny(clean, " \t\r\n'\"`$;&|<>\\") {
+		return "", errors.New("invalid characters in agent install script URL")
+	}
+	return fmt.Sprintf(`set -eu
+if ! command -v curl >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q curl ca-certificates
+  elif command -v apk >/dev/null 2>&1; then
+    apk add --no-cache curl ca-certificates bash
+  else
+    echo "ERROR: curl not found and no supported package manager (apt-get/dnf/apk)" >&2
+    exit 1
+  fi
+fi
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+curl -fsSL '%s' -o "$tmp"
+bash "$tmp" --agent-only
+systemctl daemon-reload
+systemctl enable nezia-agent.service
+systemctl restart nezia-agent.service`, clean), nil
 }
 
 // RenderEnvFile formats key=value pairs safely for systemd EnvironmentFile= (0600).

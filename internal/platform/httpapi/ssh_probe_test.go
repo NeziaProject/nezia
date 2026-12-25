@@ -23,6 +23,7 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
+	"github.com/NeziaProject/nezia/internal/platform/pki"
 	"github.com/NeziaProject/nezia/internal/platform/sqlite"
 )
 
@@ -136,17 +137,113 @@ func TestSSHProbeAndTOFUBootstrapAPI(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	foundEnv := false
+	assertRecordedSSHBootstrap(t, recorded)
+}
+
+func assertRecordedSSHBootstrap(t *testing.T, recorded []struct{ cmd, stdin string }) {
+	t.Helper()
+	var (
+		foundEnv   bool
+		envStdin   string
+		foundUnit  bool
+		unitStdin  string
+		foundCA    bool
+		foundCert  bool
+		foundKey   bool
+		installCmd string
+	)
 	for _, rec := range recorded {
 		if strings.Contains(rec.stdin, "NEZIA_AGENT_TOKEN=") {
 			foundEnv = true
+			envStdin = rec.stdin
 		}
 		if strings.Contains(rec.cmd, "NEZIA_AGENT_TOKEN=") {
 			t.Fatalf("secret leaked in SSH cmd: %s", rec.cmd)
 		}
+		if strings.Contains(rec.cmd, "/etc/systemd/system/nezia-agent.service") {
+			foundUnit = true
+			unitStdin = rec.stdin
+		}
+		if strings.Contains(rec.cmd, "/etc/nezia/pki/ca.crt") && strings.Contains(rec.stdin, "BEGIN CERTIFICATE") {
+			foundCA = true
+		}
+		if strings.Contains(rec.cmd, "/etc/nezia/pki/agent.crt") && strings.Contains(rec.stdin, "BEGIN CERTIFICATE") {
+			foundCert = true
+		}
+		if strings.Contains(rec.cmd, "/etc/nezia/pki/agent.key") && strings.Contains(rec.stdin, "BEGIN EC PRIVATE KEY") {
+			foundKey = true
+		}
+		if strings.Contains(rec.cmd, "--agent-only") {
+			installCmd = rec.cmd
+		}
 	}
 	if !foundEnv {
 		t.Fatal("expected NEZIA_AGENT_TOKEN streamed over stdin")
+	}
+	if !foundUnit {
+		t.Fatal("expected /etc/systemd/system/nezia-agent.service to be created over SSH")
+	}
+	if strings.Contains(unitStdin, "SupplementaryGroups=nezia") {
+		t.Fatalf("remote nezia-agent.service must not require local group 'nezia':\n%s", unitStdin)
+	}
+	if !strings.Contains(unitStdin, "ExecStart=/usr/local/bin/nezia-agent") {
+		t.Fatalf("remote nezia-agent.service must invoke standalone /usr/local/bin/nezia-agent:\n%s", unitStdin)
+	}
+	if !foundCA || !foundCert || !foundKey {
+		t.Fatalf("expected mTLS certs streamed to /etc/nezia/pki (ca=%v cert=%v key=%v)", foundCA, foundCert, foundKey)
+	}
+	if !strings.Contains(envStdin, "NEZIA_CA_CERT=/etc/nezia/pki/ca.crt") ||
+		!strings.Contains(envStdin, "NEZIA_CLIENT_CERT=/etc/nezia/pki/agent.crt") ||
+		!strings.Contains(envStdin, "NEZIA_CLIENT_KEY=/etc/nezia/pki/agent.key") {
+		t.Fatalf("expected mTLS env vars in agent.env, got:\n%s", envStdin)
+	}
+	if installCmd == "" {
+		t.Fatal("expected remote install command running --agent-only")
+	}
+	if strings.Contains(installCmd, "| bash") {
+		t.Fatalf("install command must not pipe curl directly into bash without fail-fast download:\n%s", installCmd)
+	}
+	if !strings.Contains(installCmd, "command -v curl") || !strings.Contains(installCmd, "set -eu") {
+		t.Fatalf("install command must guard missing curl with set -eu:\n%s", installCmd)
+	}
+	if !strings.Contains(installCmd, "systemctl restart nezia-agent.service") {
+		t.Fatalf("install command must restart nezia-agent.service to apply updated env/certs:\n%s", installCmd)
+	}
+}
+
+func TestShouldProvisionMTLSAndInstallURLValidation(t *testing.T) {
+	t.Parallel()
+	mgr := &pki.Manager{Dir: t.TempDir()}
+
+	mtlsCases := []struct {
+		name         string
+		endpointURL  string
+		publicDomain string
+		mgr          *pki.Manager
+		want         bool
+	}{
+		{"fleet ip mtls port", "https://198.51.100.10:8443", "", mgr, true},
+		{"vpn-first ip", "https://10.200.10.1", "", mgr, true},
+		{"public domain on 8443 mtls", "https://vpn.example.com:8443", "vpn.example.com", mgr, true},
+		{"public acme domain default 443", "https://vpn.example.com", "vpn.example.com", mgr, false},
+		{"public acme domain explicit 443", "https://vpn.example.com:443", "vpn.example.com", mgr, false},
+		{"plain http", "http://127.0.0.1:8000", "", mgr, false},
+		{"no pki dir", "https://198.51.100.10:8443", "", &pki.Manager{}, false},
+	}
+	for _, tc := range mtlsCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := shouldProvisionMTLS(tc.endpointURL, tc.publicDomain, tc.mgr); got != tc.want {
+				t.Fatalf("shouldProvisionMTLS(%q, %q) = %v, want %v", tc.endpointURL, tc.publicDomain, got, tc.want)
+			}
+		})
+	}
+
+	if _, err := buildRemoteAgentInstallCmd("https://example.com/install.sh; rm -rf /"); err == nil {
+		t.Fatal("expected shell metacharacters in install URL to be rejected")
+	}
+	if _, err := buildRemoteAgentInstallCmd("file:///etc/passwd"); err == nil {
+		t.Fatal("expected non-http(s) scheme to be rejected")
 	}
 }
 

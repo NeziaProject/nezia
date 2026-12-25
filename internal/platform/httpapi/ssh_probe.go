@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
-
-	"github.com/NeziaProject/nezia/internal/core/auth"
 )
 
 // SSHProbeResult summarizes read-only reconnaissance of a remote VDS before enrolment.
@@ -89,48 +87,6 @@ func probeRemoteSSH(ctx context.Context, p *sshAuthParams) (*SSHProbeResult, err
 	res := parseProbeOutput(out)
 	res.HostKeySHA256 = hostFP
 	return res, nil
-}
-
-func bootstrapRemoteSSH(ctx context.Context, p *sshAuthParams, expectedFP, endpointURL, agentToken, installURL string) error {
-	addr, err := validateSSHTarget(ctx, p.Host, p.Port, p.AllowPrivate)
-	if err != nil {
-		return err
-	}
-	methods, err := buildSSHAuthMethods(p.Password, p.PrivateKeyPEM)
-	if err != nil {
-		return err
-	}
-	pinnedFP := strings.TrimSpace(expectedFP)
-	sshCfg := &ssh.ClientConfig{
-		User:    defaultIfEmpty(p.User, "root"),
-		Auth:    methods,
-		Timeout: 12 * time.Second,
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			got := ssh.FingerprintSHA256(key)
-			if !auth.EqualConstantTime(got, pinnedFP) {
-				return fmt.Errorf("SSH host key mismatch: expected %s, got %s", pinnedFP, got)
-			}
-			return nil
-		},
-	}
-
-	client, err := dialSSHContext(ctx, addr, sshCfg)
-	if err != nil {
-		return fmt.Errorf("ssh connect %s: %w", addr, err)
-	}
-	defer func() { _ = client.Close() }()
-
-	envBody := fmt.Sprintf("NEZIA_ENDPOINT=%s\nNEZIA_AGENT_TOKEN=%s\n", strings.TrimSpace(endpointURL), strings.TrimSpace(agentToken))
-	if _, err := execSSHCommand(client, "mkdir -p /etc/nezia && umask 077 && cat > /etc/nezia/agent.env", envBody); err != nil {
-		return fmt.Errorf("write agent.env: %w", err)
-	}
-
-	scriptURL := defaultIfEmpty(installURL, "https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh")
-	cmd := fmt.Sprintf("curl -fsSL %q | bash -s -- --agent-only && systemctl daemon-reload && systemctl enable --now nezia-agent.service", scriptURL)
-	if _, err := execSSHCommand(client, cmd, ""); err != nil {
-		return fmt.Errorf("install nezia-agent: %w", err)
-	}
-	return nil
 }
 
 func validateSSHTarget(ctx context.Context, host string, port int, allowPrivate bool) (string, error) {

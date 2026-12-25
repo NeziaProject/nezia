@@ -4,6 +4,16 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-25
+
+### Fixed
+
+- **Web UI & CLI Remote SSH Node Bootstrap (`+ Add Node` / `nezia enrol-ssh`):**
+  - Replaced fragile `curl ... | bash` remote pipelines with a POSIX `set -eu` bootstrap script that automatically installs `curl` + `ca-certificates` (`apt-get`/`dnf`/`apk`, plus `bash` on Alpine) on minimal hosts, downloads `install.sh` to a temporary file before execution, and restarts `nezia-agent.service`.
+  - Fixed missing `/etc/systemd/system/nezia-agent.service` creation during Web UI SSH enrolment (`POST /api/v1/nodes/ssh/bootstrap`) and removed the local-only `SupplementaryGroups=nezia` / `After=nezia.service` dependency from remote agent units (preventing `status=216/GROUP` on clean VDS hosts).
+  - Added automatic Fleet mTLS client certificate provisioning (`ca.crt`, `agent.crt`, `agent.key` streamed via stdin to `/etc/nezia/pki/` with `umask 077` and wired into `agent.env`) for internal/mTLS HTTPS endpoints while preserving system CA verification for public Let's Encrypt `:443` domains.
+  - Increased remote SSH bootstrap timeouts to `180s` to accommodate package installation on fresh VDS hosts.
+
 ## [1.2.0] - 2026-12-20
 
 ### Added

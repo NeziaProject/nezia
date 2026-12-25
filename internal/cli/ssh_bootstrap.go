@@ -63,7 +63,7 @@ func RunEnrolSSH(args []string, stdout, stderr io.Writer) int {
 		cfg.PrivateKeyPEM = pemBytes
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
 	p := NewPrinter(stdout)
 
@@ -154,18 +154,22 @@ func RunSSHBootstrap(ctx context.Context, cfg *SSHBootstrapConfig, out io.Writer
 	unitPayload := RenderAgentUnit(&AgentUnitConfig{
 		BinPath: "/usr/local/bin/nezia-agent",
 		EnvFile: "/etc/nezia/agent.env",
+		Remote:  true,
 	})
-	if err := runRemoteStdin(client, "mkdir -p /etc/nezia && umask 077 && cat > /etc/nezia/agent.env", envPayload); err != nil {
-		return fmt.Errorf("stream agent.env: %w", err)
+	if runErr := runRemoteStdin(client, "mkdir -p /etc/nezia && umask 077 && cat > /etc/nezia/agent.env", envPayload); runErr != nil {
+		return fmt.Errorf("stream agent.env: %w", runErr)
 	}
-	if err := runRemoteStdin(client, "cat > /etc/systemd/system/nezia-agent.service", unitPayload); err != nil {
-		return fmt.Errorf("stream agent unit: %w", err)
+	if runErr := runRemoteStdin(client, "cat > /etc/systemd/system/nezia-agent.service", unitPayload); runErr != nil {
+		return fmt.Errorf("stream agent unit: %w", runErr)
 	}
 
 	installURL := defaultStr(cfg.InstallScriptURL, "https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh")
-	installCmd := fmt.Sprintf("curl -fsSL %q | bash -s -- --agent-only && systemctl daemon-reload && systemctl enable --now nezia-agent.service", installURL)
-	if err := runRemoteStdin(client, installCmd, ""); err != nil {
-		return fmt.Errorf("install remote agent: %w", err)
+	installCmd, err := BuildRemoteAgentInstallCmd(installURL)
+	if err != nil {
+		return err
+	}
+	if runErr := runRemoteStdin(client, installCmd, ""); runErr != nil {
+		return fmt.Errorf("install remote agent: %w", runErr)
 	}
 	NewPrinter(out).OK("Remote node %s bootstrapped via TOFU SSH (%s)", cfg.Host, pinnedFP)
 	return nil
