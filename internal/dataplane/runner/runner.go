@@ -97,6 +97,13 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg Config) *Runne
 
 // Run executes register followed by the continuous reconcile loop until ctx is canceled.
 func (r *Runner) Run(ctx context.Context) error {
+	if ensureAgentUnitDropIn(ctx) && r.cfg.OnRestart != nil {
+		if r.log != nil {
+			r.log.Info("agent systemd unit drop-in updated, restarting for full dataplane capabilities")
+		}
+		r.cfg.OnRestart()
+		return nil
+	}
 	adopted := r.cfg.Discover(ctx)
 	regResp, err := r.client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion:   buildinfo.Version,

@@ -50,20 +50,21 @@ func (r *Runner) executeHardenSSH(ctx context.Context, st *agentv1.DesiredState,
 
 // ensureAgentUnitDropIn refreshes the systemd override drop-in on legacy agent installs
 // so future OTA updates, swapfile setup, fail2ban install, and SSH key checks work seamlessly.
-func ensureAgentUnitDropIn(ctx context.Context) {
+// Returns true only when the drop-in was updated and `systemctl daemon-reload` succeeded.
+func ensureAgentUnitDropIn(ctx context.Context) bool {
 	if _, err := os.Stat(agentUnitPath); err != nil {
-		return
+		return false
 	}
 	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o755); err != nil {
-		return
+		return false
 	}
 	if cur, err := os.ReadFile(agentOTADropInPath); err == nil && string(cur) == agentOTADropInBody {
-		return
+		return false
 	}
 	if err := os.WriteFile(agentOTADropInPath, []byte(agentOTADropInBody), 0o644); err != nil {
-		return
+		return false
 	}
-	_ = exec.CommandContext(ctx, "systemctl", "daemon-reload").Run()
+	return exec.CommandContext(ctx, "systemctl", "daemon-reload").Run() == nil
 }
 
 func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {

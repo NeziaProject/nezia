@@ -4,6 +4,13 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] - 2026-12-25
+
+### Fixed
+
+- **Self-Healing Agent Systemd Drop-In on Startup:** `nezia-agent` (`runner.Run`) now refreshes `/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf` and restarts cleanly on startup (not only during `SelfUpdate`), automatically healing nodes upgraded from pre-`v1.5.0` agents whose legacy unit files retained `NoNewPrivileges=yes`, `ProtectHome=yes`, or narrow `CapabilityBoundingSet`.
+- **Transparent D-47 Error Reporting (`swap` & `fail2ban`):** extracted D-47 host hardening into `internal/dataplane/audit/d47.go` and replaced silent skips with explicit `swap:err(...)` / `fail2ban:err(...)` tokens in `provisioning_results` so `NodeActionBanner` surfaces exact causes if low-RAM swap or Fail2Ban setup fails.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added
