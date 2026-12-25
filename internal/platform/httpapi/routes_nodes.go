@@ -4,6 +4,8 @@
 package httpapi
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 
@@ -49,7 +51,28 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		ifaces, _ := s.store.ListNodeInterfaces(r.Context(), nodes[i].ID)
 		out = append(out, nodeItem{Node: nodes[i], Interfaces: ifaces})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": out})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"nodes":             out,
+		"default_agent_url": s.defaultAgentControlPlaneURL(),
+	})
+}
+
+func (s *Server) defaultAgentControlPlaneURL() string {
+	if mtls := strings.TrimSpace(s.cfg.MTLSAddr); mtls != "" {
+		host, port, err := net.SplitHostPort(mtls)
+		if err == nil && port != "" {
+			if host != "" && host != "0.0.0.0" && host != "::" {
+				return "https://" + net.JoinHostPort(host, port)
+			}
+			if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" {
+				return "https://" + net.JoinHostPort(pub, port)
+			}
+		}
+	}
+	if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" && !s.cfg.PublicSubOnly {
+		return "https://" + pub
+	}
+	return ""
 }
 
 func (s *Server) handleEnrolNode(w http.ResponseWriter, r *http.Request) {
@@ -178,6 +201,10 @@ func (s *Server) handleHardenNode(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
+		NodeID: node.ID, Severity: "info", Kind: "harden_queued",
+		Message: fmt.Sprintf("Node %s hardening queued (%s, rev %d)", node.Name, node.HardeningProfile, gen),
+	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "harden_node", TargetID: node.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"hardening_profile": node.HardeningProfile, "desired_generation": gen})
 }

@@ -4,6 +4,14 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.2] - 2026-12-25
+
+### Added
+
+- **Live Operation Progress & Auto-Refresh on Nodes Page:** `NodesPage` now subscribes to live SSE `node.report` / `node.online` / `node.offline` events (with a 4s fallback poll during active generation sync) and renders a real-time `NodeActionBanner` showing a progress bar, elapsed timer, target revision, and human-readable applied checks (`TCP BBR`, `FQ qdisc`, `IP Forwarding`, `nftables CVE-2026-98432`) or agent error details upon completion.
+- **Agent Reconcile Event Persistence:** `fleet.Service.HandleReport` now ingests `provisioning_results` into `fleet_events` (`node_reconcile` / `node_reconcile_error`) and surfaces summaries over SSE; `POST /api/v1/nodes/{id}/harden` logs `harden_queued`.
+- **Automatic Fleet mTLS URL & SSH Install Progress:** `GET /api/v1/nodes` returns `default_agent_url` (derived from `MTLSAddr` or public ACME domain), automatically prefilling the SSH enrolment modal with mTLS guidance, private-IP warnings, and a live install progress banner with elapsed timer.
+
 ## [1.2.1] - 2026-12-25
 
 ### Fixed

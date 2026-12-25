@@ -2,23 +2,32 @@
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
   import Icon from '../components/Icon.svelte';
   import LiteMigrateModal from '../components/LiteMigrateModal.svelte';
+  import NodeActionBanner, { type NodeOpResult, type PendingNodeOp } from '../components/NodeActionBanner.svelte';
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
   import RelayModal from '../components/RelayModal.svelte';
   import TopologySvg from '../components/TopologySvg.svelte';
   import { api, ApiError } from '../lib/api';
   import { formatBytes, formatRelativeTime } from '../lib/format';
+  import { sseClient } from '../lib/sse';
   import { app } from '../lib/store.svelte';
   import type { FleetEvent, NodeItem, RelayForward } from '../lib/types';
 
   let nodes = $state<NodeItem[]>([]);
+  let defaultAgentUrl = $state('');
   let relays = $state<RelayForward[]>([]);
   let events = $state<FleetEvent[]>([]);
   let selectedId = $state('');
   let enrolOpen = $state(false);
   let relayOpen = $state(false);
   let liteModalOpen = $state(false);
+  let pendingOps = $state<Record<string, PendingNodeOp>>({});
+  let opResults = $state<Record<string, NodeOpResult>>({});
+  let nowMs = $state(Date.now());
 
   const selectedNode = $derived(nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null);
+  const hasActiveSync = $derived(
+    Object.keys(pendingOps).length > 0 || nodes.some((n) => n.reported_generation < n.desired_generation)
+  );
 
   function roleLabel(role: NodeItem['role']): string {
     return app.t(`role_${role}`);
@@ -63,15 +72,60 @@
     return app.t('role_standalone_desc');
   }
 
+  function extractReconcileDetail(nodeId: string, gen: number, evList: FleetEvent[]): { ok: boolean; detail: string } {
+    const revNeedle = `rev ${gen} `;
+    for (const ev of evList) {
+      if (ev.node_id !== nodeId) continue;
+      if (ev.kind !== 'node_reconcile' && ev.kind !== 'node_reconcile_error') continue;
+      if (!ev.message.includes(revNeedle)) continue;
+      const idx = ev.message.indexOf(': ');
+      return {
+        ok: ev.kind !== 'node_reconcile_error',
+        detail: idx >= 0 ? ev.message.slice(idx + 2) : ev.message,
+      };
+    }
+    return { ok: true, detail: '' };
+  }
+
   async function load(): Promise<void> {
     try {
-      const [nRes, rRes, evRes] = await Promise.all([api.listNodes(), api.listRelays(), api.listEvents(12)]);
+      const [nRes, rRes, evRes] = await Promise.all([api.listNodes(), api.listRelays(), api.listEvents(16)]);
       nodes = nRes.nodes ?? [];
+      if (nRes.default_agent_url) {
+        defaultAgentUrl = nRes.default_agent_url;
+      }
       relays = rRes.relays ?? [];
       events = evRes.events ?? [];
       app.nodeCount = nodes.length;
       if (!selectedId && nodes[0]) {
         selectedId = nodes[0].id;
+      }
+
+      // Resolve any completed pending operations once the agent reports >= targetGen.
+      let changedPending = false;
+      const nextPending = { ...pendingOps };
+      const nextResults = { ...opResults };
+      for (const n of nodes) {
+        const op = nextPending[n.id];
+        if (!op || n.reported_generation < op.targetGen) continue;
+        const outcome = extractReconcileDetail(n.id, op.targetGen, events);
+        delete nextPending[n.id];
+        changedPending = true;
+        nextResults[n.id] = {
+          ok: outcome.ok,
+          kind: op.kind,
+          targetGen: op.targetGen,
+          detail: outcome.detail,
+          at: Date.now(),
+        };
+        app.toast(
+          outcome.ok ? `${n.name}: ${app.t('op_done_title')}` : `${n.name}: ${app.t('op_error_title')}`,
+          outcome.ok ? 'ok' : 'err'
+        );
+      }
+      if (changedPending) {
+        pendingOps = nextPending;
+        opResults = nextResults;
       }
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
@@ -80,18 +134,81 @@
 
   $effect(() => {
     void load();
+    const unsub = sseClient.subscribe((ev) => {
+      if (
+        ev.type === 'node.report' ||
+        ev.type === 'node.online' ||
+        ev.type === 'node.offline' ||
+        ev.type === 'node.adopted'
+      ) {
+        void load();
+      }
+    });
+    return unsub;
+  });
+
+  $effect(() => {
+    if (!hasActiveSync) return;
+    nowMs = Date.now();
+    const tick = setInterval(() => {
+      nowMs = Date.now();
+    }, 1000);
+    const poll = setInterval(() => {
+      void load();
+    }, 4000);
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
   });
 
   async function harden(id: string): Promise<void> {
-    await api.hardenNode(id);
-    app.toast(app.t('harden_queued'));
-    void load();
+    try {
+      const res = await api.hardenNode(id);
+      const nextResults = { ...opResults };
+      delete nextResults[id];
+      opResults = nextResults;
+      pendingOps = {
+        ...pendingOps,
+        [id]: {
+          kind: 'harden',
+          targetGen: res.desired_generation,
+          startedAt: Date.now(),
+          profile: res.hardening_profile,
+        },
+      };
+      app.toast(app.t('harden_queued'), 'info');
+      void load();
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
   }
 
   async function reconcile(id: string): Promise<void> {
-    await api.reconcileNode(id);
-    app.toast(app.t('sync_pending'));
-    void load();
+    try {
+      const res = await api.reconcileNode(id);
+      const nextResults = { ...opResults };
+      delete nextResults[id];
+      opResults = nextResults;
+      pendingOps = {
+        ...pendingOps,
+        [id]: {
+          kind: 'reconcile',
+          targetGen: res.desired_generation,
+          startedAt: Date.now(),
+        },
+      };
+      app.toast(app.t('sync_pending'), 'info');
+      void load();
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
+  }
+
+  function dismissOpResult(id: string): void {
+    const next = { ...opResults };
+    delete next[id];
+    opResults = next;
   }
 
   async function toggleSafeMerge(n: NodeItem): Promise<void> {
@@ -209,15 +326,33 @@
         {n.endpoint || 'local'} · agent v{n.agent_version || '—'} · rev {n.reported_generation}/{n.desired_generation}
       </div>
 
+      <NodeActionBanner
+        node={n}
+        pending={pendingOps[n.id] ?? null}
+        result={opResults[n.id] ?? null}
+        {nowMs}
+        ondismiss={() => dismissOpResult(n.id)}
+      />
+
       <div class="row-between" style="padding-top:8px;border-top:1px solid var(--border)">
         <div class="row" style="flex-wrap:wrap">
-          <button type="button" class="btn btn-sm" onclick={() => harden(n.id)}>
-            <Icon name="shield" size={13} />
-            {app.t('harden')}
+          <button type="button" class="btn btn-sm" disabled={Boolean(pendingOps[n.id])} onclick={() => harden(n.id)}>
+            {#if pendingOps[n.id]?.kind === 'harden'}
+              <span class="btn-spin" aria-hidden="true"></span>
+              {app.t('harden_running')}
+            {:else}
+              <Icon name="shield" size={13} />
+              {app.t('harden')}
+            {/if}
           </button>
-          <button type="button" class="btn btn-sm" onclick={() => reconcile(n.id)}>
-            <Icon name="refresh" size={13} />
-            {app.t('reconcile')}
+          <button type="button" class="btn btn-sm" disabled={Boolean(pendingOps[n.id])} onclick={() => reconcile(n.id)}>
+            {#if pendingOps[n.id]?.kind === 'reconcile'}
+              <span class="btn-spin" aria-hidden="true"></span>
+              {app.t('reconcile_running')}
+            {:else}
+              <Icon name="refresh" size={13} />
+              {app.t('reconcile')}
+            {/if}
           </button>
           <button type="button" class="btn btn-sm" onclick={() => toggleSafeMerge(n)}>
             Safe-Merge: {n.safe_merge ? 'ON' : 'OFF'}
@@ -311,7 +446,12 @@
   </div>
 </div>
 
-<EnrolNodeModal open={enrolOpen} onclose={() => (enrolOpen = false)} oncreated={() => void load()} />
+<EnrolNodeModal
+  open={enrolOpen}
+  defaultControlPlaneUrl={defaultAgentUrl}
+  onclose={() => (enrolOpen = false)}
+  oncreated={() => void load()}
+/>
 <RelayModal open={relayOpen} {nodes} onclose={() => (relayOpen = false)} oncreated={() => void load()} />
 <LiteMigrateModal open={liteModalOpen} node={selectedNode} onclose={() => (liteModalOpen = false)} />
 
@@ -383,5 +523,19 @@
   .event-msg {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .btn-spin {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    display: inline-block;
+    animation: btn-rot 0.75s linear infinite;
+  }
+
+  @keyframes btn-rot {
+    to { transform: rotate(360deg); }
   }
 </style>

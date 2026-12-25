@@ -7,12 +7,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/core/store"
 )
+
+type provisioningResultInput struct {
+	Generation int64  `json:"generation"`
+	OK         bool   `json:"ok"`
+	Detail     string `json:"detail,omitempty"`
+}
 
 type relayStatInput struct {
 	RelayID    int64 `json:"relay_id"`
@@ -61,6 +68,7 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	totalRx, totalTx, activePeers := s.ingestPeerTraffic(ctx, node, rep.Traffic, now)
 	s.activateProvisionedPeers(ctx, node)
 	s.ingestRelayStats(ctx, node, rep.RelayStats)
+	provSummary := s.ingestProvisioningResults(ctx, node, rep.ProvisioningResults)
 
 	// Safe-Merge: import any externally discovered peers without deleting them.
 	if len(rep.ExternalPeers) > 0 {
@@ -76,12 +84,49 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 		})
 	}
 
+	msg := fmt.Sprintf("node %s gen=%d health=%s", node.Name, node.ReportedGeneration, rep.Health)
+	if provSummary != "" {
+		msg += " | " + provSummary
+	}
 	s.emit(&plugins.Event{
 		Type:    "node.report",
 		NodeID:  node.ID,
-		Message: fmt.Sprintf("node %s gen=%d health=%s", node.Name, node.ReportedGeneration, rep.Health),
+		Message: msg,
 	})
 	return nil
+}
+
+func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.Node, raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var results []provisioningResultInput
+	if err := json.Unmarshal(raw, &results); err != nil || len(results) == 0 {
+		return ""
+	}
+	lastSummary := ""
+	for _, r := range results {
+		detail := strings.TrimSpace(r.Detail)
+		if !r.OK {
+			if detail == "" {
+				detail = "reconcile failed"
+			}
+			lastSummary = "error: " + detail
+			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
+				NodeID: node.ID, Severity: "crit", Kind: "node_reconcile_error",
+				Message: fmt.Sprintf("Node %s rev %d failed: %s", node.Name, r.Generation, detail),
+			})
+			continue
+		}
+		if detail != "" {
+			lastSummary = detail
+			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
+				NodeID: node.ID, Severity: "info", Kind: "node_reconcile",
+				Message: fmt.Sprintf("Node %s rev %d applied: %s", node.Name, r.Generation, detail),
+			})
+		}
+	}
+	return lastSummary
 }
 
 func (s *Service) ingestPeerTraffic(ctx context.Context, node *domain.Node, samples []TrafficInput, now time.Time) (totalRx, totalTx int64, activePeers int) {

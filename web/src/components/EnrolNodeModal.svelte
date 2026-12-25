@@ -8,11 +8,12 @@
 
   interface Props {
     open: boolean;
+    defaultControlPlaneUrl?: string;
     onclose: () => void;
     oncreated: () => void;
   }
 
-  let { open, onclose, oncreated }: Props = $props();
+  let { open, defaultControlPlaneUrl = '', onclose, oncreated }: Props = $props();
 
   type Mode = 'ssh' | 'manual';
   type Role = 'standalone' | 'relay' | 'entry' | 'exit';
@@ -27,6 +28,35 @@
   let sshPrivateKey = $state('');
   let probe = $state<SSHProbeResult | null>(null);
   let controlPlaneUrl = $state(typeof window !== 'undefined' ? window.location.origin : '');
+  let cpUrlTouched = $state(false);
+  let installStartedAt = $state(0);
+  let nowMs = $state(Date.now());
+
+  $effect(() => {
+    if (!cpUrlTouched) {
+      if (defaultControlPlaneUrl) {
+        controlPlaneUrl = defaultControlPlaneUrl;
+      } else if (typeof window !== 'undefined' && !controlPlaneUrl) {
+        controlPlaneUrl = window.location.origin;
+      }
+    }
+  });
+
+  $effect(() => {
+    if (!busy || !installStartedAt) return;
+    nowMs = Date.now();
+    const timer = setInterval(() => {
+      nowMs = Date.now();
+    }, 1000);
+    return () => clearInterval(timer);
+  });
+
+  const installElapsedSec = $derived(
+    installStartedAt > 0 ? Math.max(0, Math.floor((nowMs - installStartedAt) / 1000)) : 0
+  );
+  const cpUrlLooksPrivate = $derived(
+    /^https?:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|localhost)/i.test(controlPlaneUrl.trim())
+  );
 
   let name = $state('');
   let role = $state<Role>('standalone');
@@ -91,6 +121,8 @@
     sshPassword = '';
     sshPrivateKey = '';
     errorMsg = '';
+    cpUrlTouched = false;
+    installStartedAt = 0;
     onclose();
   }
 
@@ -128,6 +160,7 @@
     if (!probe) return;
     errorMsg = '';
     busy = true;
+    installStartedAt = Date.now();
     try {
       await api.sshBootstrapNode({
         name: name.trim(),
@@ -150,6 +183,7 @@
       errorMsg = err instanceof ApiError ? err.message : 'SSH bootstrap failed';
     } finally {
       busy = false;
+      installStartedAt = 0;
     }
   }
 
@@ -361,8 +395,48 @@
           {#if mode === 'ssh'}
             <div class="field">
               <label for="enr-cp">{isRu ? 'Адрес Control Plane для агента' : 'Control Plane URL for Agent'}</label>
-              <input id="enr-cp" class="input mono" bind:value={controlPlaneUrl} required placeholder="https://198.51.100.1:8443" />
+              <input
+                id="enr-cp"
+                class="input mono"
+                bind:value={controlPlaneUrl}
+                oninput={() => (cpUrlTouched = true)}
+                required
+                placeholder="https://198.51.100.1:8443"
+              />
+              {#if cpUrlLooksPrivate}
+                <span class="field-hint" style="color:var(--warn)">
+                  {isRu
+                    ? 'Указан приватный VPN/локальный IP: внешняя VDS не достучится до него без туннеля. Обычно нужен внешний mTLS-порт :8443.'
+                    : 'Private/local IP detected: an external VDS cannot reach it without an existing tunnel. Usually use the public :8443 mTLS port.'}
+                </span>
+              {:else if defaultControlPlaneUrl && controlPlaneUrl.trim() === defaultControlPlaneUrl}
+                <span class="field-hint">
+                  {isRu
+                    ? 'Рекомендуемый mTLS-адрес флота — клиентские сертификаты загрузятся автоматически.'
+                    : 'Recommended Fleet mTLS endpoint — client certificates will be provisioned automatically.'}
+                </span>
+              {/if}
             </div>
+
+            {#if busy}
+              <div class="install-progress" role="status" aria-live="polite">
+                <div class="install-bar" aria-hidden="true"></div>
+                <div class="row-between" style="gap:8px">
+                  <div class="row" style="gap:8px">
+                    <span class="install-dot" aria-hidden="true"></span>
+                    <strong style="font-size:12.5px">
+                      {isRu ? 'Устанавливаем nezia-agent по SSH…' : 'Installing nezia-agent over SSH…'}
+                    </strong>
+                  </div>
+                  <span class="mono" style="font-size:11.5px;color:var(--accent)">{installElapsedSec}s</span>
+                </div>
+                <span class="muted" style="font-size:11.5px;line-height:1.45">
+                  {isRu
+                    ? 'Загружаем mTLS-сертификаты и systemd-юнит, ставим curl (если нет) и бинарь nezia-agent. На чистой VDS может занять до 1–2 минут.'
+                    : 'Streaming mTLS certs & systemd unit, installing curl (if missing) and nezia-agent binary. May take 1–2 min on a fresh VDS.'}
+                </span>
+              </div>
+            {/if}
           {/if}
 
           <div class="row-between">
@@ -445,4 +519,38 @@
   .role-card.active { border-color: var(--accent); background: var(--accent-soft); }
   .role-ico { color: var(--accent); display: inline-flex; }
   .role-desc { margin: 0; font-size: 11.5px; line-height: 1.4; color: var(--fg-secondary); }
+  .install-progress {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 180, 0, 0.38);
+    background: var(--accent-soft);
+  }
+  .install-bar {
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    background-size: 50% 100%;
+    animation: enr-slide 1.4s ease-in-out infinite;
+  }
+  .install-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--accent);
+    animation: enr-pulse 1.5s ease-in-out infinite;
+  }
+  @keyframes enr-slide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(200%); }
+  }
+  @keyframes enr-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(245, 180, 0, 0.55); }
+    50% { box-shadow: 0 0 0 6px rgba(245, 180, 0, 0); }
+  }
 </style>

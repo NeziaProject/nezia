@@ -247,6 +247,86 @@ func TestShouldProvisionMTLSAndInstallURLValidation(t *testing.T) {
 	}
 }
 
+func TestDefaultAgentURLAndProvisioningResultEvents(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	db, err := sqlite.Open(context.Background(), filepath.Join(dir, "events.db"))
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	key, _ := auth.GenerateMasterKey()
+	sealer, _ := auth.NewSealer(key)
+	srv := New(&Config{
+		PKIDir:       filepath.Join(dir, "pki"),
+		BackupDir:    filepath.Join(dir, "backups"),
+		ServiceToken: "svc-test-token",
+		MTLSAddr:     "198.51.100.10:8443",
+	}, db, sealer, plugins.NewBus(), nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	hdr := map[string]string{"X-Service-Token": "svc-test-token"}
+
+	// 1. Enrol a node and verify GET /api/v1/nodes exposes default_agent_url.
+	enrolResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/nodes/enrol", map[string]any{
+		"name": "eu-1", "role": "standalone", "engine": "kernel",
+	}, hdr, nil)
+	var enrolBody struct {
+		Node struct {
+			ID string `json:"id"`
+		} `json:"node"`
+		AgentToken string `json:"agent_token"`
+	}
+	_ = json.NewDecoder(enrolResp.Body).Decode(&enrolBody)
+	_ = enrolResp.Body.Close()
+
+	listResp := doJSON(t, http.MethodGet, ts.URL+"/api/v1/nodes", nil, hdr, nil)
+	var listBody struct {
+		DefaultAgentURL string `json:"default_agent_url"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listBody)
+	_ = listResp.Body.Close()
+	if listBody.DefaultAgentURL != "https://198.51.100.10:8443" {
+		t.Fatalf("default_agent_url = %q, want https://198.51.100.10:8443", listBody.DefaultAgentURL)
+	}
+
+	// 2. Harden node and submit agent report with provisioning_results -> recorded in fleet_events.
+	hResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/nodes/"+enrolBody.Node.ID+"/harden", nil, hdr, nil)
+	_ = hResp.Body.Close()
+	if hResp.StatusCode != http.StatusOK {
+		t.Fatalf("harden status = %d", hResp.StatusCode)
+	}
+
+	repResp := doJSON(t, http.MethodPost, ts.URL+"/agent/v1/report", map[string]any{
+		"reconciled_generation": 2,
+		"health":                "healthy",
+		"provisioning_results": []map[string]any{
+			{"generation": 2, "ok": true, "detail": "d47:net.ipv4.tcp_congestion_control=bbr,nft:d47-cve-2026-98432"},
+		},
+	}, map[string]string{"X-Node-Token": enrolBody.AgentToken}, nil)
+	_ = repResp.Body.Close()
+	if repResp.StatusCode != http.StatusOK {
+		t.Fatalf("report status = %d", repResp.StatusCode)
+	}
+
+	evs, err := db.ListFleetEvents(context.Background(), "", 10)
+	if err != nil {
+		t.Fatalf("ListFleetEvents: %v", err)
+	}
+	var sawQueued, sawApplied bool
+	for _, ev := range evs {
+		if ev.Kind == "harden_queued" {
+			sawQueued = true
+		}
+		if ev.Kind == "node_reconcile" && strings.Contains(ev.Message, "nft:d47-cve-2026-98432") {
+			sawApplied = true
+		}
+	}
+	if !sawQueued || !sawApplied {
+		t.Fatalf("expected harden_queued & node_reconcile events, got %+v", evs)
+	}
+}
+
 func serveFakeProbeSSH(raw net.Conn, cfg *ssh.ServerConfig, mu *sync.Mutex, recorded *[]struct{ cmd, stdin string }) {
 	defer func() { _ = raw.Close() }()
 	_, chans, reqs, err := ssh.NewServerConn(raw, cfg)

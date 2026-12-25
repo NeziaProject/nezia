@@ -120,7 +120,7 @@ export const api = {
     request<{ totp_enabled: boolean }>('/api/v1/auth/totp/enable', { method: 'POST', body: { code } }),
   totpDisable: () => request<{ totp_enabled: boolean }>('/api/v1/auth/totp/disable', { method: 'POST' }),
 
-  listNodes: () => request<{ nodes: NodeItem[] }>('/api/v1/nodes'),
+  listNodes: () => request<{ nodes: NodeItem[]; default_agent_url?: string }>('/api/v1/nodes'),
   enrolNode: (body: { name: string; role: string; engine: string; endpoint: string; safe_merge: boolean; rotate_token?: boolean }) =>
     request<{ node: NodeItem; agent_token: string }>('/api/v1/nodes/enrol', { method: 'POST', body }),
   sshProbeNode: (body: { host: string; port: number; user: string; password?: string; private_key_pem?: string }) =>
