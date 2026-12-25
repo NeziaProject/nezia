@@ -4,6 +4,12 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] - 2026-12-25
+
+### Fixed
+
+- **Failed Agent OTA Recovery & Error Visibility:** when an agent reports an `agent self-update:` error (for example, `read-only file system` on legacy `ProtectSystem=full` systemd units), `fleet.Service.HandleReport` now clears the pending `agent_upgrade` flag immediately, records `agent_upgrade_error` for inline display in *Settings → Updates & Protocol* (with a systemd `ReadWritePaths` hint), and emits `node.reconcile_error` instead of a false `node.offline` alert.
+
 ## [1.4.0] - 2026-12-25
 
 ### Added

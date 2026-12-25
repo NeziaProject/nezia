@@ -347,6 +347,15 @@
                           ? 'Скачивает SHA-256 релиз и перезапустится (~30с)'
                           : 'Downloading SHA-256 release & restarting (~30s)'}
                       </span>
+                    {:else if n.agent_upgrade_error}
+                      <span style="font-size:10.5px;font-family:inherit;color:var(--err);max-width:260px;line-height:1.35">
+                        {n.agent_upgrade_error}
+                        {#if n.agent_upgrade_error.includes('read-only file system')}
+                          {app.lang === 'ru'
+                            ? ' — уберите ProtectSystem=full или добавьте ReadWritePaths=-/usr/bin в nezia-agent.service'
+                            : ' — remove ProtectSystem=full or add ReadWritePaths=-/usr/bin to nezia-agent.service'}
+                        {/if}
+                      </span>
                     {:else if n.agent_outdated && !n.agent_can_ota}
                       <span class="subtle" style="font-size:10.5px;font-family:inherit">
                         {app.lang === 'ru'

@@ -78,6 +78,10 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 		if st, sErr := s.store.GetSetting(r.Context(), fleet.AgentUpgradeSettingKey(n.ID)); sErr == nil {
 			pendingUpgrade = strings.TrimSpace(st.Value)
 		}
+		upgradeErr := ""
+		if st, sErr := s.store.GetSetting(r.Context(), fleet.AgentUpgradeErrSettingKey(n.ID)); sErr == nil {
+			upgradeErr = strings.TrimSpace(st.Value)
+		}
 		agentCanOTA := n.AgentVersion != "" && vpn.CompareSemVer(n.AgentVersion, minAgentOTAVersion) >= 0
 		nodeRows = append(nodeRows, map[string]any{
 			"node_id":               n.ID,
@@ -88,6 +92,7 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 			"agent_outdated":        agentOutdated,
 			"agent_can_ota":         agentCanOTA,
 			"agent_upgrade_pending": pendingUpgrade,
+			"agent_upgrade_error":   upgradeErr,
 			"target_agent_version":  targetAgentVer,
 			"agent_upgrade_cmd":     manualAgentCmd,
 			"protocol_mode":         ev.Mode,

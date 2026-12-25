@@ -280,4 +280,33 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 	if dsBody4.SetupAWG != nil {
 		t.Fatalf("expected setup_awg cleared after reconciled report, got %+v", dsBody4.SetupAWG)
 	}
+
+	// Failed agent self-update must clear pending flag and surface agent_upgrade_error (never hang UI).
+	uFail := doJSON(t, http.MethodPost, baseURL+"/api/v1/nodes/"+nodeID+"/upgrade-agent", map[string]string{
+		"version": "v2.6.0",
+	}, hdr, cookies)
+	_ = uFail.Body.Close()
+
+	errRep := doJSON(t, http.MethodPost, baseURL+"/agent/v1/report", map[string]any{
+		"reconciled_generation": setupBody.DesiredGeneration + 1,
+		"health":                "error",
+		"provisioning_results": []map[string]any{
+			{"generation": setupBody.DesiredGeneration + 1, "ok": false, "detail": "agent self-update: open /usr/bin/.nezia-agent-ota: read-only file system"},
+		},
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = errRep.Body.Close()
+
+	updCheck := doJSON(t, http.MethodGet, baseURL+"/api/v1/system/updates", nil, hdr, cookies)
+	var updCheckBody struct {
+		Nodes []struct {
+			NodeID              string `json:"node_id"`
+			AgentUpgradePending string `json:"agent_upgrade_pending"`
+			AgentUpgradeError   string `json:"agent_upgrade_error"`
+		} `json:"nodes"`
+	}
+	_ = json.NewDecoder(updCheck.Body).Decode(&updCheckBody)
+	_ = updCheck.Body.Close()
+	if len(updCheckBody.Nodes) != 1 || updCheckBody.Nodes[0].AgentUpgradePending != "" || !strings.Contains(updCheckBody.Nodes[0].AgentUpgradeError, "read-only file system") {
+		t.Fatalf("expected failed OTA cleared and error surfaced, got %+v", updCheckBody.Nodes)
+	}
 }

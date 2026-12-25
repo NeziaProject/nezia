@@ -55,10 +55,10 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	}
 	if rep.Health == "error" {
 		s.emit(&plugins.Event{
-			Type:     "node.offline",
+			Type:     "node.reconcile_error",
 			NodeID:   node.ID,
 			Severity: "crit",
-			Message:  fmt.Sprintf("Node %s reported error health", node.Name),
+			Message:  fmt.Sprintf("Node %s reported reconcile error", node.Name),
 		})
 	}
 	if err := s.Store.UpdateNode(ctx, node); err != nil {
@@ -113,6 +113,9 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 				detail = "reconcile failed"
 			}
 			lastSummary = "error: " + detail
+			if strings.HasPrefix(detail, "agent self-update:") {
+				s.recordAgentUpgradeFailure(ctx, node, detail)
+			}
 			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 				NodeID: node.ID, Severity: "crit", Kind: "node_reconcile_error",
 				Message: fmt.Sprintf("Node %s rev %d failed: %s", node.Name, r.Generation, detail),

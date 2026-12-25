@@ -64,6 +64,10 @@ func (s *Server) handleUpgradeNodeAgent(w http.ResponseWriter, r *http.Request) 
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+		Key:   fleet.AgentUpgradeErrSettingKey(node.ID),
+		Value: "",
+	})
 	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
 	if err != nil {
 		writeDomainError(w, err)

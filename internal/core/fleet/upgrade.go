@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	agentUpgradeKeyPrefix = "agent_upgrade:"
-	awgSetupKeyPrefix     = "awg_setup:"
+	agentUpgradeKeyPrefix    = "agent_upgrade:"
+	agentUpgradeErrKeyPrefix = "agent_upgrade_err:"
+	awgSetupKeyPrefix        = "awg_setup:"
 )
 
 // AWGSetupSpec is an operator-approved AWG 3.1+ Mode A setup task queued for a pull-only agent.
@@ -32,6 +33,11 @@ type AWGSetupSpec struct {
 // AgentUpgradeSettingKey returns the settings key storing a pending OTA target version for nodeID.
 func AgentUpgradeSettingKey(nodeID string) string {
 	return agentUpgradeKeyPrefix + strings.TrimSpace(nodeID)
+}
+
+// AgentUpgradeErrSettingKey returns the settings key storing the last failed OTA error for nodeID.
+func AgentUpgradeErrSettingKey(nodeID string) string {
+	return agentUpgradeErrKeyPrefix + strings.TrimSpace(nodeID)
 }
 
 // AWGSetupSettingKey returns the settings key storing a pending AWG 3.1+ setup task for nodeID.
@@ -66,11 +72,17 @@ func (s *Service) clearCompletedAgentUpgrade(ctx context.Context, node *domain.N
 	}
 	if vpn.CompareSemVer(node.AgentVersion, target) >= 0 {
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeSettingKey(node.ID), Value: ""})
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: ""})
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 			NodeID: node.ID, Severity: "info", Kind: "agent_upgraded",
 			Message: fmt.Sprintf("Node %s agent upgraded to %s", node.Name, node.AgentVersion),
 		})
 	}
+}
+
+func (s *Service) recordAgentUpgradeFailure(ctx context.Context, node *domain.Node, detail string) {
+	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeSettingKey(node.ID), Value: ""})
+	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: strings.TrimSpace(detail)})
 }
 
 func (s *Service) pendingAWGSetup(ctx context.Context, node *domain.Node) *AWGSetupSpec {
