@@ -148,7 +148,10 @@ export const api = {
     control_plane_url: string;
     auto_harden?: boolean;
     auto_setup_awg?: boolean;
+    awg_engine?: 'kernel' | 'userspace';
+    upgrade_kernel_and_reboot?: boolean;
     awg_port?: number;
+    awg_i1?: string;
     target_exit_node_id?: string;
   }) => request<{ node: NodeItem; turnkey?: Record<string, unknown> }>('/api/v1/nodes/ssh/bootstrap', { method: 'POST', body }),
   patchNode: (
@@ -174,10 +177,19 @@ export const api = {
     ),
   setupNodeAWG: (
     id: string,
-    body: { mode?: 'parallel' | 'inplace'; interface_name?: string; listen_port?: number; subnet_prefix?: string; i1?: string }
+    body: {
+      mode?: 'parallel' | 'inplace';
+      engine?: 'kernel' | 'userspace';
+      upgrade_kernel_and_reboot?: boolean;
+      interface_name?: string;
+      listen_port?: number;
+      subnet_prefix?: string;
+      i1?: string;
+    }
   ) =>
     request<{
       request_id: string;
+      engine?: string;
       interface_name: string;
       listen_port: number;
       subnet_prefix: string;
@@ -217,7 +229,15 @@ export const api = {
     }),
   awg31UpgradeScript: (
     id: string,
-    body: { mode: 'parallel' | 'inplace'; interface_name?: string; listen_port?: number; subnet_prefix?: string; i1?: string }
+    body: {
+      mode: 'parallel' | 'inplace';
+      engine?: 'kernel' | 'userspace';
+      upgrade_kernel_and_reboot?: boolean;
+      interface_name?: string;
+      listen_port?: number;
+      subnet_prefix?: string;
+      i1?: string;
+    }
   ) =>
     request<AWG31UpgradePlan>(`/api/v1/nodes/${encodeURIComponent(id)}/awg31-upgrade-script`, {
       method: 'POST',
@@ -473,4 +493,9 @@ export const api = {
       '/api/v1/system/updates/upgrade-control-plane',
       { method: 'POST', body: version ? { version } : {} }
     ),
+  generateCPS: (preset: 'quic' | 'dtls' | 'dns' | 'stun' = 'quic', sni = 'www.google.com') =>
+    request<{ i1: string; preset: string; sni?: string; bytes: number }>('/api/v1/tools/cps-generate', {
+      method: 'POST',
+      body: { preset, sni },
+    }),
 };

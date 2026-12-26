@@ -104,9 +104,22 @@ func validOpenSSHPubKey(line string) bool {
 	}
 }
 
-func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, autoHarden, autoSetupAWG bool, awgPort int, targetExitNodeID string) map[string]any {
+type turnkeyBootstrapOpts struct {
+	AutoHarden             bool
+	AutoSetupAWG           bool
+	AWGEngine              string
+	UpgradeKernelAndReboot bool
+	AWGPort                int
+	AWGI1                  string
+	TargetExitNodeID       string
+}
+
+func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, opts *turnkeyBootstrapOpts) map[string]any {
 	out := map[string]any{}
-	if autoHarden {
+	if opts == nil {
+		return out
+	}
+	if opts.AutoHarden {
 		if node.Engine == domain.EngineDocker {
 			node.HardeningProfile = "docker-safe"
 		} else {
@@ -119,32 +132,55 @@ func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, a
 		}
 	}
 
-	if autoSetupAWG && node.Role != domain.NodeRoleRelay && node.Engine != domain.EngineDocker {
-		port := awgPort
+	if opts.AutoSetupAWG && node.Role != domain.NodeRoleRelay && node.Engine != domain.EngineDocker {
+		port := opts.AWGPort
 		if port < 1024 || port > 65535 {
-			port = 44820
+			port = vpn.RandomAWGPort(nil)
 		}
-		if plan, err := vpn.BuildAWG31UpgradePlan("parallel", "awg0", port, "10.8.1", ""); err == nil {
+		eng := strings.TrimSpace(opts.AWGEngine)
+		if eng == "" {
+			if node.Engine == domain.EngineUserspace {
+				eng = "userspace"
+			} else {
+				eng = "kernel"
+			}
+		}
+		if plan, err := vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
+			Mode:                   "parallel",
+			Engine:                 eng,
+			InterfaceName:          "awg0",
+			ListenPort:             port,
+			SubnetPrefix:           "10.8.1",
+			I1:                     opts.AWGI1,
+			UpgradeKernelAndReboot: opts.UpgradeKernelAndReboot,
+		}); err == nil {
 			if gen, gErr := s.store.BumpNodeGeneration(ctx, node.ID); gErr == nil {
 				node.DesiredGeneration = gen
 				spec := &fleet.AWGSetupSpec{
-					RequestID:     uuid.NewString(),
-					Mode:          plan.Mode,
-					InterfaceName: plan.InterfaceName,
-					ListenPort:    plan.ListenPort,
-					SubnetPrefix:  plan.SubnetPrefix,
-					Script:        plan.Script,
-					TargetGen:     gen,
+					RequestID:              uuid.NewString(),
+					Mode:                   plan.Mode,
+					Engine:                 plan.Engine,
+					UpgradeKernelAndReboot: plan.UpgradeKernelAndReboot,
+					InterfaceName:          plan.InterfaceName,
+					ListenPort:             plan.ListenPort,
+					SubnetPrefix:           plan.SubnetPrefix,
+					Script:                 plan.Script,
+					TargetGen:              gen,
 				}
 				if raw, mErr := json.Marshal(spec); mErr == nil {
 					_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{
 						Key:   fleet.AWGSetupSettingKey(node.ID),
 						Value: string(raw),
 					})
+					_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{
+						Key:   fleet.AWGSetupErrSettingKey(node.ID),
+						Value: "",
+					})
 					_ = s.store.InsertFleetEvent(ctx, &domain.FleetEvent{
 						NodeID: node.ID, Severity: severityInfo, Kind: "awg_setup_queued",
-						Message: fmt.Sprintf("Node %s turnkey AWG 3.1+ setup queued (%s :%d/udp, rev %d)", node.Name, plan.InterfaceName, plan.ListenPort, gen),
+						Message: fmt.Sprintf("Node %s turnkey AWG 3.1+ (%s) setup queued (%s :%d/udp, rev %d)", node.Name, plan.Engine, plan.InterfaceName, plan.ListenPort, gen),
 					})
+					out["awg_setup_engine"] = plan.Engine
 					out["awg_setup_port"] = plan.ListenPort
 					out["awg_setup_gen"] = gen
 				}
@@ -152,8 +188,8 @@ func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, a
 		}
 	}
 
-	if node.Role == domain.NodeRoleRelay && strings.TrimSpace(targetExitNodeID) != "" {
-		if target, err := s.store.GetNodeByID(ctx, strings.TrimSpace(targetExitNodeID)); err == nil {
+	if node.Role == domain.NodeRoleRelay && strings.TrimSpace(opts.TargetExitNodeID) != "" {
+		if target, err := s.store.GetNodeByID(ctx, strings.TrimSpace(opts.TargetExitNodeID)); err == nil {
 			tPort := parseEndpointPort(target.Endpoint, 44820)
 			lHost := node.Endpoint
 			if h, _, splitErr := net.SplitHostPort(lHost); splitErr == nil {

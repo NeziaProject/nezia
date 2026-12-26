@@ -173,6 +173,20 @@
       <p class="op-note">{app.t('op_scope_note')}</p>
     {/if}
   </div>
+{:else if node.awg_setup_error}
+  <div class="op-banner op-err" role="alert">
+    <div class="op-head">
+      <div class="row" style="gap:8px;min-width:0">
+        <span class="op-ico">
+          <Icon name="warn" size={14} />
+        </span>
+        <strong class="op-title">
+          {app.lang === 'ru' ? 'Последняя установка AWG 3.1+ завершилась ошибкой' : 'Last AWG 3.1+ setup failed'}
+        </strong>
+      </div>
+    </div>
+    <p class="op-desc mono">{node.awg_setup_error}</p>
+  </div>
 {/if}
 
 <style>

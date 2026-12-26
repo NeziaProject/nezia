@@ -72,6 +72,9 @@ export interface MeshRoutedHint {
 
 export interface SystemAudit {
   kernel_version?: string;
+  running_kernel?: string;
+  candidate_kernel?: string;
+  kernel_headers_available?: boolean;
   awg_kmod_loaded?: boolean;
   awg_kmod_version?: string;
   bbr_enabled?: boolean;
@@ -133,12 +136,15 @@ export interface NodeItem {
   interfaces?: NodeInterface[];
   is_control_plane?: boolean;
   peer_count?: number;
+  awg_setup_error?: string;
 }
 
 export interface SSHProbeResult {
   host_key_sha256: string;
   os: string;
   kernel: string;
+  candidate_kernel?: string;
+  kernel_headers_available?: boolean;
   arch: string;
   ram_mb: number;
   has_awg_kmod: boolean;
@@ -340,6 +346,8 @@ export interface LegacyInterfaceInfo {
 
 export interface AWG31UpgradePlan {
   mode: 'parallel' | 'inplace';
+  engine?: 'kernel' | 'userspace';
+  upgrade_kernel_and_reboot?: boolean;
   interface_name: string;
   listen_port: number;
   subnet_prefix: string;
@@ -347,7 +355,7 @@ export interface AWG31UpgradePlan {
   i1?: string;
   params: Record<string, string>;
   script: string;
-  i1_generator_url: string;
+  i1_generator_url?: string;
   i1_warning?: string;
 }
 

@@ -3,6 +3,7 @@
   import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { AWG31UpgradePlan, NodeItem } from '../lib/types';
+  import CpsGeneratorBar from './CpsGeneratorBar.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
@@ -15,10 +16,23 @@
 
   let { node, open, onclose, onstarted }: Props = $props();
 
+  function pickRandomPort(used: number[]): number {
+    const blocked = new Set(used);
+    const buf = new Uint32Array(1);
+    for (let i = 0; i < 64; i++) {
+      crypto.getRandomValues(buf);
+      const p = 30000 + (buf[0]! % 30001);
+      if (!blocked.has(p)) return p;
+    }
+    return 30000;
+  }
+
   let ifaceName = $state('awg0');
-  let listenPort = $state(44820);
+  let listenPort = $state(pickRandomPort([]));
   let subnetPrefix = $state('10.9.31');
   let i1 = $state('');
+  let selectedEngine = $state<'kernel' | 'userspace'>('kernel');
+  let confirmKernelReboot = $state(false);
   let plan = $state<AWG31UpgradePlan | null>(null);
   let busyAgent = $state(false);
   let busyScript = $state(false);
@@ -28,6 +42,14 @@
   const hasExistingIfaces = $derived(
     Boolean((node?.interfaces && node.interfaces.length > 0) || (node?.last_audit?.instances && node.last_audit.instances.length > 0))
   );
+  const headersMissing = $derived(
+    node?.last_audit?.system?.kernel_headers_available === false && !node?.last_audit?.system?.awg_kmod_loaded
+  );
+  const runningKernel = $derived(
+    node?.last_audit?.system?.running_kernel || node?.last_audit?.system?.kernel_version || ''
+  );
+  const candidateKernel = $derived(node?.last_audit?.system?.candidate_kernel || '');
+  const needsRebootConsent = $derived(headersMissing && selectedEngine === 'kernel');
 
   function parseSemVerTuple(raw: string | undefined): [number, number, number] {
     const m = (raw ?? '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/);
@@ -40,6 +62,10 @@
     return maj > 1 || (maj === 1 && min >= 4);
   });
 
+  const usedPorts = $derived(
+    (node?.interfaces ?? []).map((x) => x.listen_port).filter((p) => p > 0)
+  );
+
   $effect(() => {
     if (!open || !node) {
       plan = null;
@@ -47,9 +73,11 @@
       return;
     }
     ifaceName = hasExistingIfaces ? 'awg-31' : 'awg0';
-    listenPort = 44820;
+    listenPort = pickRandomPort(usedPorts);
     subnetPrefix = hasExistingIfaces ? '10.9.31' : '10.8.1';
     i1 = '';
+    selectedEngine = headersMissing || node.engine === 'userspace' ? 'userspace' : 'kernel';
+    confirmKernelReboot = false;
     plan = null;
     error = '';
   });
@@ -62,8 +90,10 @@
     try {
       const res = await api.setupNodeAWG(node.id, {
         mode: 'parallel',
+        engine: selectedEngine,
+        upgrade_kernel_and_reboot: needsRebootConsent && confirmKernelReboot,
         interface_name: ifaceName.trim() || 'awg0',
-        listen_port: Number(listenPort) || 44820,
+        listen_port: Number(listenPort) || 0,
         subnet_prefix: subnetPrefix.trim() || '10.8.1',
         i1: i1.trim(),
       });
@@ -89,8 +119,10 @@
     try {
       plan = await api.awg31UpgradeScript(node.id, {
         mode: 'parallel',
+        engine: selectedEngine,
+        upgrade_kernel_and_reboot: needsRebootConsent && confirmKernelReboot,
         interface_name: ifaceName.trim() || 'awg0',
-        listen_port: Number(listenPort) || 44820,
+        listen_port: Number(listenPort) || 0,
         subnet_prefix: subnetPrefix.trim() || '10.8.1',
         i1: i1.trim(),
       });
@@ -130,6 +162,73 @@
         </div>
       {/if}
 
+      {#if headersMissing}
+        <div class="alert-warn" style="align-items:flex-start">
+          <span style="display:inline-flex;margin-top:2px"><Icon name="warn" size={15} /></span>
+          <div class="stack" style="gap:4px">
+            <strong style="font-size:12.5px">
+              {ru
+                ? `Заголовки для текущего ядра (${runningKernel || 'текущего'}) отсутствуют в репозиториях ОС`
+                : `Kernel headers for running kernel (${runningKernel || 'current'}) are not available in apt mirrors`}
+            </strong>
+            <span style="font-size:12px;line-height:1.45">
+              {ru
+                ? 'Сборка DKMS-модуля без обновления ядра невозможна. Выберите один из двух вариантов ниже: быстрый Userspace без перезагрузки (рекомендуется) или обновление ядра с перезагрузкой VDS.'
+                : 'Building the DKMS kernel module requires matching headers. Choose either instant Userspace (no reboot, recommended) or an explicit kernel upgrade + VDS reboot below.'}
+              {#if candidateKernel}
+                {' '}({ru ? 'новое ядро' : 'candidate'}: <code class="mono">{candidateKernel}</code>)
+              {/if}
+            </span>
+          </div>
+        </div>
+      {/if}
+
+      <div class="eng-grid">
+        <button
+          type="button"
+          class={['eng-card', { active: selectedEngine === 'userspace' }]}
+          onclick={() => { selectedEngine = 'userspace'; confirmKernelReboot = false; }}
+        >
+          <strong style="font-size:12.5px">
+            ⚡ {ru ? 'Userspace (amneziawg-go 3.1+)' : 'Userspace (amneziawg-go 3.1+)'}
+          </strong>
+          <span class="muted" style="font-size:11.5px;line-height:1.35">
+            {ru
+              ? 'Без заголовков ядра и без перезагрузки (~30с). Полный AWG 3.1+ Mode A, Split/Roam/Mesh/Amnis.'
+              : 'Zero kernel headers, zero reboot (~30s). Full AWG 3.1+ Mode A, Split/Roam/Mesh/Amnis.'}
+          </span>
+        </button>
+        <button
+          type="button"
+          class={['eng-card', { active: selectedEngine === 'kernel' }]}
+          onclick={() => (selectedEngine = 'kernel')}
+        >
+          <strong style="font-size:12.5px">
+            🛡 {ru ? 'Kernel DKMS (модуль ядра)' : 'Kernel DKMS (native module)'}
+          </strong>
+          <span class="muted" style="font-size:11.5px;line-height:1.35">
+            {headersMissing
+              ? ru
+                ? 'Потребует обновления ядра и перезагрузки VDS (~30–60с простоя) перед сборкой DKMS.'
+                : 'Requires kernel upgrade & VDS reboot (~30–60s downtime) before DKMS build.'
+              : ru
+                ? 'Максимальная пропускная способность в ядре Linux (сборка DKMS ~2–4 мин).'
+                : 'Maximum in-kernel throughput (DKMS build takes ~2–4 min).'}
+          </span>
+        </button>
+      </div>
+
+      {#if needsRebootConsent}
+        <label class="reboot-consent">
+          <input type="checkbox" bind:checked={confirmKernelReboot} />
+          <span style="font-size:12px;line-height:1.4">
+            {ru
+              ? 'Я подтверждаю установку нового ядра и автоматическую перезагрузку VDS (~30–60с простоя). После перезагрузки агент автоматически соберёт DKMS и поднимет интерфейс.'
+              : 'I confirm installing the latest kernel and rebooting this VDS (~30–60s downtime). After reboot, the agent will automatically compile DKMS and bring up the interface.'}
+          </span>
+        </label>
+      {/if}
+
       {#if error}
         <div class="alert-warn" style="color:var(--err);background:var(--err-soft);border-color:rgba(239,68,68,0.3)">
           <Icon name="warn" size={14} />
@@ -144,7 +243,17 @@
         </div>
         <div class="field">
           <label for="awg-port">UDP Port</label>
-          <input id="awg-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+          <div class="row" style="gap:6px">
+            <input id="awg-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+            <button
+              type="button"
+              class="btn btn-sm"
+              title={ru ? 'Случайный свободный порт (30000–60000)' : 'Random free port (30000–60000)'}
+              onclick={() => (listenPort = pickRandomPort(usedPorts))}
+            >
+              🎲
+            </button>
+          </div>
         </div>
         <div class="field">
           <label for="awg-sub">{ru ? 'Подсеть (10.x.y)' : 'Subnet (10.x.y)'}</label>
@@ -152,27 +261,17 @@
         </div>
       </div>
 
-      <div class="surface stack" style="gap:6px;padding:10px 12px">
-        <div class="row-between" style="flex-wrap:wrap;gap:6px">
-          <strong style="font-size:12.5px">
-            {ru ? 'I1 (CPS-мимикрия, опционально)' : 'I1 (CPS protocol mimicry, optional)'}
-          </strong>
-          <a
-            class="btn btn-sm"
-            href="https://github.com/amnezia-vpn/amneziawg-tools#custom-protocol-signature-cps"
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Icon name="link" size={12} />
-            {ru ? 'Генератор CPS' : 'CPS Spec'}
-          </a>
-        </div>
+      <div class="surface stack" style="gap:8px;padding:10px 12px">
+        <strong style="font-size:12.5px">
+          {ru ? 'I1 (CPS-мимикрия, офлайн-генератор RFC)' : 'I1 (CPS protocol mimicry, built-in RFC generator)'}
+        </strong>
+        <CpsGeneratorBar ongenerated={(val) => (i1 = val)} />
         <p class="muted" style="margin:0;font-size:11.5px;line-height:1.45">
           {ru
-            ? 'Можно оставить пустым для быстрого старта или вставить реальный QUIC/DNS CPS-пакет вида <b 0x...><r 32> (изменить можно позже в «Настройки → Обновления и протокол»).'
-            : 'Leave empty for quick start or paste a real QUIC/DNS CPS packet like <b 0x...><r 32> (can be edited later in Settings → Updates & Protocol).'}
+            ? 'Можно сгенерировать RFC-валидный QUIC/DTLS/DNS/STUN пакет в 1 клик или оставить пустым (изменить можно позже в «Настройки → Обновления и протокол»).'
+            : 'Generate an RFC-valid QUIC/DTLS/DNS/STUN packet in 1 click or leave empty (editable later in Settings → Updates & Protocol).'}
         </p>
-        <input id="awg-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...><r 32>" />
+        <input id="awg-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...>" />
       </div>
 
       <div class="surface muted" style="font-size:11.5px;padding:8px 10px">
@@ -189,11 +288,17 @@
         </button>
         <div class="row" style="gap:8px">
           <button type="button" class="btn" onclick={onclose}>{app.t('cancel')}</button>
-          <button type="submit" class="btn btn-primary" disabled={busyAgent || !agentSupportsPullSetup}>
+          <button
+            type="submit"
+            class="btn btn-primary"
+            disabled={busyAgent || !agentSupportsPullSetup || (needsRebootConsent && !confirmKernelReboot)}
+          >
             <Icon name="download" size={14} />
             {busyAgent
               ? ru ? 'Запускаем…' : 'Starting…'
-              : ru ? 'Развернуть через агента' : 'Deploy via Agent'}
+              : needsRebootConsent
+                ? ru ? 'Обновить ядро, перезагрузить и развернуть' : 'Upgrade Kernel, Reboot & Deploy'
+                : ru ? 'Развернуть через агента' : 'Deploy via Agent'}
           </button>
         </div>
       </div>
@@ -219,5 +324,38 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
     gap: 10px;
+  }
+  .eng-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  @media (min-width: 520px) {
+    .eng-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  .eng-card {
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-elevated);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .eng-card:hover { border-color: var(--border-strong); background: var(--bg-hover); }
+  .eng-card.active { border-color: var(--accent); background: var(--accent-soft); }
+  .reboot-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(245, 158, 11, 0.1);
+    cursor: pointer;
   }
 </style>

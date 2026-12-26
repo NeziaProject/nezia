@@ -17,17 +17,27 @@ func (s *Server) handleAWG31UpgradeScript(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		Mode          string `json:"mode"` // parallel | inplace
-		InterfaceName string `json:"interface_name"`
-		ListenPort    int    `json:"listen_port"`
-		SubnetPrefix  string `json:"subnet_prefix"`
-		I1            string `json:"i1"`
+		Mode                   string `json:"mode"` // parallel | inplace
+		Engine                 string `json:"engine"`
+		UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot"`
+		InterfaceName          string `json:"interface_name"`
+		ListenPort             int    `json:"listen_port"`
+		SubnetPrefix           string `json:"subnet_prefix"`
+		I1                     string `json:"i1"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid upgrade plan payload")
 		return
 	}
-	plan, err := vpn.BuildAWG31UpgradePlan(req.Mode, req.InterfaceName, req.ListenPort, req.SubnetPrefix, req.I1)
+	plan, err := vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
+		Mode:                   req.Mode,
+		Engine:                 req.Engine,
+		InterfaceName:          req.InterfaceName,
+		ListenPort:             req.ListenPort,
+		SubnetPrefix:           req.SubnetPrefix,
+		I1:                     req.I1,
+		UpgradeKernelAndReboot: req.UpgradeKernelAndReboot,
+	})
 	if err != nil {
 		writeDomainError(w, err)
 		return

@@ -52,6 +52,7 @@ type Config struct {
 	HardenSSH    func(ctx context.Context, spec *agentv1.SSHHardenSpec) (detail string, err error)
 	OnRestart    func()
 	OnRestartCP  func(ctx context.Context) error
+	OnReboot     func(ctx context.Context) error
 	Capabilities func() []string
 	CPInstanceID func() string
 }
@@ -87,14 +88,10 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg *Config) *Runn
 		c.CollectStats = defaultCollectStats
 	}
 	if c.SelfUpdater == nil {
-		c.SelfUpdater = func(ctx context.Context, targetVersion string) (bool, string, error) {
-			return SelfUpdate(ctx, targetVersion, nil)
-		}
+		c.SelfUpdater = defaultSelfUpdater
 	}
 	if c.CPUpdater == nil {
-		c.CPUpdater = func(ctx context.Context, targetVersion string) (bool, bool, string, error) {
-			return SelfUpdateControlPlane(ctx, targetVersion, nil)
-		}
+		c.CPUpdater = defaultCPUpdater
 	}
 	if c.AWGSetup == nil {
 		c.AWGSetup = defaultSetupAWG
@@ -168,6 +165,8 @@ func (r *Runner) Step(ctx context.Context) {
 
 	needRestart := false
 	needCPRestart := false
+	needReboot := false
+	prevGen := r.generation
 	switch {
 	case errors.Is(err, agentv1.ErrNotModified):
 		// Heartbeat with fresh telemetry/audit only.
@@ -191,7 +190,12 @@ func (r *Runner) Step(ctx context.Context) {
 			rep.ExternalPeers = outcome.ExternalPeers
 			detail := outcome.Detail
 			if st.SetupAWG != nil {
-				if setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep); setupErr == nil && setupDetail != "" {
+				setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep)
+				if errors.Is(setupErr, errAWGSetupRebootRequired) {
+					r.generation = prevGen
+					rep.ReconciledGeneration = prevGen
+					needReboot = true
+				} else if setupErr == nil && setupDetail != "" {
 					detail = appendDetail(detail, setupDetail)
 				}
 			}
@@ -237,5 +241,8 @@ func (r *Runner) Step(ctx context.Context) {
 			r.log.Info("agent upgraded, triggering systemd restart", "target", st.TargetAgentVersion)
 		}
 		r.cfg.OnRestart()
+	}
+	if needReboot {
+		r.triggerHostReboot(ctx)
 	}
 }

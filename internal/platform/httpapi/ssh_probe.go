@@ -18,18 +18,20 @@ import (
 
 // SSHProbeResult summarizes read-only reconnaissance of a remote VDS before enrolment.
 type SSHProbeResult struct {
-	HostKeySHA256        string   `json:"host_key_sha256"`
-	OS                   string   `json:"os"`
-	Kernel               string   `json:"kernel"`
-	Arch                 string   `json:"arch"`
-	RAMMB                int      `json:"ram_mb"`
-	HasAWGKmod           bool     `json:"has_awg_kmod"`
-	HasDocker            bool     `json:"has_docker"`
-	AmneziaContainers    []string `json:"amnezia_containers"`
-	HostAWGInterfaces    []string `json:"host_awg_interfaces"`
-	HasAgent             bool     `json:"has_agent"`
-	RecommendedEngine    string   `json:"recommended_engine"`
-	RecommendedSafeMerge bool     `json:"recommended_safe_merge"`
+	HostKeySHA256          string   `json:"host_key_sha256"`
+	OS                     string   `json:"os"`
+	Kernel                 string   `json:"kernel"`
+	CandidateKernel        string   `json:"candidate_kernel,omitempty"`
+	KernelHeadersAvailable *bool    `json:"kernel_headers_available,omitempty"`
+	Arch                   string   `json:"arch"`
+	RAMMB                  int      `json:"ram_mb"`
+	HasAWGKmod             bool     `json:"has_awg_kmod"`
+	HasDocker              bool     `json:"has_docker"`
+	AmneziaContainers      []string `json:"amnezia_containers"`
+	HostAWGInterfaces      []string `json:"host_awg_interfaces"`
+	HasAgent               bool     `json:"has_agent"`
+	RecommendedEngine      string   `json:"recommended_engine"`
+	RecommendedSafeMerge   bool     `json:"recommended_safe_merge"`
 }
 
 type sshAuthParams struct {
@@ -49,8 +51,18 @@ printf 'RAM_MB=%s\n' "$(awk '/MemTotal:/ {printf "%d", $2/1024}' /proc/meminfo 2
 printf 'AWG_KMOD=%s\n' "$(lsmod 2>/dev/null | grep -q amneziawg && echo 1 || echo 0)"
 printf 'DOCKER=%s\n' "$(command -v docker >/dev/null 2>&1 && echo 1 || echo 0)"
 printf 'AMNEZIA=%s\n' "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -iE 'amnezia|awg|xray' | paste -sd, - || true)"
-printf 'HOST_AWG=%s\n' "$(ls /etc/amnezia/amneziawg/*.conf 2>/dev/null | xargs -r -n1 basename | sed 's/\.conf$//' | paste -sd, - || true)"
+printf 'HOST_AWG=%s\n' "$(ls /etc/amnezia/amneziawg/*.conf /etc/wireguard/*.conf 2>/dev/null | xargs -r -n1 basename | sed 's/\.conf$//' | paste -sd, - || true)"
 printf 'AGENT=%s\n' "$(systemctl is-active --quiet nezia-agent 2>/dev/null && echo 1 || echo 0)"
+if [ -d "/lib/modules/$(uname -r)/build" ]; then
+  printf 'KERNEL_HEADERS=1\n'
+elif command -v apt-cache >/dev/null 2>&1; then
+  if apt-cache show "linux-headers-$(uname -r)" >/dev/null 2>&1; then
+    printf 'KERNEL_HEADERS=1\n'
+  else
+    printf 'KERNEL_HEADERS=0\n'
+    printf 'CANDIDATE_KERNEL=%s\n' "$(apt-cache policy "linux-image-$(dpkg --print-architecture 2>/dev/null || echo amd64)" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')"
+  fi
+fi
 `
 
 func probeRemoteSSH(ctx context.Context, p *sshAuthParams) (*SSHProbeResult, error) {

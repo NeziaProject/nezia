@@ -140,8 +140,11 @@ func (s *Server) AgentHandler() http.Handler {
 
 // Run starts all configured listeners concurrently and shuts them down cleanly on ctx cancel.
 func (s *Server) Run(ctx context.Context) error {
-	var servers []*http.Server
-	var wg sync.WaitGroup
+	var (
+		srvMu   sync.Mutex
+		servers []*http.Server
+		wg      sync.WaitGroup
+	)
 	errCh := make(chan error, 5)
 
 	start := func(name string, ln net.Listener, h http.Handler) {
@@ -150,7 +153,9 @@ func (s *Server) Run(ctx context.Context) error {
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       90 * time.Second,
 		}
+		srvMu.Lock()
 		servers = append(servers, srv)
+		srvMu.Unlock()
 		wg.Go(func() {
 			if s.log != nil {
 				s.log.Info("listener started", "contour", name, "addr", ln.Addr().String())
@@ -202,7 +207,10 @@ func (s *Server) Run(ctx context.Context) error {
 
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	for _, srv := range servers {
+	srvMu.Lock()
+	snap := append([]*http.Server(nil), servers...)
+	srvMu.Unlock()
+	for _, srv := range snap {
 		_ = srv.Shutdown(shutCtx)
 	}
 	wg.Wait()

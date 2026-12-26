@@ -22,6 +22,14 @@ const (
 	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\n"
 )
 
+func defaultSelfUpdater(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error) {
+	return SelfUpdate(ctx, targetVersion, nil)
+}
+
+func defaultCPUpdater(ctx context.Context, targetVersion string) (upgraded, sameBinary bool, detail string, err error) {
+	return SelfUpdateControlPlane(ctx, targetVersion, nil)
+}
+
 func defaultHardenSSH(ctx context.Context, spec *agentv1.SSHHardenSpec) (string, error) {
 	return audit.ApplySSHHardening(ctx, spec, nil)
 }

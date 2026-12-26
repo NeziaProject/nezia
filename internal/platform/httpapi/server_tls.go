@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/acme/autocert"
 )
@@ -54,12 +55,16 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 		}
 		ln, lErr := tls.Listen("tcp", s.cfg.VPNGatewayAddr, tlsCfg)
 		if lErr != nil {
-			return fmt.Errorf("listen vpn-first %s: %w", s.cfg.VPNGatewayAddr, lErr)
+			if s.log != nil {
+				s.log.Warn("vpn-first address not ready yet, retrying in background", "addr", s.cfg.VPNGatewayAddr, "error", lErr)
+			}
+			go s.waitVPNFirstListener(ctx, s.cfg.VPNGatewayAddr, tlsCfg, fp, start)
+		} else {
+			if s.log != nil {
+				s.log.Info("vpn-first tls ready", "addr", s.cfg.VPNGatewayAddr, "sha256_fp", fp)
+			}
+			start("vpn-first", ln, s.Handler())
 		}
-		if s.log != nil {
-			s.log.Info("vpn-first tls ready", "addr", s.cfg.VPNGatewayAddr, "sha256_fp", fp)
-		}
-		start("vpn-first", ln, s.Handler())
 	}
 
 	// 4. On-Demand Fleet mTLS listener (:8443, /agent/v1 only).
@@ -80,6 +85,27 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 		start("fleet-mtls", ln, s.AgentHandler())
 	}
 	return nil
+}
+
+func (s *Server) waitVPNFirstListener(ctx context.Context, addr string, tlsCfg *tls.Config, fp string, start listenerStarter) {
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			ln, err := tls.Listen("tcp", addr, tlsCfg)
+			if err != nil {
+				continue
+			}
+			if s.log != nil {
+				s.log.Info("vpn-first tls ready", "addr", addr, "sha256_fp", fp)
+			}
+			start("vpn-first", ln, s.Handler())
+			return
+		}
+	}
 }
 
 // publicSubOnlyMiddleware enforces Zero-Exposure on the public :443 listener when

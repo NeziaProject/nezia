@@ -62,12 +62,14 @@ type RelayRule struct {
 // AWGSetupSpec carries an operator-approved AWG 3.1+ Mode A installation script
 // executed pull-only by nezia-agent without SSH access.
 type AWGSetupSpec struct {
-	RequestID     string `json:"request_id"`
-	Mode          string `json:"mode"`
-	InterfaceName string `json:"interface_name"`
-	ListenPort    int    `json:"listen_port"`
-	SubnetPrefix  string `json:"subnet_prefix"`
-	Script        string `json:"script"`
+	RequestID              string `json:"request_id"`
+	Mode                   string `json:"mode"`
+	Engine                 string `json:"engine,omitempty"`
+	UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot,omitempty"`
+	InterfaceName          string `json:"interface_name"`
+	ListenPort             int    `json:"listen_port"`
+	SubnetPrefix           string `json:"subnet_prefix"`
+	Script                 string `json:"script"`
 }
 
 // SSHHardenSpec carries an operator-approved Zero-SSH OpenSSH hardening task
@@ -136,6 +138,9 @@ type TrafficSample struct {
 // SystemAudit captures host security baseline (D-47) and resource telemetry.
 type SystemAudit struct {
 	KernelVersion          string   `json:"kernel_version"`
+	RunningKernel          string   `json:"running_kernel,omitempty"`
+	CandidateKernel        string   `json:"candidate_kernel,omitempty"`
+	KernelHeadersAvailable *bool    `json:"kernel_headers_available,omitempty"`
 	AWGKmodLoaded          bool     `json:"awg_kmod_loaded"`
 	AWGKmodVersion         string   `json:"awg_kmod_version,omitempty"`
 	BBREnabled             bool     `json:"bbr_enabled"`

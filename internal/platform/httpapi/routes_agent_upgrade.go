@@ -99,11 +99,13 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Mode          string `json:"mode"`
-		InterfaceName string `json:"interface_name"`
-		ListenPort    int    `json:"listen_port"`
-		SubnetPrefix  string `json:"subnet_prefix"`
-		I1            string `json:"i1"`
+		Mode                   string `json:"mode"`
+		Engine                 string `json:"engine"`
+		UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot"`
+		InterfaceName          string `json:"interface_name"`
+		ListenPort             int    `json:"listen_port"`
+		SubnetPrefix           string `json:"subnet_prefix"`
+		I1                     string `json:"i1"`
 	}
 	if r.ContentLength > 0 {
 		if err = decodeJSON(r, &req); err != nil {
@@ -117,7 +119,15 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.Mode) == "" {
 		req.Mode = "parallel"
 	}
-	plan, err := vpn.BuildAWG31UpgradePlan(req.Mode, req.InterfaceName, req.ListenPort, req.SubnetPrefix, req.I1)
+	plan, err := vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
+		Mode:                   req.Mode,
+		Engine:                 req.Engine,
+		InterfaceName:          req.InterfaceName,
+		ListenPort:             req.ListenPort,
+		SubnetPrefix:           req.SubnetPrefix,
+		I1:                     req.I1,
+		UpgradeKernelAndReboot: req.UpgradeKernelAndReboot,
+	})
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -129,13 +139,15 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spec := &fleet.AWGSetupSpec{
-		RequestID:     uuid.NewString(),
-		Mode:          plan.Mode,
-		InterfaceName: plan.InterfaceName,
-		ListenPort:    plan.ListenPort,
-		SubnetPrefix:  plan.SubnetPrefix,
-		Script:        plan.Script,
-		TargetGen:     gen,
+		RequestID:              uuid.NewString(),
+		Mode:                   plan.Mode,
+		Engine:                 plan.Engine,
+		UpgradeKernelAndReboot: plan.UpgradeKernelAndReboot,
+		InterfaceName:          plan.InterfaceName,
+		ListenPort:             plan.ListenPort,
+		SubnetPrefix:           plan.SubnetPrefix,
+		Script:                 plan.Script,
+		TargetGen:              gen,
 	}
 	rawSpec, err := json.Marshal(spec)
 	if err != nil {
@@ -149,9 +161,13 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+		Key:   fleet.AWGSetupErrSettingKey(node.ID),
+		Value: "",
+	})
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
 		NodeID: node.ID, Severity: severityInfo, Kind: "awg_setup_queued",
-		Message: fmt.Sprintf("Node %s AWG 3.1+ setup queued (%s :%d/udp, rev %d)", node.Name, plan.InterfaceName, plan.ListenPort, gen),
+		Message: fmt.Sprintf("Node %s AWG 3.1+ (%s) setup queued (%s :%d/udp, rev %d)", node.Name, plan.Engine, plan.InterfaceName, plan.ListenPort, gen),
 	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
 		ActorID: actorFrom(r.Context()).AdminID, Contour: actorFrom(r.Context()).Contour,
@@ -159,6 +175,7 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"request_id":         spec.RequestID,
+		"engine":             plan.Engine,
 		"interface_name":     plan.InterfaceName,
 		"listen_port":        plan.ListenPort,
 		"subnet_prefix":      plan.SubnetPrefix,

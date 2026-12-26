@@ -3,8 +3,15 @@
   import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { NodeItem, SSHProbeResult } from '../lib/types';
+  import CpsGeneratorBar from './CpsGeneratorBar.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
+
+  function pickRandomPort(): number {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return 30000 + (buf[0]! % 30001);
+  }
 
   interface Props {
     open: boolean;
@@ -65,6 +72,9 @@
   let endpoint = $state('');
   let safeMerge = $state(false);
   let turnkeySetup = $state(true);
+  let awgPort = $state(pickRandomPort());
+  let awgI1 = $state('');
+  let upgradeKernelAndReboot = $state(false);
   let targetExitNodeId = $state('');
   let revealedToken = $state('');
   let busy = $state(false);
@@ -75,6 +85,20 @@
   );
   const isCleanHost = $derived(
     Boolean(probe && probe.amnezia_containers.length === 0 && probe.host_awg_interfaces.length === 0)
+  );
+  const probeHeadersMissing = $derived(
+    Boolean(probe && probe.kernel_headers_available === false && !probe.has_awg_kmod)
+  );
+  const needsTurnkeyRebootConsent = $derived(
+    Boolean(
+      mode === 'ssh' &&
+      turnkeySetup &&
+      role !== 'relay' &&
+      isCleanHost &&
+      engine !== 'docker' &&
+      engine !== 'userspace' &&
+      probeHeadersMissing
+    )
   );
 
   const roles: Array<{ id: Role; icon: IconName }> = [
@@ -134,6 +158,9 @@
     cpUrlTouched = false;
     installStartedAt = 0;
     turnkeySetup = true;
+    awgPort = pickRandomPort();
+    awgI1 = '';
+    upgradeKernelAndReboot = false;
     targetExitNodeId = '';
     onclose();
   }
@@ -160,6 +187,9 @@
       role = 'standalone';
       engine = res.recommended_engine;
       safeMerge = res.recommended_safe_merge;
+      awgPort = pickRandomPort();
+      awgI1 = '';
+      upgradeKernelAndReboot = false;
     } catch (err) {
       errorMsg = err instanceof ApiError ? err.message : 'SSH probe failed';
     } finally {
@@ -189,6 +219,10 @@
         control_plane_url: controlPlaneUrl.trim(),
         auto_harden: turnkeySetup,
         auto_setup_awg: turnkeySetup && role !== 'relay' && engine !== 'docker' && isCleanHost,
+        awg_engine: engine === 'userspace' ? 'userspace' : 'kernel',
+        upgrade_kernel_and_reboot: needsTurnkeyRebootConsent && upgradeKernelAndReboot,
+        awg_port: turnkeySetup && role !== 'relay' && engine !== 'docker' && isCleanHost ? Number(awgPort) || 0 : 0,
+        awg_i1: turnkeySetup && role !== 'relay' && engine !== 'docker' && isCleanHost ? awgI1.trim() : '',
         target_exit_node_id: role === 'relay' ? targetExitNodeId : '',
       });
       app.toast(app.t('saved'));
@@ -349,6 +383,11 @@
                   <span class="badge">{isRu ? 'Чистый сервер' : 'Clean server'}</span>
                 {/if}
                 {#if probe.has_awg_kmod}<span class="badge badge-ok">AWG kmod</span>{/if}
+                {#if probeHeadersMissing}
+                  <span class="badge badge-warn">
+                    {isRu ? 'Нет заголовков ядра (реком. Userspace)' : 'No kernel headers (Userspace rec.)'}
+                  </span>
+                {/if}
                 {#if probe.has_agent}<span class="badge badge-warn">nezia-agent active</span>{/if}
               </div>
               <div class="fp-box mono">
@@ -441,6 +480,54 @@
                 </span>
               </div>
             </label>
+
+            {#if turnkeySetup && role !== 'relay' && isCleanHost && engine !== 'docker'}
+              <div class="surface stack" style="gap:8px;padding:10px 12px">
+                <div class="row" style="gap:8px;align-items:flex-end">
+                  <div class="field" style="flex:1">
+                    <label for="enr-awg-port">{isRu ? 'UDP-порт AWG 3.1+' : 'AWG 3.1+ UDP Port'}</label>
+                    <div class="row" style="gap:6px">
+                      <input id="enr-awg-port" class="input mono" type="number" min="1024" max="65535" bind:value={awgPort} />
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        title={isRu ? 'Случайный порт (30000–60000)' : 'Random port (30000–60000)'}
+                        onclick={() => (awgPort = pickRandomPort())}
+                      >
+                        🎲
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <div class="stack" style="gap:6px">
+                  <span class="muted" style="font-size:11.5px">{isRu ? 'I1 (CPS-мимикрия, опционально):' : 'I1 (CPS mimicry, optional):'}</span>
+                  <CpsGeneratorBar compact ongenerated={(val) => (awgI1 = val)} />
+                  <input class="input mono" bind:value={awgI1} placeholder="<b 0xc000000001...>" />
+                </div>
+                {#if needsTurnkeyRebootConsent}
+                  <div class="alert-warn" style="flex-direction:column;gap:8px;align-items:stretch">
+                    <span style="font-size:11.5px;line-height:1.4">
+                      {isRu
+                        ? `На сервере нет linux-headers для ядра ${probe?.kernel}. Переключитесь на Userspace (без перезагрузки) или подтвердите обновление ядра и перезагрузку VDS.`
+                        : `linux-headers for kernel ${probe?.kernel} are unavailable. Switch to Userspace (no reboot) or confirm kernel upgrade & reboot.`}
+                    </span>
+                    <div class="row" style="gap:8px;flex-wrap:wrap">
+                      <button type="button" class="btn btn-sm btn-primary" onclick={() => { engine = 'userspace'; upgradeKernelAndReboot = false; }}>
+                        ⚡ {isRu ? 'Выбрать Userspace (без ребута)' : 'Use Userspace (no reboot)'}
+                      </button>
+                    </div>
+                    <label class="row" style="gap:7px;font-size:11.5px;cursor:pointer">
+                      <input type="checkbox" bind:checked={upgradeKernelAndReboot} />
+                      <span>
+                        {isRu
+                          ? 'Или подтверждаю обновление ядра + перезагрузку (~30–60с простоя)'
+                          : 'Or confirm kernel upgrade + reboot (~30–60s downtime)'}
+                      </span>
+                    </label>
+                  </div>
+                {/if}
+              </div>
+            {/if}
           {/if}
 
           <div class="field">
@@ -505,7 +592,7 @@
               <button type="button" class="btn" onclick={() => { probe = null; errorMsg = ''; }}>
                 ← {isRu ? 'Назад' : 'Back'}
               </button>
-              <button type="submit" class="btn btn-primary" disabled={busy}>
+              <button type="submit" class="btn btn-primary" disabled={busy || (needsTurnkeyRebootConsent && !upgradeKernelAndReboot)}>
                 {busy ? (isRu ? 'Установка…' : 'Installing…') : isRu ? 'Подтвердить и установить' : 'Confirm & Install'}
               </button>
             {:else}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/fleet"
 	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
@@ -59,16 +60,22 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		Interfaces     []domain.NodeInterface `json:"interfaces,omitempty"`
 		IsControlPlane bool                   `json:"is_control_plane"`
 		PeerCount      int                    `json:"peer_count"`
+		AWGSetupError  string                 `json:"awg_setup_error,omitempty"`
 	}
 	out := make([]nodeItem, 0, len(nodes))
 	for i := range nodes {
 		ifaces, _ := s.store.ListNodeInterfaces(r.Context(), nodes[i].ID)
 		_, pCount, _ := s.store.ListPeers(r.Context(), &store.PeerFilter{NodeID: nodes[i].ID, Limit: 1})
+		var setupErr string
+		if st, sErr := s.store.GetSetting(r.Context(), fleet.AWGSetupErrSettingKey(nodes[i].ID)); sErr == nil {
+			setupErr = strings.TrimSpace(st.Value)
+		}
 		out = append(out, nodeItem{
 			Node:           nodes[i],
 			Interfaces:     ifaces,
 			IsControlPlane: cpNodeID != "" && nodes[i].ID == cpNodeID,
 			PeerCount:      pCount,
+			AWGSetupError:  setupErr,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

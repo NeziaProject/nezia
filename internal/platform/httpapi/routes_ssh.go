@@ -6,7 +6,6 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,22 +54,25 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req struct {
-		Name                  string `json:"name"`
-		Role                  string `json:"role"`
-		Engine                string `json:"engine"`
-		SafeMerge             bool   `json:"safe_merge"`
-		Endpoint              string `json:"endpoint"`
-		Host                  string `json:"host"`
-		Port                  int    `json:"port"`
-		User                  string `json:"user"`
-		Password              string `json:"password"`
-		PrivateKeyPEM         string `json:"private_key_pem"`
-		ExpectedHostKeySHA256 string `json:"expected_host_key_sha256"`
-		ControlPlaneURL       string `json:"control_plane_url"`
-		AutoHarden            bool   `json:"auto_harden"`
-		AutoSetupAWG          bool   `json:"auto_setup_awg"`
-		AWGPort               int    `json:"awg_port"`
-		TargetExitNodeID      string `json:"target_exit_node_id"`
+		Name                   string `json:"name"`
+		Role                   string `json:"role"`
+		Engine                 string `json:"engine"`
+		SafeMerge              bool   `json:"safe_merge"`
+		Endpoint               string `json:"endpoint"`
+		Host                   string `json:"host"`
+		Port                   int    `json:"port"`
+		User                   string `json:"user"`
+		Password               string `json:"password"`
+		PrivateKeyPEM          string `json:"private_key_pem"`
+		ExpectedHostKeySHA256  string `json:"expected_host_key_sha256"`
+		ControlPlaneURL        string `json:"control_plane_url"`
+		AutoHarden             bool   `json:"auto_harden"`
+		AutoSetupAWG           bool   `json:"auto_setup_awg"`
+		AWGEngine              string `json:"awg_engine"`
+		UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot"`
+		AWGPort                int    `json:"awg_port"`
+		AWGI1                  string `json:"awg_i1"`
+		TargetExitNodeID       string `json:"target_exit_node_id"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid SSH bootstrap request")
@@ -149,7 +151,15 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	turnkey := s.applyBootstrapTurnkey(r.Context(), node, req.AutoHarden, req.AutoSetupAWG, req.AWGPort, req.TargetExitNodeID)
+	turnkey := s.applyBootstrapTurnkey(r.Context(), node, &turnkeyBootstrapOpts{
+		AutoHarden:             req.AutoHarden,
+		AutoSetupAWG:           req.AutoSetupAWG,
+		AWGEngine:              req.AWGEngine,
+		UpgradeKernelAndReboot: req.UpgradeKernelAndReboot,
+		AWGPort:                req.AWGPort,
+		AWGI1:                  req.AWGI1,
+		TargetExitNodeID:       req.TargetExitNodeID,
+	})
 
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
 		ActorID:  actorFrom(r.Context()).AdminID,
@@ -185,64 +195,4 @@ func validateRoleEngine(role domain.NodeRole, rawEngine string, safeMerge bool) 
 		return "", false, "Docker Lite engine is only supported for standalone nodes"
 	}
 	return eng, safeMerge, ""
-}
-
-func parseProbeOutput(raw string) *SSHProbeResult {
-	res := &SSHProbeResult{
-		AmneziaContainers: []string{},
-		HostAWGInterfaces: []string{},
-	}
-	for line := range strings.SplitSeq(raw, "\n") {
-		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		switch k {
-		case "OS":
-			res.OS = v
-		case "KERNEL":
-			res.Kernel = v
-		case "ARCH":
-			res.Arch = v
-		case "RAM_MB":
-			res.RAMMB, _ = strconv.Atoi(v)
-		case "AWG_KMOD":
-			res.HasAWGKmod = v == "1"
-		case "DOCKER":
-			res.HasDocker = v == "1"
-		case "AMNEZIA":
-			res.AmneziaContainers = splitNonEmptyCSV(v)
-		case "HOST_AWG":
-			res.HostAWGInterfaces = splitNonEmptyCSV(v)
-		case "AGENT":
-			res.HasAgent = v == "1"
-		}
-	}
-	switch {
-	case len(res.AmneziaContainers) > 0:
-		res.RecommendedEngine = "docker"
-		res.RecommendedSafeMerge = true
-	case res.HasAWGKmod || len(res.HostAWGInterfaces) > 0:
-		res.RecommendedEngine = "kernel"
-		res.RecommendedSafeMerge = len(res.HostAWGInterfaces) > 0
-	default:
-		res.RecommendedEngine = "auto"
-		res.RecommendedSafeMerge = false
-	}
-	return res
-}
-
-func splitNonEmptyCSV(s string) []string {
-	if s == "" {
-		return []string{}
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }

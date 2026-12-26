@@ -17,7 +17,16 @@ import (
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
-const awgSetupTimeout = 8 * time.Minute
+const (
+	awgSetupTimeout        = 8 * time.Minute
+	awgSetupRebootExitCode = 76
+)
+
+var errAWGSetupRebootRequired = errors.New("awg setup kernel upgraded, reboot required")
+
+func defaultRebootHost(ctx context.Context) error {
+	return exec.CommandContext(ctx, "systemctl", "reboot").Start()
+}
 
 func defaultSetupAWG(ctx context.Context, spec *agentv1.AWGSetupSpec) (string, error) {
 	if spec == nil || strings.TrimSpace(spec.Script) == "" {
@@ -39,13 +48,21 @@ func defaultSetupAWG(ctx context.Context, spec *agentv1.AWGSetupSpec) (string, e
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == awgSetupRebootExitCode {
+			return "awg-setup:kernel upgraded, rebooting to build DKMS", errAWGSetupRebootRequired
+		}
 		tail := trimErrorTail(out.String(), 600)
 		if tail != "" {
 			return "", fmt.Errorf("awg setup %s failed: %w (%s)", spec.InterfaceName, err, tail)
 		}
 		return "", fmt.Errorf("awg setup %s failed: %w", spec.InterfaceName, err)
 	}
-	return fmt.Sprintf("awg-setup:ready %s :%d/udp (AWG 3.1+ Mode A)", spec.InterfaceName, spec.ListenPort), nil
+	engineLabel := spec.Engine
+	if engineLabel == "" {
+		engineLabel = "kernel"
+	}
+	return fmt.Sprintf("awg-setup:ready %s :%d/udp (AWG 3.1+ Mode A, %s)", spec.InterfaceName, spec.ListenPort, engineLabel), nil
 }
 
 func (r *Runner) executeSetupAWG(ctx context.Context, st *agentv1.DesiredState, rep *agentv1.Report) (string, error) {
@@ -55,21 +72,33 @@ func (r *Runner) executeSetupAWG(ctx context.Context, st *agentv1.DesiredState, 
 	}
 	r.lastSetupReqID = spec.RequestID
 	if r.log != nil {
-		r.log.Info("starting pull-only AWG 3.1+ setup", "iface", spec.InterfaceName, "port", spec.ListenPort, "req", spec.RequestID)
+		r.log.Info("starting pull-only AWG 3.1+ setup", "iface", spec.InterfaceName, "port", spec.ListenPort, "engine", spec.Engine, "req", spec.RequestID)
 	}
 
-	// Report progress immediately so WebUI shows active installation while DKMS builds.
+	progressMsg := fmt.Sprintf("awg-setup:installing amneziawg-tools & DKMS on %s (2-4 min)", spec.InterfaceName)
+	if spec.Engine == "userspace" {
+		progressMsg = fmt.Sprintf("awg-setup:installing userspace amneziawg-go on %s (~30s, no reboot)", spec.InterfaceName)
+	}
 	_ = r.client.PostReport(ctx, &agentv1.Report{
 		ReconciledGeneration: r.generation,
 		Health:               agentv1.HealthHealthy,
 		ProvisioningResults: []agentv1.ProvisioningResult{{
 			Generation: st.Generation,
 			OK:         true,
-			Detail:     fmt.Sprintf("awg-setup:installing amneziawg-tools & DKMS on %s (2-4 min)", spec.InterfaceName),
+			Detail:     progressMsg,
 		}},
 	})
 
 	detail, err := r.cfg.AWGSetup(ctx, spec)
+	if errors.Is(err, errAWGSetupRebootRequired) {
+		rep.Health = agentv1.HealthHealthy
+		rep.ProvisioningResults = []agentv1.ProvisioningResult{{
+			Generation: st.Generation,
+			OK:         true,
+			Detail:     "awg-setup:kernel upgraded, rebooting to build DKMS",
+		}}
+		return detail, errAWGSetupRebootRequired
+	}
 	if err != nil {
 		rep.Health = agentv1.HealthError
 		rep.ProvisioningResults = []agentv1.ProvisioningResult{{
@@ -89,6 +118,19 @@ func (r *Runner) executeSetupAWG(ctx context.Context, st *agentv1.DesiredState, 
 		Adopted:        adopted,
 	})
 	return detail, nil
+}
+
+func (r *Runner) triggerHostReboot(ctx context.Context) {
+	fn := r.cfg.OnReboot
+	if fn == nil {
+		fn = defaultRebootHost
+	}
+	if r.log != nil {
+		r.log.Info("kernel upgraded for AWG DKMS, rebooting host")
+	}
+	if err := fn(ctx); err != nil && r.log != nil {
+		r.log.Warn("host reboot trigger failed", "error", err)
+	}
 }
 
 func trimErrorTail(raw string, maxChars int) string {

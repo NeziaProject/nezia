@@ -223,6 +223,47 @@ func TestRunnerPullAWGSetupAndDedup(t *testing.T) {
 	}
 }
 
+func TestRunnerAWGSetupKernelUpgradeRebootsWithoutAdvancingGen(t *testing.T) {
+	t.Parallel()
+	rebooted := false
+	tr := &stubTransport{
+		state: &agentv1.DesiredState{
+			Generation: 5,
+			State:      agentv1.StateActive,
+			SetupAWG: &agentv1.AWGSetupSpec{
+				RequestID:              "req-reboot-1",
+				Engine:                 "kernel",
+				UpgradeKernelAndReboot: true,
+				InterfaceName:          "awg0",
+				ListenPort:             41234,
+				Script:                 "#!/usr/bin/env bash\nexit 76\n",
+			},
+		},
+		etag: `"g5-reboot"`,
+	}
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, &Config{
+		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
+		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
+		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
+		OnReboot: func(context.Context) error {
+			rebooted = true
+			return nil
+		},
+	})
+	r.generation = 4
+
+	r.Step(context.Background())
+	if !rebooted {
+		t.Fatal("expected OnReboot to be triggered on exit 76")
+	}
+	if r.generation != 4 {
+		t.Fatalf("expected generation to remain 4 until post-reboot DKMS finishes, got %d", r.generation)
+	}
+	if len(tr.reports) != 2 || tr.reports[1].ReconciledGeneration != 4 || !strings.Contains(tr.reports[1].ProvisioningResults[0].Detail, "rebooting") {
+		t.Fatalf("unexpected reboot reports: %+v", tr.reports)
+	}
+}
+
 func TestRunnerPullControlPlaneOTAReportBeforeRestart(t *testing.T) {
 	t.Parallel()
 	const ver = "1.6.0"

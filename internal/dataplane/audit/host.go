@@ -7,6 +7,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,7 +20,9 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 	sa := agentv1.SystemAudit{DpkgClean: true}
 	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
 		sa.KernelVersion = strings.TrimSpace(string(b))
+		sa.RunningKernel = sa.KernelVersion
 	}
+	inspectKernelHeaders(ctx, &sa)
 	if _, err := os.Stat("/sys/module/amneziawg"); err == nil {
 		sa.AWGKmodLoaded = true
 		if vb, vErr := os.ReadFile("/sys/module/amneziawg/version"); vErr == nil {
@@ -125,4 +128,40 @@ func ParseMemInfo(raw string, sa *agentv1.SystemAudit) {
 		sa.RAMPercent = (float64(usedKB) / float64(totalKB)) * 100
 	}
 	sa.SwapTotalMB = swapKB / 1024
+}
+
+func inspectKernelHeaders(ctx context.Context, sa *agentv1.SystemAudit) {
+	kver := strings.TrimSpace(sa.KernelVersion)
+	if kver == "" {
+		return
+	}
+	if _, err := os.Stat("/lib/modules/" + kver + "/build"); err == nil {
+		sa.KernelHeadersAvailable = new(true)
+		return
+	}
+	if _, err := exec.LookPath("apt-cache"); err != nil {
+		return
+	}
+	if exec.CommandContext(ctx, "apt-cache", "show", "linux-headers-"+kver).Run() == nil {
+		sa.KernelHeadersAvailable = new(true)
+		return
+	}
+	sa.KernelHeadersAvailable = new(false)
+
+	arch := "amd64"
+	if runtime.GOARCH == "arm64" {
+		arch = "arm64"
+	}
+	if out, err := exec.CommandContext(ctx, "apt-cache", "policy", "linux-image-"+arch).Output(); err == nil {
+		for line := range strings.SplitSeq(string(out), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if rest, ok := strings.CutPrefix(trimmed, "Candidate:"); ok {
+				cand := strings.TrimSpace(rest)
+				if cand != "" && cand != "(none)" {
+					sa.CandidateKernel = cand
+				}
+				break
+			}
+		}
+	}
 }
