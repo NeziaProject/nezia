@@ -228,16 +228,14 @@
         <div class="pills">
           <button
             type="button"
-            class="pill"
-            class:active={mode === 'parallel'}
+            class={['pill', { active: mode === 'parallel' }]}
             onclick={() => { mode = 'parallel'; ifaceName = 'awg-31'; }}
           >
             {ru ? 'Параллельно без обрыва (Рекомендуется)' : 'Parallel Zero-Downtime (Recommended)'}
           </button>
           <button
             type="button"
-            class="pill"
-            class:active={mode === 'inplace'}
+            class={['pill', { active: mode === 'inplace' }]}
             onclick={() => { mode = 'inplace'; ifaceName = primaryLegacy?.name || 'awg0'; }}
           >
             {ru ? 'Заменить in-place (перерыв 10–30с)' : 'Replace In-Place (10–30s cutover)'}

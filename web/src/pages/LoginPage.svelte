@@ -93,11 +93,11 @@
     </div>
 
     <div class="seg-tabs">
-      <button type="button" class="seg-btn" class:active={mode === 'pw'} onclick={() => (mode = 'pw')}>
+      <button type="button" class={['seg-btn', { active: mode === 'pw' }]} onclick={() => (mode = 'pw')}>
         <Icon name="lock" size={14} />
         {app.t('login_tab_pw')}
       </button>
-      <button type="button" class="seg-btn" class:active={mode === 'otp'} onclick={() => (mode = 'otp')}>
+      <button type="button" class={['seg-btn', { active: mode === 'otp' }]} onclick={() => (mode = 'otp')}>
         <Icon name="bot" size={14} />
         {app.t('login_tab_otp')}
       </button>

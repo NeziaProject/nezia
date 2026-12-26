@@ -44,8 +44,7 @@
         {#each series.chunks as _, i (i)}
           <button
             type="button"
-            class="pill"
-            class:active={activeIdx === i}
+            class={['pill', { active: activeIdx === i }]}
             onclick={() => (activeIdx = i)}
           >
             {app.t('qr_part')} {i + 1}/{series.chunks.length}

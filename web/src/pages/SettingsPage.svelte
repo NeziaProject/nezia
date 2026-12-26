@@ -73,7 +73,7 @@
   <div class="settings-layout">
     <nav class="settings-nav" aria-label={app.t('nav_settings')}>
       {#each tabs as t (t.id)}
-        <button type="button" class="snav-item" class:active={tab === t.id} onclick={() => (tab = t.id)}>
+        <button type="button" class={['snav-item', { active: tab === t.id }]} onclick={() => (tab = t.id)}>
           <span class="snav-ico"><Icon name={t.icon} size={16} /></span>
           <span class="snav-copy">
             <span class="snav-title">{app.t(t.label)}</span>
@@ -101,8 +101,7 @@
                 {#each themeOptions as opt (opt.id)}
                   <button
                     type="button"
-                    class="seg-option"
-                    class:active={app.theme === opt.id}
+                    class={['seg-option', { active: app.theme === opt.id }]}
                     onclick={() => app.setTheme(opt.id)}
                   >
                     <Icon name={opt.icon} size={13} />
@@ -118,8 +117,7 @@
                 {#each (['ru', 'en'] as Lang[]) as l (l)}
                   <button
                     type="button"
-                    class="seg-option"
-                    class:active={app.lang === l}
+                    class={['seg-option', { active: app.lang === l }]}
                     onclick={() => app.setLang(l)}
                   >
                     {l === 'ru' ? 'Русский' : 'English'}

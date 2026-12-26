@@ -136,7 +136,7 @@
     {#if gauges.length > 0}
       <div class="gauge-grid">
         {#each gauges as g (g.label)}
-          {@const clamped = Math.max(0, Math.min(100, g.pct))}
+          {const clamped = $derived(Math.max(0, Math.min(100, g.pct)))}
           <div class="surface gauge">
             <div class="row-between" style="font-size:11.5px">
               <span class="row muted" style="gap:5px">
@@ -215,7 +215,7 @@
     {#if checks.length > 0}
       <div class="checks-grid">
         {#each checks as c (c.id)}
-          <div class="check-chip" class:pass={c.ok} class:fail={!c.ok} title={c.detail ?? c.label}>
+          <div class={['check-chip', { pass: c.ok, fail: !c.ok }]} title={c.detail ?? c.label}>
             <Icon name={c.ok ? 'check' : 'warn'} size={13} />
             <span class="check-label">{c.label}</span>
             {#if c.detail && c.detail.startsWith(':')}

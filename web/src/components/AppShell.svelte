@@ -54,8 +54,7 @@
       {#each navItems as item (item.id)}
         <button
           type="button"
-          class="nav-item"
-          class:active={app.route === item.id}
+          class={['nav-item', { active: app.route === item.id }]}
           onclick={() => (app.route = item.id)}
         >
           <Icon name={item.icon} size={17} />
@@ -71,8 +70,8 @@
 
     <div class="sidebar-foot">
       <div class="foot-row">
-        <span class="sse-pill" class:live={app.sseConnected}>
-          <span class="status-dot" class:ok={app.sseConnected} class:warn={!app.sseConnected}></span>
+        <span class={['sse-pill', { live: app.sseConnected }]}>
+          <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]}></span>
           <span>{app.sseConnected ? app.t('sse_live') : app.t('sse_offline')}</span>
         </span>
         <div class="row" style="gap:4px">
@@ -110,7 +109,7 @@
       <div class="row">
         <img src="/favicon.svg" alt="Nezia" width="22" height="22" />
         <strong class="brand-name-sm">{app.t('brand')}</strong>
-        <span class="status-dot" class:ok={app.sseConnected} class:warn={!app.sseConnected} title="SSE"></span>
+        <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]} title="SSE"></span>
       </div>
       <div class="row" style="gap:4px">
         <button type="button" class="btn btn-ghost btn-sm mono" onclick={toggleLang}>
@@ -134,8 +133,7 @@
     {#each navItems as item (item.id)}
       <button
         type="button"
-        class="tab-btn"
-        class:active={app.route === item.id}
+        class={['tab-btn', { active: app.route === item.id }]}
         onclick={() => (app.route = item.id)}
       >
         <span class="tab-ico-wrap">

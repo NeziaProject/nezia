@@ -250,11 +250,11 @@
   {:else}
     <div class="stack" style="gap:14px">
       <div class="seg-tabs">
-        <button type="button" class="seg-btn" class:active={mode === 'ssh'} onclick={() => { mode = 'ssh'; errorMsg = ''; }}>
+        <button type="button" class={['seg-btn', { active: mode === 'ssh' }]} onclick={() => { mode = 'ssh'; errorMsg = ''; }}>
           <Icon name="terminal" size={14} />
           {isRu ? 'По SSH (с разведкой)' : 'SSH Auto (Probe First)'}
         </button>
-        <button type="button" class="seg-btn" class:active={mode === 'manual'} onclick={() => { mode = 'manual'; errorMsg = ''; }}>
+        <button type="button" class={['seg-btn', { active: mode === 'manual' }]} onclick={() => { mode = 'manual'; errorMsg = ''; }}>
           <Icon name="key" size={14} />
           {isRu ? 'Вручную (токен)' : 'Manual Token'}
         </button>
@@ -366,7 +366,7 @@
             <span class="role-label">{isRu ? 'Роль узла в сети' : 'Node Role in Fleet'}</span>
             <div class="role-grid">
               {#each roles as r (r.id)}
-                <button type="button" class="role-card" class:active={role === r.id} onclick={() => (role = r.id)}>
+                <button type="button" class={['role-card', { active: role === r.id }]} onclick={() => (role = r.id)}>
                   <div class="row" style="gap:7px">
                     <span class="role-ico"><Icon name={r.icon} size={15} /></span>
                     <strong>{app.t(`role_${r.id}`)}</strong>

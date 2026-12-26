@@ -111,8 +111,7 @@
       {#each ([7, 30] as const) as d (d)}
         <button
           type="button"
-          class="day-btn mono"
-          class:active={days === d}
+          class={['day-btn mono', { active: days === d }]}
           onclick={() => onchangedays(d)}
         >
           {d}d
@@ -140,12 +139,12 @@
       <line x1="0" y1={PAD_TOP + PLOT_H} x2={CHART_W} y2={PAD_TOP + PLOT_H} stroke="var(--border-strong)" stroke-width="1" />
 
       {#each series.bars as bar, idx (bar.date)}
-        {@const cx = idx * barStep + barStep / 2}
-        {@const totalH = Math.max(bar.total > 0 ? 3 : 0, (bar.total / series.maxVal) * PLOT_H)}
-        {@const rxH = bar.total > 0 ? (bar.rx / bar.total) * totalH : 0}
-        {@const txH = Math.max(0, totalH - rxH)}
-        {@const yBase = PAD_TOP + PLOT_H}
-        {@const showLabel = series.bars.length <= 10 || idx % Math.ceil(series.bars.length / 7) === 0 || idx === series.bars.length - 1}
+        {const cx = $derived(idx * barStep + barStep / 2)}
+        {const totalH = $derived(Math.max(bar.total > 0 ? 3 : 0, (bar.total / series.maxVal) * PLOT_H))}
+        {const rxH = $derived(bar.total > 0 ? (bar.rx / bar.total) * totalH : 0)}
+        {const txH = $derived(Math.max(0, totalH - rxH))}
+        {const yBase = $derived(PAD_TOP + PLOT_H)}
+        {const showLabel = $derived(series.bars.length <= 10 || idx % Math.ceil(series.bars.length / 7) === 0 || idx === series.bars.length - 1)}
         <g>
           <title>{bar.date}: RX {formatBytes(bar.rx)} / TX {formatBytes(bar.tx)}</title>
           {#if txH > 0}

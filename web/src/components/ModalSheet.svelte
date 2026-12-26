@@ -29,7 +29,7 @@
       aria-label="Close dialog"
       onclick={onclose}
     ></button>
-    <div class="sheet" class:drawer role="dialog" aria-modal="true" aria-label={title}>
+    <div class={['sheet', { drawer }]} role="dialog" aria-modal="true" aria-label={title}>
       <header class="sheet-head">
         <h2>{title}</h2>
         <button type="button" class="btn btn-ghost btn-icon" onclick={onclose} aria-label="Close">

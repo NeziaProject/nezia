@@ -139,10 +139,10 @@
       <div class="field">
         <span>{app.lang === 'ru' ? 'Протокол' : 'Protocol'}</span>
         <div class="pills">
-          <button type="button" class="pill" class:active={protocol === 'awg'} onclick={() => (protocol = 'awg')}>
+          <button type="button" class={['pill', { active: protocol === 'awg' }]} onclick={() => (protocol = 'awg')}>
             AmneziaWG 3.1+
           </button>
-          <button type="button" class="pill" class:active={protocol === 'xray'} onclick={() => (protocol = 'xray')}>
+          <button type="button" class={['pill', { active: protocol === 'xray' }]} onclick={() => (protocol = 'xray')}>
             Xray VLESS Reality
           </button>
         </div>
@@ -164,10 +164,10 @@
       {/if}
 
       <div class="pills">
-        <button type="button" class="pill" class:active={deviceType === 'standard'} onclick={() => (deviceType = 'standard')}>
+        <button type="button" class={['pill', { active: deviceType === 'standard' }]} onclick={() => (deviceType = 'standard')}>
           {app.t('device_standard')}
         </button>
-        <button type="button" class="pill" class:active={deviceType === 'router'} onclick={() => (deviceType = 'router')}>
+        <button type="button" class={['pill', { active: deviceType === 'router' }]} onclick={() => (deviceType = 'router')}>
           {app.t('device_router')}
         </button>
       </div>
@@ -176,10 +176,10 @@
         <div class="field">
           <span>{app.lang === 'ru' ? 'Режим туннеля' : 'Tunnel Routing'}</span>
           <div class="pills">
-            <button type="button" class="pill" class:active={tunnelMode === 'full'} onclick={() => (tunnelMode = 'full')}>
+            <button type="button" class={['pill', { active: tunnelMode === 'full' }]} onclick={() => (tunnelMode = 'full')}>
               {app.lang === 'ru' ? 'Весь интернет (Full VPN)' : 'Full Internet VPN'}
             </button>
-            <button type="button" class="pill" class:active={tunnelMode === 'split'} onclick={() => (tunnelMode = 'split')}>
+            <button type="button" class={['pill', { active: tunnelMode === 'split' }]} onclick={() => (tunnelMode = 'split')}>
               {app.lang === 'ru' ? 'Только дом и Roam (Split)' : 'Home & Roam Only (Split)'}
             </button>
           </div>
@@ -189,7 +189,7 @@
               class="input mono"
               style="margin-top:6px"
               bind:value={splitCidrs}
-              placeholder={app.lang === 'ru' ? 'Авто из политики Roam (или 10.200.20.0/24, 10.42.0.0/24)' : 'Auto from Roam policy (or 10.200.20.0/24, 10.42.0.0/24)'}
+              placeholder={app.lang === 'ru' ? 'Авто из политики Roam (или 10.200.20.0/24, 192.168.1.0/24)' : 'Auto from Roam policy (or 10.200.20.0/24, 192.168.1.0/24)'}
             />
           {/if}
         </div>

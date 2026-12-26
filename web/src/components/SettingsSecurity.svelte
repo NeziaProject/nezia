@@ -119,7 +119,7 @@
           </h2>
           <p class="card-desc">{app.t('totp_desc')}</p>
         </div>
-        <span class="badge" class:badge-ok={app.admin?.totp_enabled}>
+        <span class={['badge', { 'badge-ok': app.admin?.totp_enabled }]}>
           {app.admin?.totp_enabled ? app.t('totp_enabled_badge') : app.t('totp_disabled_badge')}
         </span>
       </div>

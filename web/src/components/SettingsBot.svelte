@@ -64,9 +64,9 @@
   <div class="card stack" style="gap:14px">
     <div class="card-head">
       <div class="row" style="gap:10px;flex-wrap:wrap">
-        <span class="status-dot" class:ok={status.running} class:warn={status.enabled && !status.running}></span>
+        <span class={['status-dot', { ok: status.running, warn: status.enabled && !status.running }]}></span>
         <h2 class="section-title">{app.t('tab_bot')}</h2>
-        <span class="badge" class:badge-ok={status.running} class:badge-warn={status.enabled && !status.running}>
+        <span class={['badge', { 'badge-ok': status.running, 'badge-warn': status.enabled && !status.running }]}>
           {status.running ? app.t('bot_running') : app.t('bot_stopped')}
         </span>
         {#if status.bot_username}

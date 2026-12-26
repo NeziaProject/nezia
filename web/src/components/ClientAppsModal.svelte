@@ -56,16 +56,14 @@
     {:else if data}
       <div class="stack" style="gap:10px">
         {#each data.apps as item (item.id)}
-          <div class="app-card" class:recommended={item.recommended}>
+          <div class={['app-card', { recommended: item.recommended }]}>
             <div class="row-between" style="gap:8px;flex-wrap:wrap">
               <div class="row" style="gap:8px;flex-wrap:wrap">
-                <span class="badge mono" class:badge-accent={item.recommended}>#{item.priority}</span>
+                <span class={['badge mono', { 'badge-accent': item.recommended }]}>#{item.priority}</span>
                 <strong>{item.name}</strong>
               </div>
               <span
-                class="badge"
-                class:badge-ok={item.recommended}
-                class:badge-warn={item.id === 'amneziavpn' || item.id === 'amneziawg'}
+                class={['badge', { 'badge-ok': item.recommended, 'badge-warn': item.id === 'amneziavpn' || item.id === 'amneziawg' }]}
               >
                 {app.lang === 'ru' ? item.tag_ru : item.tag_en}
               </span>

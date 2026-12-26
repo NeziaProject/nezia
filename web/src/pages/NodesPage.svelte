@@ -304,13 +304,12 @@
       {#each nodes as n (n.id)}
         <button
           type="button"
-          class="node-tab"
-          class:active={selectedNode?.id === n.id}
+          class={['node-tab', { active: selectedNode?.id === n.id }]}
           onclick={() => (selectedId = n.id)}
         >
-          <span class="status-dot" class:ok={n.status === 'active'} class:err={n.status === 'offline'} class:warn={n.status === 'draining'}></span>
+          <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
           <span class="tab-name">{n.name}</span>
-          <span class="badge" class:badge-accent={n.role === 'entry' || n.role === 'relay'}>
+          <span class={['badge', { 'badge-accent': n.role === 'entry' || n.role === 'relay' }]}>
             {roleLabel(n.role)}
           </span>
         </button>
@@ -320,13 +319,13 @@
 
   <!-- Selected Node Detail Card + Nezia Lite Guide + Telemetry & Security -->
   {#if selectedNode}
-    {@const n = selectedNode}
-    {@const synced = n.reported_generation >= n.desired_generation}
-    {@const hasVPNIfaces = Boolean((n.interfaces && n.interfaces.length > 0) || (n.last_audit?.instances && n.last_audit.instances.length > 0))}
+    {const n = $derived(selectedNode)}
+    {const synced = $derived(n.reported_generation >= n.desired_generation)}
+    {const hasVPNIfaces = $derived(Boolean((n.interfaces && n.interfaces.length > 0) || (n.last_audit?.instances && n.last_audit.instances.length > 0)))}
     <div class="card stack">
       <div class="row-between">
         <div class="row" style="flex-wrap:wrap;gap:8px">
-          <span class="status-dot" class:ok={n.status === 'active'} class:err={n.status === 'offline'} class:warn={n.status === 'draining'}></span>
+          <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
           <strong style="font-size:16px">{n.name}</strong>
           <span class="badge badge-accent">{roleLabel(n.role)}</span>
           {#if n.engine === 'docker'}
@@ -337,9 +336,7 @@
         </div>
         <div class="row" style="gap:8px">
           <span
-            class="badge"
-            class:badge-ok={synced}
-            class:badge-warn={!synced}
+            class={['badge', { 'badge-ok': synced, 'badge-warn': !synced }]}
             title={`Generation ${n.reported_generation}/${n.desired_generation}`}
           >
             {synced ? app.t('sync_synced') : app.t('sync_pending')}
@@ -480,7 +477,7 @@
                   {r.protocol.toUpperCase()} {r.listen_host}:{r.listen_port} → {nodes.find((x) => x.id === r.target_node_id)?.name ?? ''}:{r.target_port}
                 </td>
                 <td class="mono muted">↓{formatBytes(r.rx_bytes)} / ↑{formatBytes(r.tx_bytes)}</td>
-                <td><span class="badge" class:badge-ok={r.enabled}>{r.enabled ? 'on' : 'off'}</span></td>
+                <td><span class={['badge', { 'badge-ok': r.enabled }]}>{r.enabled ? 'on' : 'off'}</span></td>
                 <td class="row">
                   <button type="button" class="btn btn-sm" onclick={() => toggleRelay(r)}>
                     {r.enabled ? 'Disable' : 'Enable'}
@@ -510,7 +507,7 @@
         {#each events as ev (ev.id)}
           <div class="surface event-row">
             <div class="row" style="gap:8px;min-width:0">
-              <span class="badge" class:badge-err={ev.severity === 'crit'} class:badge-warn={ev.severity === 'warn'} class:badge-ok={ev.severity === 'info'}>
+              <span class={['badge', { 'badge-err': ev.severity === 'crit', 'badge-warn': ev.severity === 'warn', 'badge-ok': ev.severity === 'info' }]}>
                 {ev.kind}
               </span>
               <span class="event-msg">{ev.message}</span>

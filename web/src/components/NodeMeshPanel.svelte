@@ -153,8 +153,8 @@
     <!-- Per-interface manage mode & role -->
     <div class="stack" style="gap:6px">
       {#each ifaces as iface (iface.id)}
-        {@const mode = iface.client_params?.manage_mode ?? (iface.is_primary ? 'managed' : 'safe_merge')}
-        {@const role = iface.client_params?.network_role ?? 'vpn'}
+        {const mode = $derived(iface.client_params?.manage_mode ?? (iface.is_primary ? 'managed' : 'safe_merge'))}
+        {const role = $derived(iface.client_params?.network_role ?? 'vpn')}
         <div class="surface iface-ctrl">
           <div class="row" style="gap:8px;flex-wrap:wrap">
             <strong class="mono">{iface.name}</strong>
@@ -221,7 +221,7 @@
           <span class="sub-lbl">{ru ? 'Устройства видят друг друга (P2P внутри сети):' : 'Client-to-Client P2P within network:'}</span>
           <div class="pills">
             {#each awgIfaces as iface (iface.name)}
-              {@const active = (policy.p2p_ifaces ?? []).includes(iface.name)}
+              {const active = $derived((policy.p2p_ifaces ?? []).includes(iface.name))}
               <button type="button" class={['pill mono', { active }]} onclick={() => toggleP2P(iface.name)}>
                 {active ? '✓ ' : ''}{iface.name}
               </button>
@@ -270,7 +270,7 @@
               <select class="select select-xs mono" bind:value={newTo}>
                 {#each awgIfaces.filter((i) => i.name !== newFrom) as i (i.name)}<option value={i.name}>{i.name}</option>{/each}
               </select>
-              <input class="input select-xs mono" style="flex:1;min-width:150px" bind:value={newCidrs} placeholder="10.42.0.0/24 (optional)" />
+              <input class="input select-xs mono" style="flex:1;min-width:150px" bind:value={newCidrs} placeholder="192.168.1.0/24 (optional)" />
               <button type="button" class="btn btn-sm" onclick={addBridge}>
                 <Icon name="plus" size={12} />
                 {ru ? 'Добавить' : 'Add'}

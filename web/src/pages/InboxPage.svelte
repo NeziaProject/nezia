@@ -73,10 +73,10 @@
   <div class="row-between">
     <h1 class="page-title">{app.t('nav_inbox')}</h1>
     <div class="pills">
-      <button type="button" class="pill" class:active={tab === 'requests'} onclick={() => (tab = 'requests')}>
+      <button type="button" class={['pill', { active: tab === 'requests' }]} onclick={() => (tab = 'requests')}>
         {app.t('tab_requests')} ({requests.filter((r) => r.status === 'pending').length})
       </button>
-      <button type="button" class="pill" class:active={tab === 'tickets'} onclick={() => (tab = 'tickets')}>
+      <button type="button" class={['pill', { active: tab === 'tickets' }]} onclick={() => (tab = 'tickets')}>
         {app.t('tab_tickets')} ({tickets.filter((t) => t.status === 'open').length})
       </button>
     </div>
@@ -92,7 +92,7 @@
             <div class="row">
               <strong>{r.label}</strong>
               <span class="badge badge-accent">{r.device_type}</span>
-              <span class="badge" class:badge-ok={r.status === 'approved'} class:badge-warn={r.status === 'pending'} class:badge-err={r.status === 'rejected'}>
+              <span class={['badge', { 'badge-ok': r.status === 'approved', 'badge-warn': r.status === 'pending', 'badge-err': r.status === 'rejected' }]}>
                 {r.status}
               </span>
             </div>
@@ -119,10 +119,10 @@
     <div class="ticket-grid">
       <div class="stack">
         {#each tickets as tk (tk.id)}
-          <button type="button" class="card tk-card" class:selected={activeTicket?.id === tk.id} onclick={() => openTicket(tk.id)}>
+          <button type="button" class={['card tk-card', { selected: activeTicket?.id === tk.id }]} onclick={() => openTicket(tk.id)}>
             <div class="row-between">
               <strong>{tk.subject}</strong>
-              <span class="badge" class:badge-ok={tk.status === 'open'}>{tk.status}</span>
+              <span class={['badge', { 'badge-ok': tk.status === 'open' }]}>{tk.status}</span>
             </div>
             <span class="mono muted" style="font-size:12px">#{shortId(tk.id)} · {tk.category}</span>
           </button>
@@ -145,7 +145,7 @@
 
           <div class="stack">
             {#each activeTicket.messages ?? [] as m (m.id)}
-              <div class="msg-bubble" class:admin={m.sender === 'admin'}>
+              <div class={['msg-bubble', { admin: m.sender === 'admin' }]}>
                 <div class="muted" style="font-size:11px">{m.sender} · {formatRelativeTime(m.created_at, app.lang)}</div>
                 <div>{m.body}</div>
               </div>

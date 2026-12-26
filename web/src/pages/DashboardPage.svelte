@@ -318,8 +318,7 @@
     <section class="host-strip" aria-label="Host breakdown">
       <button
         type="button"
-        class="host-chip"
-        class:active={selectedNodeId === 'all'}
+        class={['host-chip', { active: selectedNodeId === 'all' }]}
         onclick={() => (selectedNodeId = 'all')}
       >
         <div class="row-between" style="gap:6px">
@@ -333,13 +332,12 @@
       {#each nodeStats as ns (ns.node.id)}
         <button
           type="button"
-          class="host-chip"
-          class:active={selectedNodeId === ns.node.id}
+          class={['host-chip', { active: selectedNodeId === ns.node.id }]}
           onclick={() => (selectedNodeId = selectedNodeId === ns.node.id ? 'all' : ns.node.id)}
         >
           <div class="row-between" style="gap:6px">
             <div class="row" style="gap:6px;min-width:0">
-              <span class="status-dot" class:ok={ns.node.status === 'active'}></span>
+              <span class={['status-dot', { ok: ns.node.status === 'active' }]}></span>
               <strong class="truncate">{ns.node.name}</strong>
             </div>
             <span class="badge">{ns.node.role}</span>
@@ -388,13 +386,12 @@
 
     <button
       type="button"
-      class="card kpi-card"
-      class:kpi-gold={app.inboxCount > 0}
+      class={['card kpi-card', { 'kpi-gold': app.inboxCount > 0 }]}
       onclick={() => (app.route = app.inboxCount > 0 ? 'inbox' : 'nodes')}
     >
       <div class="kpi-head">
         <span class="kpi-label">{app.inboxCount > 0 ? app.t('kpi_inbox') : app.t('kpi_audit_score')}</span>
-        <span class="kpi-ico" class:tone-gold={app.inboxCount > 0} class:tone-ok={app.inboxCount === 0 && posture.tone === 'ok'}>
+        <span class={['kpi-ico', { 'tone-gold': app.inboxCount > 0, 'tone-ok': app.inboxCount === 0 && posture.tone === 'ok' }]}>
           <Icon name={app.inboxCount > 0 ? 'inbox' : 'shield'} size={16} />
         </span>
       </div>
@@ -450,12 +447,12 @@
       </div>
       <div class="pills">
         {#each (['all', 'online', 'active', 'provisioning', 'disabled'] as const) as f (f)}
-          <button type="button" class="pill" class:active={filter === f} onclick={() => (filter = f)}>
+          <button type="button" class={['pill', { active: filter === f }]} onclick={() => (filter = f)}>
             {app.t(`filter_${f}`)}
           </button>
         {/each}
         {#if infraPeersCount > 0}
-          <button type="button" class="pill" class:active={filter === 'infra'} onclick={() => (filter = 'infra')}>
+          <button type="button" class={['pill', { active: filter === 'infra' }]} onclick={() => (filter = 'infra')}>
             {app.lang === 'ru' ? 'Инфра' : 'Infra'} ({infraPeersCount})
           </button>
         {/if}
@@ -501,11 +498,11 @@
           </thead>
           <tbody>
             {#each filteredPeers as p (p.id)}
-              {@const online = isPeerOnline(p)}
+              {const online = $derived(isPeerOnline(p))}
               <tr class="clickable" onclick={() => openPeer(p.id)}>
                 <td>
                   <div class="row" style="gap:8px">
-                    <span class="status-dot" class:ok={online} title={online ? 'Online' : 'Idle'}></span>
+                    <span class={['status-dot', { ok: online }]} title={online ? 'Online' : 'Idle'}></span>
                     <strong>{p.name}</strong>
                   </div>
                 </td>
@@ -528,10 +525,7 @@
                 <td>
                   <div class="row" style="gap:6px;flex-wrap:wrap">
                     <span
-                      class="badge"
-                      class:badge-ok={p.status === 'active'}
-                      class:badge-warn={p.status === 'provisioning'}
-                      class:badge-err={p.status === 'expired'}
+                      class={['badge', { 'badge-ok': p.status === 'active', 'badge-warn': p.status === 'provisioning', 'badge-err': p.status === 'expired' }]}
                     >
                       {p.status}
                     </span>
@@ -560,19 +554,16 @@
       <!-- Mobile-first Peer Cards (< 768px) -->
       <div class="mobile-peers">
         {#each filteredPeers as p (p.id)}
-          {@const online = isPeerOnline(p)}
+          {const online = $derived(isPeerOnline(p))}
           <div class="peer-mcard" role="button" tabindex="0" onclick={() => openPeer(p.id)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') openPeer(p.id); }}>
             <div class="row-between">
               <div class="row" style="gap:8px;min-width:0">
-                <span class="status-dot" class:ok={online}></span>
+                <span class={['status-dot', { ok: online }]}></span>
                 <strong class="truncate">{p.name}</strong>
               </div>
               <div class="row" style="gap:6px;flex-shrink:0">
                 <span
-                  class="badge"
-                  class:badge-ok={p.status === 'active'}
-                  class:badge-warn={p.status === 'provisioning'}
-                  class:badge-err={p.status === 'expired'}
+                  class={['badge', { 'badge-ok': p.status === 'active', 'badge-warn': p.status === 'provisioning', 'badge-err': p.status === 'expired' }]}
                 >
                   {p.status}
                 </span>

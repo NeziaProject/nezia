@@ -77,7 +77,7 @@
             >
               <div class="row-between">
                 <span class="row" style="gap:7px">
-                  <span class="status-dot" class:ok={n.status === 'active'} class:err={n.status === 'offline'} class:warn={n.status === 'draining'}></span>
+                  <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
                   <strong class="tile-name">{n.name}</strong>
                 </span>
                 <span class="badge badge-accent">{roleLabel(n.role)}</span>
@@ -110,7 +110,7 @@
             >
               <div class="row-between">
                 <span class="row" style="gap:7px">
-                  <span class="status-dot" class:ok={n.status === 'active'} class:err={n.status === 'offline'} class:warn={n.status === 'draining'}></span>
+                  <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
                   <strong class="tile-name">{n.name}</strong>
                 </span>
                 <span class="badge">{roleLabel(n.role)}</span>
@@ -138,7 +138,7 @@
 
   <!-- 2. Standalone VPN Servers -->
   {#if standaloneNodes.length > 0 || (!hasCascade && nodes.length > 0)}
-    <div class="group-block" class:bordered={hasCascade}>
+    <div class={['group-block', { bordered: hasCascade }]}>
       <div class="group-head">{app.t('topo_group_standalone')} · <span class="subtle">{app.t('topo_direct_clients')}</span></div>
       <div class="standalone-grid">
         {#each (hasCascade ? standaloneNodes : nodes) as n (n.id)}
@@ -150,7 +150,7 @@
           >
             <div class="row-between">
               <span class="row" style="gap:7px">
-                <span class="status-dot" class:ok={n.status === 'active'} class:err={n.status === 'offline'} class:warn={n.status === 'draining'}></span>
+                <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
                 <strong class="tile-name">{n.name}</strong>
               </span>
               <div class="row" style="gap:5px">
@@ -187,7 +187,7 @@
         {/each}
         {#each relayNodes as rn (rn.id)}
           <button type="button" class="badge mono" style="cursor:pointer" onclick={() => onselectnode?.(rn.id)}>
-            <span class="status-dot" class:ok={rn.status === 'active'} class:err={rn.status === 'offline'}></span>
+            <span class={['status-dot', { ok: rn.status === 'active', err: rn.status === 'offline' }]}></span>
             {rn.name} ({roleLabel(rn.role)})
           </button>
         {/each}

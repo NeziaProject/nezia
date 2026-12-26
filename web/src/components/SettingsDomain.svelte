@@ -139,8 +139,7 @@
   <div class="seg" role="group" aria-label="HTTPS mode">
     <button
       type="button"
-      class="seg-option"
-      class:active={mode === 'zero'}
+      class={['seg-option', { active: mode === 'zero' }]}
       disabled={status?.managed_by_env}
       onclick={() => (mode = 'zero')}
     >
@@ -149,8 +148,7 @@
     </button>
     <button
       type="button"
-      class="seg-option"
-      class:active={mode === 'domain'}
+      class={['seg-option', { active: mode === 'domain' }]}
       onclick={() => (mode = 'domain')}
     >
       <Icon name="lock" size={13} />

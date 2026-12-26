@@ -219,7 +219,7 @@
         <div class="row">
           <span class="badge badge-accent mono">{detail.peer.protocol.toUpperCase()}</span>
           <span class="badge mono">{detail.peer.allowed_ips || '—'}</span>
-          <span class="badge" class:badge-ok={detail.peer.status === 'active'} class:badge-warn={detail.peer.status === 'provisioning'}>
+          <span class={['badge', { 'badge-ok': detail.peer.status === 'active', 'badge-warn': detail.peer.status === 'provisioning' }]}>
             {detail.peer.status}
           </span>
         </div>
@@ -269,11 +269,11 @@
       {/if}
 
       <div class="seg-control" role="tablist">
-        <button type="button" role="tab" aria-selected={drawerTab === 'client'} class="seg-option" class:active={drawerTab === 'client'} onclick={() => (drawerTab = 'client')}>
+        <button type="button" role="tab" aria-selected={drawerTab === 'client'} class={['seg-option', { active: drawerTab === 'client' }]} onclick={() => (drawerTab = 'client')}>
           <Icon name="key" size={13} />
           {app.t('tab_client')}
         </button>
-        <button type="button" role="tab" aria-selected={drawerTab === 'amnis'} class="seg-option" class:active={drawerTab === 'amnis'} onclick={() => (drawerTab = 'amnis')}>
+        <button type="button" role="tab" aria-selected={drawerTab === 'amnis'} class={['seg-option', { active: drawerTab === 'amnis' }]} onclick={() => (drawerTab = 'amnis')}>
           <Icon name="router" size={13} />
           {app.t('tab_amnis')}
         </button>
@@ -315,7 +315,7 @@
         <div class="card stack" style="background:var(--bg-elevated)">
           <div class="row-between">
             <strong style="font-size:13px">{app.t('delivery_link')}</strong>
-            <span class="badge" class:badge-ok={share.active}>{share.active ? 'active' : 'none'}</span>
+            <span class={['badge', { 'badge-ok': share.active }]}>{share.active ? 'active' : 'none'}</span>
           </div>
           {#if isPrivateDelivery}
             <div class="alert-warn">

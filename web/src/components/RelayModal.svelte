@@ -121,10 +121,10 @@
 <ModalSheet {open} title={app.t('add_relay')} {onclose}>
   <div class="stack" style="gap:14px">
     <div class="seg-control">
-      <button type="button" class="seg-option" class:active={mode === 'relay'} onclick={() => { mode = 'relay'; scriptText = ''; }}>
+      <button type="button" class={['seg-option', { active: mode === 'relay' }]} onclick={() => { mode = 'relay'; scriptText = ''; }}>
         {app.t('mode_l4_relay')}
       </button>
-      <button type="button" class="seg-option" class:active={mode === 'smart_entry'} onclick={() => { mode = 'smart_entry'; scriptText = ''; }}>
+      <button type="button" class={['seg-option', { active: mode === 'smart_entry' }]} onclick={() => { mode = 'smart_entry'; scriptText = ''; }}>
         {app.t('mode_smart_entry')}
       </button>
     </div>
@@ -205,8 +205,7 @@
             {#each ulmCatalog as item (item.id)}
               <button
                 type="button"
-                class="pill"
-                class:active={selectedLists.includes(item.id)}
+                class={['pill', { active: selectedLists.includes(item.id) }]}
                 onclick={() => toggleList(item.id)}
               >
                 {item.label}
