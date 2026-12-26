@@ -4,6 +4,7 @@
   import { app } from '../lib/store.svelte';
   import type { AuditLog, BackupFileInfo, BackupManifest, FleetEvent } from '../lib/types';
   import Icon from './Icon.svelte';
+  import SettingsS3Backup from './SettingsS3Backup.svelte';
 
   interface Props {
     mode: 'maintenance' | 'audit';
@@ -226,6 +227,9 @@
       </div>
     </div>
 
+    <!-- S3-Compatible Off-Site Backups -->
+    <SettingsS3Backup onuploaded={() => void load()} />
+
     <!-- Local Backups History -->
     {#if backups.length > 0}
       <div class="card stack" style="gap:10px">
@@ -255,7 +259,7 @@
                 <tr>
                   <td class="mono" style="font-size:12px">{b.name}</td>
                   <td>
-                    <span class="badge" class:badge-ok={b.encrypted} class:badge-warn={!b.encrypted}>
+                    <span class={['badge', { 'badge-ok': b.encrypted, 'badge-warn': !b.encrypted }]}>
                       {b.encrypted ? 'AES-256-GCM' : 'Plain'}
                     </span>
                   </td>
@@ -307,7 +311,7 @@
               {#each events as ev (ev.id)}
                 <tr>
                   <td>
-                    <span class="badge" class:badge-ok={ev.severity === 'info'} class:badge-warn={ev.severity === 'warn'} class:badge-err={ev.severity === 'crit'}>
+                    <span class={['badge', { 'badge-ok': ev.severity === 'info', 'badge-warn': ev.severity === 'warn', 'badge-err': ev.severity === 'crit' }]}>
                       {ev.severity}
                     </span>
                   </td>

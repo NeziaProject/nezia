@@ -425,6 +425,31 @@ export interface BackupManifest {
   users_count?: number;
 }
 
+export interface S3BackupSettings {
+  enabled: boolean;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  prefix: string;
+  access_key_id: string;
+  has_secret_key: boolean;
+  path_style: boolean;
+  schedule: 'off' | 'daily' | 'weekly';
+  keep_last: number;
+  has_passphrase: boolean;
+  last_at?: string;
+  last_key?: string;
+  last_error?: string;
+}
+
+export interface S3BackupUploadResult {
+  key: string;
+  filename: string;
+  size_bytes: number;
+  encrypted: boolean;
+  pruned: number;
+}
+
 export interface DomainSettings {
   active_domain: string;
   configured_domain: string;
@@ -459,6 +484,10 @@ export interface SystemUpdatesResponse {
     current_version: string;
     latest_version?: string;
     update_available: boolean;
+    can_ota?: boolean;
+    ota_node_name?: string;
+    upgrade_pending?: string;
+    upgrade_error?: string;
     release_url?: string;
     published_at?: string;
     notes?: string;

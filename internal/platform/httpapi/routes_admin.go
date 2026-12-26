@@ -43,8 +43,13 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/maintenance/backup/export", s.requireAdmin(s.handleExportBackup))
 	mux.HandleFunc("POST /api/v1/maintenance/backup/verify", s.requireAdmin(s.handleVerifyBackup))
 	mux.HandleFunc("POST /api/v1/maintenance/backup/restore", s.requireAdmin(s.handleRestoreBackup))
+	mux.HandleFunc("GET /api/v1/maintenance/s3", s.requireAdmin(s.handleGetS3Backup))
+	mux.HandleFunc("PUT /api/v1/maintenance/s3", s.requireAdmin(s.handlePutS3Backup))
+	mux.HandleFunc("POST /api/v1/maintenance/s3/test", s.requireAdmin(s.handleTestS3Backup))
+	mux.HandleFunc("POST /api/v1/maintenance/s3/upload", s.requireAdmin(s.handleUploadS3Backup))
 	mux.HandleFunc("GET /api/v1/system/updates", s.requireAdmin(s.handleSystemUpdates))
 	mux.HandleFunc("POST /api/v1/system/updates/check", s.requireAdmin(s.handleSystemUpdatesCheck))
+	mux.HandleFunc("POST /api/v1/system/updates/upgrade-control-plane", s.requireAdmin(s.handleUpgradeControlPlane))
 }
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {

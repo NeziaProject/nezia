@@ -188,8 +188,10 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 
+	s.fleet.ReconcileCompletedCPUpgrade(ctx)
 	go s.fleet.RunWatchdog(ctx, 30*time.Second)
 	go s.runReleaseNotifier(ctx)
+	go s.runS3BackupLoop(ctx)
 
 	var runErr error
 	select {

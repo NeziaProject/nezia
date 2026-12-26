@@ -18,6 +18,8 @@ import (
 var sensitiveSettingKeys = map[string]bool{
 	"telegram_bot_token":         true,
 	"telegram_backup_passphrase": true,
+	"s3_backup_secret_key":       true,
+	"s3_backup_passphrase":       true,
 	"plugin_secret":              true,
 }
 

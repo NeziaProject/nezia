@@ -19,6 +19,8 @@ import type {
   PeerDetailResponse,
   PeerShareInfo,
   RelayForward,
+  S3BackupSettings,
+  S3BackupUploadResult,
   SSHProbeResult,
   SystemUpdatesResponse,
   Ticket,
@@ -322,6 +324,31 @@ export const api = {
   botStatus: () => request<BotStatus>('/api/v1/bot/status'),
   backupNow: () => request<{ backup: string }>('/api/v1/maintenance/backup', { method: 'POST' }),
   listBackups: () => request<{ backups: BackupFileInfo[] }>('/api/v1/maintenance/backups'),
+  getS3Backup: () => request<S3BackupSettings>('/api/v1/maintenance/s3'),
+  updateS3Backup: (body: {
+    enabled: boolean;
+    endpoint: string;
+    region: string;
+    bucket: string;
+    prefix: string;
+    access_key_id: string;
+    secret_access_key?: string;
+    path_style: boolean;
+    schedule: 'off' | 'daily' | 'weekly';
+    keep_last: number;
+    passphrase?: string;
+    clear_passphrase?: boolean;
+  }) => request<S3BackupSettings>('/api/v1/maintenance/s3', { method: 'PUT', body }),
+  testS3Backup: (body?: {
+    endpoint?: string;
+    region?: string;
+    bucket?: string;
+    prefix?: string;
+    access_key_id?: string;
+    secret_access_key?: string;
+    path_style?: boolean;
+  }) => request<{ ok: boolean; bucket: string }>('/api/v1/maintenance/s3/test', { method: 'POST', body: body ?? {} }),
+  uploadS3Backup: () => request<S3BackupUploadResult>('/api/v1/maintenance/s3/upload', { method: 'POST' }),
   deleteBackup: (name: string) =>
     request<{ ok: boolean }>(`/api/v1/maintenance/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   exportBackup: async (passphrase: string): Promise<{ blob: Blob; filename: string }> => {
@@ -382,4 +409,9 @@ export const api = {
   },
   systemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates'),
   checkSystemUpdates: () => request<SystemUpdatesResponse>('/api/v1/system/updates/check', { method: 'POST' }),
+  upgradeControlPlane: (version = '') =>
+    request<{ node_id: string; node_name: string; target_version: string; desired_generation: number }>(
+      '/api/v1/system/updates/upgrade-control-plane',
+      { method: 'POST', body: version ? { version } : {} }
+    ),
 };

@@ -35,7 +35,9 @@
     | 'bot'
     | 'bar-chart'
     | 'link'
-    | 'terminal';
+    | 'terminal'
+    | 'cloud'
+    | 'upload';
 
   interface Props {
     name: IconName;
@@ -178,6 +180,12 @@
   {:else if name === 'terminal'}
     <polyline points="4 17 10 11 4 5" />
     <line x1="12" x2="20" y1="19" y2="19" />
+  {:else if name === 'cloud'}
+    <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+  {:else if name === 'upload'}
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="17 8 12 3 7 8" />
+    <line x1="12" x2="12" y1="3" y2="15" />
   {/if}
 </svg>
 
