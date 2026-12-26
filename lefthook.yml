@@ -1,4 +1,4 @@
-# Lefthook: Local Pre-Commit Shield for Nezia 2.0 (aligned with Amnis)
+# Lefthook: 3-stage Quality & Security Shield for Nezia 2.0
 
 pre-commit:
   parallel: false
@@ -19,24 +19,34 @@ pre-commit:
           fi
         done
 
-    vulncheck:
-      tags: security
-      run: govulncheck ./...
-
-    lint:
-      tags: quality
-      glob: "*.go"
-      run: golangci-lint run --fix ./...
-
-    test:
-      tags: quality
-      glob: "*.go"
-      run: go test -race -timeout 60s ./...
-
     gofumpt:
       tags: style
       glob: "*.go"
       run: gofumpt -l -w {staged_files} && git add {staged_files}
+
+    lint:
+      tags: quality
+      glob: "*.go"
+      run: golangci-lint run ./...
+
+    granularity:
+      tags: quality
+      glob: "*.go"
+      run: bash scripts/check-granularity.sh
+
+    shellcheck:
+      tags: quality
+      glob: "*.sh"
+      run: |
+        for f in {staged_files}; do
+          bash -n "$f"
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck "$f"; fi
+        done
+
+    test-short:
+      tags: quality
+      glob: "*.go"
+      run: go test -short -timeout 60s ./...
 
     goreleaser-check:
       tags: config
@@ -46,10 +56,31 @@ pre-commit:
           goreleaser check -f "$f"
         done
 
-    go-mod:
-      tags: deps
-      glob: "go.mod"
+commit-msg:
+  commands:
+    conventional-commit:
       run: |
-        go mod tidy
-        git add go.mod
-        if [ -f go.sum ]; then git add go.sum; fi
+        msg="$(head -n1 {1})"
+        if ! printf '%s\n' "$msg" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+'; then
+          echo "ERROR: commit message must follow Conventional Commits (e.g. feat(tgbot): ...)"
+          exit 1
+        fi
+
+pre-push:
+  parallel: false
+  commands:
+    mod-check:
+      tags: deps
+      run: go mod verify && go mod tidy -diff
+
+    vulncheck:
+      tags: security
+      run: govulncheck ./...
+
+    test-race:
+      tags: quality
+      run: go test -race -count=1 ./...
+
+    cross-check:
+      tags: build
+      run: task cross-check

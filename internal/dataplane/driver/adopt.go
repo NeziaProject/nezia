@@ -56,16 +56,16 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 		cur = nil
 	}
 
-	for _, raw := range strings.Split(confText, "\n") {
+	for raw := range strings.SplitSeq(confText, "\n") {
 		trimmed := strings.TrimSpace(raw)
-		if strings.HasPrefix(trimmed, "#") {
-			c := strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
+		if after, ok := strings.CutPrefix(trimmed, "#"); ok {
+			c := strings.TrimSpace(after)
 			if c == "" || strings.HasPrefix(c, "-") || strings.HasPrefix(c, "=") {
 				continue
 			}
 			for _, pfx := range []string{"Name =", "Name:", "Client =", "Client:"} {
-				if strings.HasPrefix(c, pfx) {
-					c = strings.TrimSpace(strings.TrimPrefix(c, pfx))
+				if after, ok := strings.CutPrefix(c, pfx); ok {
+					c = strings.TrimSpace(after)
 					break
 				}
 			}
@@ -102,7 +102,7 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 			case "PrivateKey", "PostUp", "PostDown", "PreUp", "PreDown", "Table", "SaveConfig":
 				// Never export server private key or host shell hooks (ADR-0005/0011).
 			case "Address":
-				ip := strings.SplitN(strings.SplitN(v, ",", 2)[0], "/", 2)[0]
+				ip, _, _ := strings.Cut(strings.SplitN(v, ",", 2)[0], "/")
 				parts := strings.Split(strings.TrimSpace(ip), ".")
 				if len(parts) == 4 {
 					subnetPrefix = strings.Join(parts[:3], ".")

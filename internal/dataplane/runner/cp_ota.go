@@ -32,10 +32,10 @@ func detectControlPlaneBinary() string {
 		return ""
 	}
 	if raw, err := os.ReadFile(cpUnitPath); err == nil {
-		for _, line := range strings.Split(string(raw), "\n") {
+		for line := range strings.SplitSeq(string(raw), "\n") {
 			line = strings.TrimSpace(line)
-			if strings.HasPrefix(line, "ExecStart=") {
-				fields := strings.Fields(strings.TrimPrefix(line, "ExecStart="))
+			if after, ok := strings.CutPrefix(line, "ExecStart="); ok {
+				fields := strings.Fields(after)
 				if len(fields) > 0 && filepath.Base(fields[0]) == "nezia" {
 					if _, sErr := os.Stat(fields[0]); sErr == nil {
 						return fields[0]

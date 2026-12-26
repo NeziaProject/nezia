@@ -77,8 +77,8 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 
 	switch cmd {
 	case "/start":
-		if strings.HasPrefix(arg, "weblogin_") {
-			m.handleWebLoginCode(ctx, b, chatID, user, strings.TrimPrefix(arg, "weblogin_"))
+		if after, ok := strings.CutPrefix(arg, "weblogin_"); ok {
+			m.handleWebLoginCode(ctx, b, chatID, user, after)
 			return
 		}
 		m.sendStartAnchor(ctx, b, chatID, user, isAdmin)

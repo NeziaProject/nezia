@@ -55,7 +55,7 @@ func ensureAgentUnitDropIn(ctx context.Context) bool {
 	if _, err := os.Stat(agentUnitPath); err != nil {
 		return false
 	}
-	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o750); err != nil {
 		return false
 	}
 	if cur, err := os.ReadFile(agentOTADropInPath); err == nil && string(cur) == agentOTADropInBody {

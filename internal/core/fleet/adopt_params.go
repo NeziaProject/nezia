@@ -214,7 +214,7 @@ func classifyAdoptedDeviceType(role domain.NodeRole, allowedIPs string) domain.D
 	if role == domain.NodeRoleExit || role == domain.NodeRoleRelay {
 		return domain.DeviceInfra
 	}
-	for _, part := range strings.Split(allowedIPs, ",") {
+	for part := range strings.SplitSeq(allowedIPs, ",") {
 		p := strings.TrimSpace(part)
 		if p != "" && !strings.HasSuffix(p, "/32") && !strings.HasSuffix(p, "/128") {
 			return domain.DeviceInfra

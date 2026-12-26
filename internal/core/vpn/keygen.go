@@ -70,7 +70,7 @@ func AllocateClientIP(subnetPrefix string, usedAllowedIPs []string) (string, err
 
 	occupied := make(map[string]struct{}, len(usedAllowedIPs))
 	for _, entry := range usedAllowedIPs {
-		for _, part := range strings.Split(entry, ",") {
+		for part := range strings.SplitSeq(entry, ",") {
 			ipStr := strings.TrimSpace(strings.SplitN(strings.TrimSpace(part), "/", 2)[0])
 			if ipStr != "" {
 				occupied[ipStr] = struct{}{}

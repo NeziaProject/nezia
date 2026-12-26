@@ -158,13 +158,11 @@ func TestConcurrencyWALAndAtomicTokens(t *testing.T) {
 	var wins atomic.Int32
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if err := db.ConsumeSetupToken(ctx, tokHash, time.Now().UTC()); err == nil {
 				wins.Add(1)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if wins.Load() != 1 {

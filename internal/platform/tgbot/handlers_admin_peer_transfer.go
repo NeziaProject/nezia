@@ -62,8 +62,8 @@ func (m *Manager) finalizeTransferPeer(ctx context.Context, b *bot.Bot, chatID i
 	in := strings.TrimSpace(rawInput)
 	var targetUserID string
 	var targetTGID *int64
-	if strings.HasPrefix(in, "@") {
-		uname := strings.TrimPrefix(in, "@")
+	if after, ok := strings.CutPrefix(in, "@"); ok {
+		uname := after
 		users, _, _ := m.store.ListUsers(ctx, uname, 20, 0)
 		for i := range users {
 			if strings.EqualFold(users[i].Username, uname) {

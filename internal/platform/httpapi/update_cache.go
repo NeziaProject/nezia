@@ -119,8 +119,8 @@ func sanitizeReleaseNotes(raw string) string {
 		if low == "## changelog" || low == "# changelog" || strings.HasPrefix(low, "full changelog:") {
 			continue
 		}
-		if strings.HasPrefix(s, "### ") {
-			out = append(out, strings.TrimPrefix(s, "### ")+":")
+		if after, ok := strings.CutPrefix(s, "### "); ok {
+			out = append(out, after+":")
 			continue
 		}
 		if strings.HasPrefix(s, "## ") {

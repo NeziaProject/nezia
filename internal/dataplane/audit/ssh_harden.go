@@ -143,7 +143,7 @@ func appendAuthorizedKey(path, key string) (bool, error) {
 }
 
 func applySSHDDropIn(ctx context.Context, spec *agentv1.SSHHardenSpec, h SSHHardenHooks) error {
-	if err := os.MkdirAll(filepath.Dir(h.DropInPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(h.DropInPath), 0o750); err != nil {
 		return fmt.Errorf("create sshd_config.d: %w", err)
 	}
 	prev, prevErr := os.ReadFile(h.DropInPath)

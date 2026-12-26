@@ -21,9 +21,6 @@ import (
 	"github.com/NeziaProject/nezia/internal/platform/tgbot"
 )
 
-func strPtr(s string) *string { return &s }
-func i64Ptr(v int64) *int64   { return &v }
-
 func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecret, agentTok, deliveryTok string) {
 	t.Helper()
 	adminPass = "StrongV1AdminPassword!"
@@ -64,19 +61,19 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 		Users: []V1User{
 			{
 				InstallationUUID: "11111111-1111-4111-8111-111111111111",
-				APIKeyHash:       strPtr(auth.HashToken("user-api-key")),
+				APIKeyHash:       new(auth.HashToken("user-api-key")),
 				TelegramID:       10001,
-				Username:         strPtr("alice"),
-				FirstName:        strPtr("Alice"),
-				LastName:         strPtr("Example"),
+				Username:         new("alice"),
+				FirstName:        new("Alice"),
+				LastName:         new("Example"),
 				RegisteredAt:     &ts1,
 				IsAdmin:          true,
 			},
 			{
 				InstallationUUID: "", // triggers deterministic UUID fallback
 				TelegramID:       10002,
-				Username:         strPtr("bob"),
-				FirstName:        strPtr("Bob"),
+				Username:         new("bob"),
+				FirstName:        new("Bob"),
 				RegisteredAt:     &ts2,
 			},
 		},
@@ -85,8 +82,8 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 				ID:           1,
 				Username:     "admin",
 				PasswordHash: pwHash,
-				TelegramID:   i64Ptr(10001),
-				TOTPSecret:   strPtr(totpSecret),
+				TelegramID:   new(int64(10001)),
+				TOTPSecret:   new(totpSecret),
 				IsActive:     true,
 				CreatedAt:    &ts1,
 				LastLoginAt:  &ts3,
@@ -104,15 +101,15 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 				ID:                 1,
 				Name:               "entry-1",
 				Role:               "entry",
-				Endpoint:           strPtr("198.51.100.10:5559"),
+				Endpoint:           new("198.51.100.10:5559"),
 				Status:             "active",
-				Health:             strPtr("healthy"),
+				Health:             new("healthy"),
 				CreatedAt:          &ts1,
 				DesiredGeneration:  14,
 				ReportedGeneration: 14,
-				AgentVersion:       strPtr("0.10.0"),
+				AgentVersion:       new("0.10.0"),
 				PollInterval:       30,
-				AgentTokenHash:     strPtr(auth.HashToken(agentTok)),
+				AgentTokenHash:     new(auth.HashToken(agentTok)),
 				AWGServerConfig:    json.RawMessage(`{"container":"host","tool":"awg","config_path":"/etc/amnezia/amneziawg/awg-clients.conf","listen_port":5559}`),
 				AWGClientParams:    json.RawMessage(`{"host":"198.51.100.10","port":"5559","public_key":"` + srvKP.PublicKey + `","subnet_prefix":"10.8.1","s1":41}`),
 				LastAudit:          json.RawMessage(`{"score":"optimal","instances":[{"name":"awg-clients","runtime":"host-kernel","protocol":"3.1-mode-a","listen_port":5559,"peers_count":1,"rx_bytes":100,"tx_bytes":200}]}`),
@@ -122,9 +119,9 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 				ID:             2,
 				Name:           "ru-relay-1",
 				Role:           "relay",
-				Endpoint:       strPtr("203.0.113.20"),
+				Endpoint:       new("203.0.113.20"),
 				Status:         "active",
-				AgentTokenHash: strPtr(auth.HashToken("relay-token")),
+				AgentTokenHash: new(auth.HashToken("relay-token")),
 				CreatedAt:      &ts1,
 			},
 		},
@@ -132,17 +129,17 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 			{
 				ID:                10,
 				UserID:            10001,
-				UserUUID:          strPtr("11111111-1111-4111-8111-111111111111"),
-				NodeID:            i64Ptr(1),
+				UserUUID:          new("11111111-1111-4111-8111-111111111111"),
+				NodeID:            new(int64(1)),
 				ClientID:          kp.PublicKey,
 				ProfileName:       "alice-default",
-				CustomName:        strPtr("Alice Phone"),
-				VPNURI:            strPtr(vpnURI),
+				CustomName:        new("Alice Phone"),
+				VPNURI:            new(vpnURI),
 				Status:            "active",
-				PublicKey:         strPtr(kp.PublicKey),
-				PresharedKey:      strPtr(psk),
-				AllowedIPs:        strPtr("10.8.1.2/32"),
-				PendingGeneration: i64Ptr(14),
+				PublicKey:         new(kp.PublicKey),
+				PresharedKey:      new(psk),
+				AllowedIPs:        new("10.8.1.2/32"),
+				PendingGeneration: new(int64(14)),
 				TrafficRx:         987654321,
 				TrafficTx:         123456789,
 				LastRxCount:       5000,
@@ -164,7 +161,7 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 		RelayForwards: []V1RelayForward{
 			{
 				ID:           5,
-				RelayNodeID:  i64Ptr(2),
+				RelayNodeID:  new(int64(2)),
 				TargetNodeID: 1,
 				Protocol:     "udp",
 				ListenHost:   "203.0.113.20",
@@ -184,10 +181,10 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 			},
 		},
 		VPNRequests: []V1VPNRequest{
-			{ID: 7, UserID: 10002, Protocol: "amnezia-awg", RequestedName: strPtr("Bob Laptop"), Status: "completed", RequestedAt: &ts2},
+			{ID: 7, UserID: 10002, Protocol: "amnezia-awg", RequestedName: new("Bob Laptop"), Status: "completed", RequestedAt: &ts2},
 		},
 		Tickets: []V1Ticket{
-			{ID: 8, UserID: 10002, Topic: "Need help", Category: strPtr("connection"), Status: "pending", CreatedAt: &ts2},
+			{ID: 8, UserID: 10002, Topic: "Need help", Category: new("connection"), Status: "pending", CreatedAt: &ts2},
 		},
 		TicketMessages: []V1TicketMessage{
 			{ID: 81, TicketID: 8, SenderID: 10002, Text: "Cannot connect", CreatedAt: &ts2},
@@ -199,7 +196,7 @@ func buildSampleV1Snapshot(t *testing.T) (snap *V1Snapshot, adminPass, totpSecre
 			{ID: 3, ConfigID: 10, UserID: 10001, RxBytes: 500, TxBytes: 600, CapturedAt: &ts3},
 		},
 		AuditLogs: []V1AuditLog{
-			{ID: 1, AdminID: 10001, Action: "create_config", TargetID: strPtr("10"), Details: json.RawMessage(`{"via":"bot"}`), CreatedAt: &ts1},
+			{ID: 1, AdminID: 10001, Action: "create_config", TargetID: new("10"), Details: json.RawMessage(`{"via":"bot"}`), CreatedAt: &ts1},
 		},
 		SystemSettings: []V1SystemSetting{
 			{Key: "autopilot_enabled", Value: "true"},

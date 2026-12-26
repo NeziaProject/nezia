@@ -63,8 +63,8 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 
 	endpoint := strings.TrimSpace(cfg.Endpoint)
 	baseURL := strings.TrimRight(endpoint, "/")
-	if strings.HasPrefix(endpoint, "unix://") {
-		sockPath := strings.TrimPrefix(endpoint, "unix://")
+	if after, ok := strings.CutPrefix(endpoint, "unix://"); ok {
+		sockPath := after
 		tr.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
 			var d net.Dialer
 			return d.DialContext(ctx, "unix", sockPath)

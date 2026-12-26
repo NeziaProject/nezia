@@ -139,7 +139,7 @@ func ParsePeerBlocks(conf string) (ifaceBlock string, peers []agentv1.Peer) {
 		}
 		cur = nil
 	}
-	for _, raw := range strings.Split(conf[idx:], "\n") {
+	for raw := range strings.SplitSeq(conf[idx:], "\n") {
 		line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
 		if line == "" {
 			continue

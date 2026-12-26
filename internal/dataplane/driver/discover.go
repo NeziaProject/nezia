@@ -35,7 +35,7 @@ func discoverDockerAdopted(ctx context.Context) []agentv1.AdoptedInstance {
 		return nil
 	}
 	var out []agentv1.AdoptedInstance
-	for _, cname := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+	for cname := range strings.SplitSeq(strings.TrimSpace(string(raw)), "\n") {
 		cname = strings.TrimSpace(cname)
 		switch cname {
 		case "nezia-awg", "amnezia-awg3", "amnezia-awg2", "amnezia-awg":

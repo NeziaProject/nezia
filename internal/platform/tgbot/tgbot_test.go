@@ -207,8 +207,7 @@ func TestManagerLiveReloadAndTokenRedaction(t *testing.T) {
 	t.Parallel()
 	db, sealer, bus, tg, logBuf := newTestEnv(t)
 	log := logger.New(logBuf, "debug", "tgbot-test")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	mgr := tgbot.NewManager(db, sealer, nil, nil, bus, log,
 		tgbot.WithServerURL(tg.srv.URL),
@@ -265,8 +264,7 @@ func TestUserRequestApproveProvisionConfigAndAlerts(t *testing.T) {
 	t.Parallel()
 	db, sealer, bus, tg, logBuf := newTestEnv(t)
 	log := logger.New(logBuf, "info", "tgbot-test")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	// Seed active standalone AWG 3.1 node with RFC 5737 endpoint
 	srvKP, err := vpn.GenerateKeyPair()
@@ -412,8 +410,7 @@ func TestWebOTPAntiCSRFAndEndToEndHTTPExchange(t *testing.T) {
 	t.Parallel()
 	db, sealer, bus, tg, logBuf := newTestEnv(t)
 	log := logger.New(logBuf, "info", "tgbot-otp-test")
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	configureBot(t, db, sealer, true, "333444:TEST_OTP_TOKEN_1234567890", "")
 	mgr := tgbot.NewManager(db, sealer, nil, nil, bus, log,
@@ -570,15 +567,15 @@ func TestWebOTPAntiCSRFAndEndToEndHTTPExchange(t *testing.T) {
 	}
 	_ = putResp.Body.Close()
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if !mgr.Status().Running {
-			break
+	deadline := time.After(3 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for mgr.Status().Running {
+		select {
+		case <-deadline:
+			t.Fatalf("expected bot stopped asynchronously via SetBotReloadHook after PUT /api/v1/settings")
+		case <-tick.C:
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if mgr.Status().Running {
-		t.Fatalf("expected bot stopped asynchronously via SetBotReloadHook after PUT /api/v1/settings")
 	}
 }
 

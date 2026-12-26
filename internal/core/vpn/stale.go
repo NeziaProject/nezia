@@ -139,3 +139,13 @@ func nodePrimaryInterfaceName(raw json.RawMessage) string {
 	}
 	return ""
 }
+
+// HasIOSDoubleDash detects Base64url "--" which iOS/macOS smart punctuation can corrupt on paste.
+func HasIOSDoubleDash(vpnURI string) bool {
+	return strings.Contains(vpnURI, "--")
+}
+
+// FitsSingleQR reports whether vpnURI fits within a single QR v40 binary payload (ADR-0009).
+func FitsSingleQR(vpnURI string) bool {
+	return vpnURI != "" && len(vpnURI) <= MaxSingleQRBytes
+}

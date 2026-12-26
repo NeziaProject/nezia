@@ -151,16 +151,14 @@ func (s *Server) Run(ctx context.Context) error {
 			IdleTimeout:       90 * time.Second,
 		}
 		servers = append(servers, srv)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if s.log != nil {
 				s.log.Info("listener started", "contour", name, "addr", ln.Addr().String())
 			}
 			if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				errCh <- fmt.Errorf("%s listener: %w", name, err)
 			}
-		}()
+		})
 	}
 
 	// 1. Always-on loopback listener (ssh -L & nezia-helper)

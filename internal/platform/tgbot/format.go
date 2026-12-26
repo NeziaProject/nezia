@@ -36,10 +36,7 @@ func formatRelativeTime(lang string, t *time.Time, now time.Time) string {
 	if t == nil || t.IsZero() {
 		return tr(lang, "never")
 	}
-	d := now.Sub(*t)
-	if d < 0 {
-		d = 0
-	}
+	d := max(now.Sub(*t), 0)
 	isRU := normalizeLang(lang) == langRU
 	switch {
 	case d < time.Minute:

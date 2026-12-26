@@ -70,15 +70,15 @@ func VerifyPassword(plain, encoded string) (bool, error) {
 		return false, ErrInvalidHash
 	}
 	expected, err := base64.RawStdEncoding.DecodeString(parts[5])
-	if err != nil || len(expected) == 0 {
+	if err != nil || len(expected) == 0 || len(expected) > 1024 {
 		return false, ErrInvalidHash
 	}
-	derived := argon2.IDKey([]byte(plain), salt, iter, mem, threads, uint32(len(expected)))
+	derived := argon2.IDKey([]byte(plain), salt, iter, mem, threads, uint32(len(expected))) //nolint:gosec // length bounded to <= 1024 above
 	return subtle.ConstantTimeCompare(derived, expected) == 1, nil
 }
 
 func parseArgonParams(raw string) (mem, iter uint32, threads uint8, err error) {
-	for _, kv := range strings.Split(raw, ",") {
+	for kv := range strings.SplitSeq(raw, ",") {
 		k, v, ok := strings.Cut(kv, "=")
 		if !ok {
 			return 0, 0, 0, ErrInvalidHash

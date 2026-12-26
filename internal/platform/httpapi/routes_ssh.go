@@ -192,7 +192,7 @@ func parseProbeOutput(raw string) *SSHProbeResult {
 		AmneziaContainers: []string{},
 		HostAWGInterfaces: []string{},
 	}
-	for _, line := range strings.Split(raw, "\n") {
+	for line := range strings.SplitSeq(raw, "\n") {
 		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
 		if !ok {
 			continue

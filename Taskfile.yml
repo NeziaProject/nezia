@@ -19,10 +19,56 @@ tasks:
       - task: lint
       - task: test
 
+  ci:
+    desc: Run full local CI quality, security, build, and smoke gates
+    cmds:
+      - task: fmt:check
+      - task: mod:check
+      - task: lint
+      - task: lint:granularity
+      - task: lint:scripts
+      - task: test
+      - task: vulncheck
+      - task: build
+      - task: smoke
+      - task: cross-check
+
   lint:
     desc: Run golangci-lint v2 across the repository
     cmds:
       - golangci-lint run ./...
+
+  lint:granularity:
+    desc: Verify every non-test Go file is <= 250 lines
+    cmds:
+      - bash scripts/check-granularity.sh
+
+  lint:scripts:
+    desc: Syntax-check and shellcheck all shell scripts
+    cmds:
+      - |
+        for f in scripts/*.sh deploy/bootstrap/*.sh; do
+          [ -f "$f" ] || continue
+          bash -n "$f"
+          if command -v shellcheck >/dev/null 2>&1; then shellcheck "$f"; fi
+        done
+
+  fmt:check:
+    desc: Verify Go files are formatted with gofumpt
+    cmds:
+      - |
+        unformatted="$(gofumpt -l .)"
+        if [ -n "$unformatted" ]; then
+          echo "Unformatted Go files:"
+          echo "$unformatted"
+          exit 1
+        fi
+
+  mod:check:
+    desc: Verify go.mod and go.sum integrity without drift
+    cmds:
+      - go mod verify
+      - go mod tidy -diff
 
   test:
     desc: Run unit, race, and AST architecture meta tests
@@ -42,8 +88,18 @@ tasks:
   build:
     desc: Build both nezia and nezia-agent statically (CGO_ENABLED=0)
     cmds:
-      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/nezia ./cmd/nezia
-      - CGO_ENABLED=0 go build -trimpath -ldflags "{{.LDFLAGS}}" -o bin/nezia-agent ./cmd/nezia-agent
+      - CGO_ENABLED=0 go build -trimpath -tags=netgo,osusergo -ldflags "{{.LDFLAGS}}" -o bin/nezia ./cmd/nezia
+      - CGO_ENABLED=0 go build -trimpath -tags=netgo,osusergo -ldflags "{{.LDFLAGS}}" -o bin/nezia-agent ./cmd/nezia-agent
+
+  smoke:
+    desc: Run hermetic static binary smoke checks
+    cmds:
+      - bash scripts/smoke-binary.sh bin
+
+  release:check:
+    desc: Validate GoReleaser v2 configuration
+    cmds:
+      - goreleaser check -f .goreleaser.yaml
 
   cross-check:
     desc: Cross-compile sanity check for linux/amd64 and linux/arm64

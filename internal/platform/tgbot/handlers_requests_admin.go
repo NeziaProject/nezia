@@ -21,8 +21,8 @@ func (m *Manager) handleAdminRequestViewCallback(ctx context.Context, b *bot.Bot
 		m.showAdminRequests(ctx, b, cb.chatID, cb.msgID, admin)
 		return
 	}
-	if strings.HasPrefix(data, "adm:req:") {
-		m.showAdminRequestCard(ctx, b, cb.chatID, cb.msgID, admin, strings.TrimPrefix(data, "adm:req:"))
+	if after, ok := strings.CutPrefix(data, "adm:req:"); ok {
+		m.showAdminRequestCard(ctx, b, cb.chatID, cb.msgID, admin, after)
 	}
 }
 

@@ -95,8 +95,7 @@ func TestBotIdentityContract(t *testing.T) {
 func TestBot20UXSubNonRotationEmergencyExitAndAdminParity(t *testing.T) {
 	t.Parallel()
 	db, sealer, bus, tg, _ := newTestEnv(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	node := &domain.Node{
 		Name:           "nl-main",

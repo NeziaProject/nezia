@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -77,8 +76,13 @@ func TestDomainSettingsAPIApplyAndRestart(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 
 	srv := New(&Config{MTLSAddr: "198.51.100.42:8443"}, db, nil, nil, nil)
-	var restarted atomic.Bool
-	srv.SetRestartHook(func() { restarted.Store(true) })
+	restarted := make(chan struct{}, 1)
+	srv.SetRestartHook(func() {
+		select {
+		case restarted <- struct{}{}:
+		default:
+		}
+	})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 
@@ -130,8 +134,9 @@ func TestDomainSettingsAPIApplyAndRestart(t *testing.T) {
 	if pubURL == nil || pubURL.Value != "https://myvpn.dedyn.io" {
 		t.Fatalf("expected public_base_url auto-updated, got %+v", pubURL)
 	}
-	time.Sleep(450 * time.Millisecond)
-	if !restarted.Load() {
+	select {
+	case <-restarted:
+	case <-time.After(2 * time.Second):
 		t.Fatal("expected restart hook to be triggered")
 	}
 }

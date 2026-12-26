@@ -82,13 +82,7 @@ func (s *Server) handlePutS3Backup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "schedule must be off, daily, or weekly")
 		return
 	}
-	keep := req.KeepLast
-	if keep < 0 {
-		keep = 0
-	}
-	if keep > 365 {
-		keep = 365
-	}
+	keep := min(max(req.KeepLast, 0), 365)
 	enabled := req.Enabled != nil && *req.Enabled
 	pathStyle := req.PathStyle != nil && *req.PathStyle
 

@@ -22,6 +22,8 @@ func TestS3ClientSigV4UploadListPrune(t *testing.T) {
 	var mu sync.Mutex
 	objects := map[string][]byte{}
 	modTimes := map[string]time.Time{}
+	baseMod := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	var seq int
 	var seenAuth []string
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +57,8 @@ func TestS3ClientSigV4UploadListPrune(t *testing.T) {
 				return
 			}
 			objects[key] = raw
-			modTimes[key] = time.Now().UTC()
+			seq++
+			modTimes[key] = baseMod.Add(time.Duration(seq) * time.Second)
 			w.WriteHeader(http.StatusOK)
 		case http.MethodGet:
 			prefix := r.URL.Query().Get("prefix")
@@ -122,12 +125,10 @@ func TestS3ClientSigV4UploadListPrune(t *testing.T) {
 	if err != nil || k1 != "prod/cp/nezia-backup-20261224-010000.nezia-backup.enc" || p1 != 0 {
 		t.Fatalf("upload 1 failed: key=%q pruned=%d err=%v", k1, p1, err)
 	}
-	time.Sleep(5 * time.Millisecond)
 	_, p2, err := cli.UploadAndPrune(ctx, "nezia-backup-20261225-010000.nezia-backup.enc", []byte("enc-2"), 2)
 	if err != nil || p2 != 0 {
 		t.Fatalf("upload 2 failed: pruned=%d err=%v", p2, err)
 	}
-	time.Sleep(5 * time.Millisecond)
 	_, p3, err := cli.UploadAndPrune(ctx, "nezia-backup-20261226-010000.nezia-backup.enc", []byte("enc-3"), 2)
 	if err != nil || p3 != 1 {
 		t.Fatalf("upload 3 expected 1 pruned: pruned=%d err=%v", p3, err)

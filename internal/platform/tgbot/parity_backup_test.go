@@ -4,7 +4,6 @@
 package tgbot_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -23,8 +22,7 @@ import (
 
 func TestBotAdminFleetPeerOpsQRAndScheduledEncryptedBackup(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	dataDir := t.TempDir()
 	backupDir := filepath.Join(dataDir, "backups")
@@ -96,12 +94,15 @@ func TestBotAdminFleetPeerOpsQRAndScheduledEncryptedBackup(t *testing.T) {
 	mgr.Start(ctx)
 	t.Cleanup(mgr.Stop)
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && !mgr.Status().Running {
-		time.Sleep(15 * time.Millisecond)
-	}
-	if !mgr.Status().Running {
-		t.Fatalf("bot failed to start: %+v", mgr.Status())
+	deadline := time.After(3 * time.Second)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for !mgr.Status().Running {
+		select {
+		case <-deadline:
+			t.Fatalf("bot failed to start: %+v", mgr.Status())
+		case <-tick.C:
+		}
 	}
 
 	waitSubstr := func(method, substr string) {

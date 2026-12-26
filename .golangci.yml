@@ -18,14 +18,18 @@ linters:
     - bidichk
     - bodyclose
     - copyloopvar
+    - depguard
     - durationcheck
     - errname
     - errorlint
+    - fatcontext
     - gocritic
     - goconst
     - gocyclo
+    - gosec
     - importas
     - makezero
+    - modernize
     - nilnil
     - noctx
     - perfsprint
@@ -33,6 +37,7 @@ linters:
     - predeclared
     - reassign
     - revive
+    - sloglint
     - sqlclosecheck
     - tparallel
     - unconvert
@@ -40,9 +45,33 @@ linters:
     - usestdlibvars
     - whitespace
   settings:
+    depguard:
+      rules:
+        core_dip:
+          files:
+            - "**/internal/core/**/*.go"
+            - "!$test"
+          deny:
+            - pkg: "github.com/NeziaProject/nezia/internal/platform"
+              desc: "Clean Architecture DIP: internal/core must not import internal/platform"
+            - pkg: "github.com/NeziaProject/nezia/internal/dataplane"
+              desc: "Clean Architecture DIP: internal/core must not import internal/dataplane"
+            - pkg: "net/http"
+              desc: "Clean Architecture DIP: internal/core must not import net/http"
+            - pkg: "database/sql"
+              desc: "Clean Architecture DIP: internal/core must not import database/sql"
     govet:
       enable:
         - shadow
+    gosec:
+      excludes:
+        - G104
+        - G304
+        - G306
+        - G703
+        - G705
+    sloglint:
+      no-mixed-args: true
     staticcheck:
       checks:
         - all
@@ -78,9 +107,22 @@ linters:
           - noctx
           - prealloc
           - perfsprint
+          - gosec
       - path: internal/testutil/
         linters:
           - revive
+      - path: internal/(cli|dataplane)/
+        linters:
+          - gosec
+        text: "G(122|204|302)"
+      - path: internal/platform/sqlite/
+        linters:
+          - gosec
+        text: "G202"
+      - path: internal/platform/(httpapi|pgmigrate|tgbot)/
+        linters:
+          - gosec
+        text: "G(101|102|118|124|302)"
 
 formatters:
   enable:
