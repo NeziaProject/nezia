@@ -61,7 +61,8 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 
 | Method & Path | Purpose |
 | :--- | :--- |
-| `GET /api/v1/nodes`, `GET /api/v1/nodes/{id}` | Lists fleet nodes with live telemetry, discovered interfaces, and D-47/AWG security audit score. |
+| `GET /api/v1/nodes`, `GET /api/v1/nodes/{id}` | Lists fleet nodes with live telemetry, discovered interfaces, `is_control_plane`, `peer_count`, and D-47/AWG security audit score. |
+| `DELETE /api/v1/nodes/{id}` | Deletes a secondary fleet node (returns `409 Conflict` for the active primary Control Plane node). |
 | `POST /api/v1/nodes/enrol` | Registers a pull-only fleet node and issues/rotates its mTLS agent token. |
 | `POST /api/v1/nodes/ssh/probe` | Read-only TOFU SSH probe capturing host fingerprint, OS/kernel/RAM, and existing VPN containers. |
 | `POST /api/v1/nodes/ssh/bootstrap` | One-shot pinned SSH installation of `nezia-agent` (credentials wiped from RAM immediately after dial). |

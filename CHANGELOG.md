@@ -4,6 +4,25 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-26
+
+### Added
+
+- **Telegram Bot 2.0 (Persistent Navigation, Bot API 9.4 Styling & Full Admin Parity):**
+  - Added persistent role-aware `ReplyKeyboardMarkup` (`resize_keyboard`, `is_persistent`, single primary CTA, zero danger buttons): compact 2×2 user keyboard (*My Configs*, *Request VPN*, *VPN Apps*, *Support*) and 3×2 admin keyboard (*My Configs*, *All Peers*, *Servers*, *Users*, *Inbox*, *Admin*) tailored for both single-server and multi-node fleets, with emergency-exit priority that aborts any active FSM step when a menu button is tapped.
+  - Added startup `setMyCommands` profile sync (minimal `/start` and `/lang` slash menu) plus `deleteMyCommands` cleanup on admin chat scopes to purge legacy cached command menus while preserving all legacy slash commands as aliases.
+  - Upgraded inline navigation to in-place `editMessageText` cards, native toast confirmations (`answerCallbackQuery`), Bot API 9.4 semantic button styles (`primary` / `success` / `danger`), 1-tap `CopyText` buttons for `/sub` URLs and `amnis` CLI commands (with safe 256-char length guarding and tap-to-copy fallback for long `vpn://` keys), localized relative timestamps, and 60s anti-spam cooldowns on user requests and tickets.
+  - Added full admin WebUI parity in Telegram: live dashboard summary (online peers, monthly traffic excluding `infra`, Top-5 consumers), **Users** management (monthly traffic, config limits, admin role toggle), peer filters (`All` / `Online` / `Paused` / `Infra` / per-node) with pagination, full peer creation wizard (Server → Interface → Device Type → Full/Split tunnel → Name), peer transfer by `@username`, Telegram ID, or user picker, compact **Inbox**, **Updates** view with **1-Click Control Plane OTA** (also attached to `update.available` alerts) and **Upgrade All Agents**, **Upload to S3 Now** alongside Telegram backups, and `backup.s3_failed` failure alerts.
+  - Added `TestBotIdentityContract` enforcing reply keyboard, command menu, locale parity, and canonical emoji invariants.
+- **Safe Node Deletion Protection (WebUI & HTTP API):**
+  - `GET /api/v1/nodes` now reports `is_control_plane` and `peer_count` per node; `DELETE /api/v1/nodes/{id}` now rejects deleting the active primary Control Plane node (`cp_ota_node_id`) with `409 Conflict` and records an audit entry on allowed deletions.
+  - WebUI `NodesPage` now marks the primary Control Plane node with a protected badge (disabling its delete button) and replaces instant 1-click deletion for all other nodes with a confirmation modal showing affected peer/relay counts and requiring typing the exact node name.
+
+### Fixed
+
+- **Non-Destructive `/sub` Inspection in Telegram Bot:** viewing peer details in `/configs` no longer calls `delivery.IssueOrRotate` automatically (preventing accidental invalidation of active `/sub` links synced by Amnis routers); users now see active link status and explicitly issue or confirm-rotate `/sub` links, refresh stale configs without rotating keys, and choose L4 Relay routes when downloading `.conf` files.
+- **Admin Empty Configs Menu & Callback Safety:** fixed `showUserConfigs` dropping admin menu access when an admin had 0 personal peers, and ensured all multi-UUID Telegram callbacks remain strictly within Telegram's 64-byte `callback_data` limit.
+
 ## [1.6.2] - 2026-12-26
 
 ### Fixed
