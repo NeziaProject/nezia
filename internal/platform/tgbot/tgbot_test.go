@@ -340,7 +340,7 @@ func TestUserRequestApproveProvisionConfigAndAlerts(t *testing.T) {
 		t.Fatalf("expected 1 pending request, got %d (err=%v, card=%s)", len(reqs), err, adminCard.Text)
 	}
 
-	// 3. Admin approves -> provisions peer -> user gets /sub/ link + vpn:// key
+	// 3. Admin approves -> provisions peer -> user gets initial /sub/ link + config card with vpn:// action
 	tg.pushUpdate(&models.Update{
 		ID: 4,
 		CallbackQuery: &models.CallbackQuery{
@@ -350,7 +350,10 @@ func TestUserRequestApproveProvisionConfigAndAlerts(t *testing.T) {
 		},
 	})
 	tg.waitCall(t, func(c recordedCall) bool {
-		return c.ChatID == "2002" && strings.Contains(c.Text, "https://vpn.example.test/sub/") && strings.Contains(c.Text, "vpn://")
+		return c.ChatID == "2002" && strings.Contains(c.Text, "https://vpn.example.test/sub/") && strings.Contains(c.ReplyMarkup, "copy_text")
+	})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "2002" && strings.Contains(c.Text, "Amnis Keenetic") && strings.Contains(c.ReplyMarkup, "cfg:uri:")
 	})
 
 	peers, total, err := db.ListPeers(ctx, nil)

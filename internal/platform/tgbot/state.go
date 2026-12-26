@@ -4,6 +4,7 @@
 package tgbot
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -21,35 +22,47 @@ const (
 	stepTransferPeer    stepKind = "transfer_peer"
 	stepAdminCreatePeer stepKind = "admin_create_peer"
 	stepAdminPeerSearch stepKind = "admin_peer_search"
+	stepUserMaxConfigs  stepKind = "user_max_configs"
 )
 
 const (
 	contourBot = "bot"
 	cbAdmMenu  = "adm:menu"
 	cbAdmPeers = "adm:peers"
+	cbAdmUsers = "adm:users"
+	cbAdmInbox = "adm:inbox"
 )
 
-const defaultStateTTL = 15 * time.Minute
+const (
+	defaultStateTTL    = 15 * time.Minute
+	antiSpamCooldown   = 60 * time.Second
+	cooldownActionReq  = "request"
+	cooldownActionTick = "ticket"
+)
 
 type userStep struct {
-	Kind       stepKind
-	DeviceType domain.DeviceType
-	Category   string
-	TargetID   string
-	NodeID     string
-	ExpiresAt  time.Time
+	Kind          stepKind
+	DeviceType    domain.DeviceType
+	InterfaceName string
+	TunnelMode    string
+	Category      string
+	TargetID      string
+	NodeID        string
+	ExpiresAt     time.Time
 }
 
 type stateStore struct {
-	mu    sync.Mutex
-	steps map[int64]userStep
-	ttl   time.Duration
+	mu        sync.Mutex
+	steps     map[int64]userStep
+	cooldowns map[string]time.Time
+	ttl       time.Duration
 }
 
 func newStateStore() *stateStore {
 	return &stateStore{
-		steps: make(map[int64]userStep),
-		ttl:   defaultStateTTL,
+		steps:     make(map[int64]userStep),
+		cooldowns: make(map[string]time.Time),
+		ttl:       defaultStateTTL,
 	}
 }
 
@@ -64,8 +77,8 @@ func (s *stateStore) Set(tgID int64, st *userStep) {
 	cp.ExpiresAt = now.Add(s.ttl)
 	s.steps[tgID] = cp
 	if len(s.steps) > 128 {
-		for k, v := range s.steps {
-			if now.After(v.ExpiresAt) {
+		for k := range s.steps {
+			if now.After(s.steps[k].ExpiresAt) {
 				delete(s.steps, k)
 			}
 		}
@@ -90,4 +103,37 @@ func (s *stateStore) Clear(tgID int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.steps, tgID)
+}
+
+// CheckCooldown returns remaining wait duration if action was triggered within window.
+func (s *stateStore) CheckCooldown(tgID int64, action string, window time.Duration) time.Duration {
+	if window <= 0 {
+		return 0
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := fmt.Sprintf("%d:%s", tgID, action)
+	now := time.Now().UTC()
+	if prev, ok := s.cooldowns[key]; ok {
+		if rem := window - now.Sub(prev); rem > 0 {
+			return rem
+		}
+	}
+	return 0
+}
+
+// MarkCooldown records the action timestamp for anti-spam throttling.
+func (s *stateStore) MarkCooldown(tgID int64, action string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	key := fmt.Sprintf("%d:%s", tgID, action)
+	s.cooldowns[key] = now
+	if len(s.cooldowns) > 256 {
+		for k, ts := range s.cooldowns {
+			if now.Sub(ts) > 10*time.Minute {
+				delete(s.cooldowns, k)
+			}
+		}
+	}
 }

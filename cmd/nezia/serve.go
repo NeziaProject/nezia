@@ -84,6 +84,38 @@ func runServe(args []string, stderr io.Writer) int {
 	botMgr := tgbot.NewManager(
 		db, sealer, nil, nil, bus, log,
 		tgbot.WithBackupDirs(*dataDir, filepath.Join(*dataDir, "backups")),
+		tgbot.WithS3UploadHook(func(c context.Context) (*tgbot.S3UploadSummary, error) {
+			res, err := srv.TriggerS3BackupNow(c)
+			if err != nil {
+				return nil, err
+			}
+			return &tgbot.S3UploadSummary{
+				Key: res.Key, Filename: res.Filename, SizeBytes: res.SizeBytes,
+				Encrypted: res.Encrypted, Pruned: res.Pruned,
+			}, nil
+		}),
+		tgbot.WithUpdatesProvider(func(c context.Context, force bool) (*tgbot.UpdatesSummary, error) {
+			info, err := srv.GetUpdatesSummary(c, force)
+			if err != nil {
+				return nil, err
+			}
+			return &tgbot.UpdatesSummary{
+				CurrentVersion: info.CurrentVersion, LatestVersion: info.LatestVersion,
+				UpdateAvailable: info.UpdateAvailable, CanOTA: info.CanOTA,
+				OTANodeName: info.OTANodeName, UpgradePending: info.UpgradePending,
+				UpgradeError: info.UpgradeError, ReleaseURL: info.ReleaseURL, Status: info.Status,
+			}, nil
+		}),
+		tgbot.WithCPUpgradeHook(func(c context.Context, targetVer, actorID string) (*tgbot.CPUpgradeResult, error) {
+			res, err := srv.QueueControlPlaneOTA(c, targetVer, actorID, "bot")
+			if err != nil {
+				return nil, err
+			}
+			return &tgbot.CPUpgradeResult{
+				NodeID: res.NodeID, NodeName: res.NodeName,
+				TargetVersion: res.TargetVersion, Generation: res.Generation,
+			}, nil
+		}),
 	)
 	srv.SetBotReloadHook(botMgr.Reload)
 	srv.SetPeerDeliverHook(botMgr.NotifyPeerTransferred)

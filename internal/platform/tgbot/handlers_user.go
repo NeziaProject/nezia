@@ -37,6 +37,14 @@ func (m *Manager) handleMessage(ctx context.Context, b *bot.Bot, msg *models.Mes
 		return
 	}
 
+	// Emergency exit priority (bot-identity § 5.1): ReplyKeyboard buttons MUST
+	// supersede any active FSM input step and clear pending state immediately.
+	if act, ok := matchReplyButton(text); ok {
+		m.states.Clear(msg.From.ID)
+		m.dispatchReplyAction(ctx, b, msg.Chat.ID, user, isAdmin, act)
+		return
+	}
+
 	if strings.HasPrefix(text, "/") {
 		m.states.Clear(msg.From.ID)
 		m.handleCommand(ctx, b, msg.Chat.ID, user, isAdmin, text)
@@ -53,7 +61,7 @@ func (m *Manager) handleMessage(ctx context.Context, b *bot.Bot, msg *models.Mes
 		m.handleWebLoginCode(ctx, b, msg.Chat.ID, user, text)
 		return
 	}
-	m.sendMainMenu(ctx, b, msg.Chat.ID, user, isAdmin)
+	m.sendStartAnchor(ctx, b, msg.Chat.ID, user, isAdmin)
 }
 
 func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, isAdmin bool, text string) {
@@ -70,29 +78,28 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 	switch cmd {
 	case "/start":
 		if strings.HasPrefix(arg, "weblogin_") {
-			code := strings.TrimPrefix(arg, "weblogin_")
-			m.handleWebLoginCode(ctx, b, chatID, user, code)
+			m.handleWebLoginCode(ctx, b, chatID, user, strings.TrimPrefix(arg, "weblogin_"))
 			return
 		}
-		m.sendMainMenu(ctx, b, chatID, user, isAdmin)
+		m.sendStartAnchor(ctx, b, chatID, user, isAdmin)
 	case "/help":
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "help"), m.mainMenuMarkup(user.Language, isAdmin))
+		m.sendHTML(ctx, b, chatID, tr(user.Language, "help"), ReplyMenuMarkup(user.Language, isAdmin))
 	case "/lang":
-		m.toggleLanguage(ctx, b, chatID, user, isAdmin)
+		m.toggleLanguage(ctx, b, chatID, 0, user, isAdmin)
 	case "/configs":
-		m.showUserConfigs(ctx, b, chatID, user)
+		m.showUserConfigs(ctx, b, chatID, 0, user, isAdmin)
 	case "/apps":
-		m.showClientApps(ctx, b, chatID, user)
+		m.showClientApps(ctx, b, chatID, 0, user)
 	case "/request":
-		m.startRequestFlow(ctx, b, chatID, user)
+		m.startRequestFlow(ctx, b, chatID, 0, user)
 	case "/support":
-		m.showUserTickets(ctx, b, chatID, user)
+		m.showUserTickets(ctx, b, chatID, 0, user)
 	case "/admin":
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
 			return
 		}
-		m.showAdminMenu(ctx, b, chatID, user)
+		m.showAdminMenu(ctx, b, chatID, 0, user)
 	case "/backup":
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
@@ -106,55 +113,52 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 		}
 		m.handleWebLoginCode(ctx, b, chatID, user, arg)
 	case "/cancel":
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "cancelled"), m.mainMenuMarkup(user.Language, isAdmin))
+		m.sendHTML(ctx, b, chatID, tr(user.Language, "cancelled"), ReplyMenuMarkup(user.Language, isAdmin))
 	default:
-		m.sendMainMenu(ctx, b, chatID, user, isAdmin)
+		m.sendStartAnchor(ctx, b, chatID, user, isAdmin)
 	}
 }
 
 func (m *Manager) handleCallback(ctx context.Context, b *bot.Bot, cq *models.CallbackQuery) {
-	_, _ = b.AnswerCallbackQuery(ctx, &bot.AnswerCallbackQueryParams{CallbackQueryID: cq.ID})
-	chatID := callbackChatID(cq)
-	if chatID == 0 {
+	cb := newCBCtx(cq)
+	defer cb.ack(ctx, b)
+	if cb.chatID == 0 {
 		return
 	}
 	user, isAdmin, err := m.ensureUser(ctx, &cq.From)
 	if err != nil {
-		m.sendHTML(ctx, b, chatID, tr(langEN, "err_generic"), nil)
+		m.sendHTML(ctx, b, cb.chatID, tr(langEN, "err_generic"), nil)
 		return
 	}
 	data := cq.Data
 	switch {
 	case data == "menu:main":
 		m.states.Clear(cq.From.ID)
-		m.sendMainMenu(ctx, b, chatID, user, isAdmin)
+		m.sendMainMenu(ctx, b, cb.chatID, cb.msgID, user, isAdmin)
 	case data == "menu:configs":
-		m.showUserConfigs(ctx, b, chatID, user)
+		m.showUserConfigs(ctx, b, cb.chatID, cb.msgID, user, isAdmin)
 	case data == "menu:apps":
-		m.showClientApps(ctx, b, chatID, user)
+		m.showClientApps(ctx, b, cb.chatID, cb.msgID, user)
 	case data == "menu:request":
-		m.startRequestFlow(ctx, b, chatID, user)
+		m.startRequestFlow(ctx, b, cb.chatID, cb.msgID, user)
 	case data == "menu:support":
-		m.showUserTickets(ctx, b, chatID, user)
+		m.showUserTickets(ctx, b, cb.chatID, cb.msgID, user)
 	case data == "menu:lang":
-		m.toggleLanguage(ctx, b, chatID, user, isAdmin)
+		m.toggleLanguage(ctx, b, cb.chatID, cb.msgID, user, isAdmin)
+		cb.toast(ctx, b, tr(user.Language, "toast_updated"), false)
 	case data == "menu:cancel":
 		m.states.Clear(cq.From.ID)
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "cancelled"), m.mainMenuMarkup(user.Language, isAdmin))
-	case strings.HasPrefix(data, "cfg:show:"):
-		m.showConfigDetail(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:show:"))
-	case strings.HasPrefix(data, "cfg:conf:"):
-		m.sendPeerConfDocument(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:conf:"))
-	case strings.HasPrefix(data, "cfg:qr:"):
-		m.sendPeerQRPhoto(ctx, b, chatID, user, strings.TrimPrefix(data, "cfg:qr:"))
+		m.editOrSend(ctx, b, cb.chatID, cb.msgID, tr(user.Language, "cancelled"), m.mainMenuMarkup(user.Language, isAdmin))
+	case strings.HasPrefix(data, "cfg:"):
+		m.handleConfigCallback(ctx, b, cb, user, isAdmin, data)
 	case strings.HasPrefix(data, "req:"):
-		m.handleRequestCallback(ctx, b, chatID, user, isAdmin, data)
+		m.handleRequestCallback(ctx, b, cb, user, isAdmin, data)
 	case strings.HasPrefix(data, "tk:"):
-		m.handleTicketCallback(ctx, b, chatID, user, isAdmin, data)
+		m.handleTicketCallback(ctx, b, cb, user, isAdmin, data)
 	case strings.HasPrefix(data, "adm:"):
-		m.handleAdminCallback(ctx, b, chatID, user, isAdmin, data)
+		m.handleAdminCallback(ctx, b, cb, user, isAdmin, data)
 	case strings.HasPrefix(data, "otp:"):
-		m.handleOTPCallback(ctx, b, chatID, user, data)
+		m.handleOTPCallback(ctx, b, cb, user, data)
 	}
 }
 
@@ -177,57 +181,15 @@ func (m *Manager) handleFSMInput(ctx context.Context, b *bot.Bot, chatID int64, 
 		}
 	case stepAdminCreatePeer:
 		if isAdmin {
-			m.finalizeAdminCreatePeer(ctx, b, chatID, user, st.NodeID, text)
+			m.finalizeAdminCreatePeer(ctx, b, chatID, user, st, text)
 		}
 	case stepAdminPeerSearch:
 		if isAdmin {
-			m.showAdminPeersPage(ctx, b, chatID, user, 0, text)
+			m.showAdminPeersPage(ctx, b, chatID, 0, user, peerFilterAll, "", 0, text)
+		}
+	case stepUserMaxConfigs:
+		if isAdmin {
+			m.finalizeUserMaxConfigs(ctx, b, chatID, user, st.TargetID, text)
 		}
 	}
-}
-
-func (m *Manager) ensureUser(ctx context.Context, from *models.User) (*domain.User, bool, error) {
-	u, err := m.store.GetUserByTelegramID(ctx, from.ID)
-	if err != nil {
-		tgID := from.ID
-		u = &domain.User{
-			TelegramID: &tgID,
-			Username:   from.Username,
-			FirstName:  from.FirstName,
-			Language:   normalizeLang(from.LanguageCode),
-		}
-		if createErr := m.store.CreateUser(ctx, u); createErr != nil {
-			return nil, false, createErr
-		}
-	} else if u.Username != from.Username || u.FirstName != from.FirstName {
-		u.Username = from.Username
-		u.FirstName = from.FirstName
-		_ = m.store.UpdateUser(ctx, u)
-	}
-	return u, m.isTelegramAdmin(ctx, from.ID, u), nil
-}
-
-func (m *Manager) isTelegramAdmin(ctx context.Context, tgID int64, u *domain.User) bool {
-	_, cfg := m.getActive()
-	if cfg.AdminIDs[tgID] || (u != nil && u.IsAdmin) {
-		return true
-	}
-	if _, err := m.store.GetAdminByTelegramID(ctx, tgID); err == nil {
-		return true
-	}
-	return false
-}
-
-func (m *Manager) mainMenuMarkup(lang string, isAdmin bool) *models.InlineKeyboardMarkup {
-	rows := [][]models.InlineKeyboardButton{
-		{{Text: tr(lang, "btn_configs"), CallbackData: "menu:configs"}, {Text: tr(lang, "btn_request"), CallbackData: "menu:request"}},
-		{{Text: tr(lang, "btn_apps"), CallbackData: "menu:apps"}, {Text: tr(lang, "btn_support"), CallbackData: "menu:support"}},
-		{{Text: tr(lang, "btn_lang"), CallbackData: "menu:lang"}},
-	}
-	if isAdmin {
-		rows = append(rows, []models.InlineKeyboardButton{
-			{Text: tr(lang, "btn_admin"), CallbackData: cbAdmMenu},
-		})
-	}
-	return &models.InlineKeyboardMarkup{InlineKeyboard: rows}
 }

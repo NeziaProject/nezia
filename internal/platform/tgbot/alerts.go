@@ -60,13 +60,34 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 			m.sendHTML(ctx, b, chatID, tr(lang, "alert_fleet", icon, esc(ev.Message)), nil)
 		}
 
+	case "backup.s3_failed":
+		if !cfg.AlertsEnabled || !m.allowAlert("backup.s3_failed") {
+			return
+		}
+		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
+			lang := m.langForTelegramID(ctx, chatID)
+			kb := inlineKB([]models.InlineKeyboardButton{
+				btnPrimary(tr(lang, "btn_backup_s3"), "adm:backup:s3"),
+			})
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_s3_failed", esc(ev.Message)), kb)
+		}
+
 	case "update.available":
 		if !cfg.AlertsEnabled || !m.allowAlert("update.available") {
 			return
 		}
 		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
 			lang := m.langForTelegramID(ctx, chatID)
-			m.sendHTML(ctx, b, chatID, tr(lang, "alert_update", esc(ev.Message)), nil)
+			var rows [][]models.InlineKeyboardButton
+			if m.cpUpgrade != nil {
+				rows = append(rows, []models.InlineKeyboardButton{
+					btnPrimary(tr(lang, "btn_upgrade_cp"), "adm:cpota"),
+				})
+			}
+			rows = append(rows, []models.InlineKeyboardButton{
+				btnDefault(tr(lang, "btn_admin_updates"), "adm:updates"),
+			})
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_update", esc(ev.Message)), inlineKB(rows...))
 		}
 
 	case "request.created":
@@ -78,23 +99,23 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 		if u, uErr := m.store.GetUserByID(ctx, vr.UserID); uErr == nil {
 			who = formatUserHandle(u)
 		}
+		now := time.Now().UTC()
 		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
 			lang := m.langForTelegramID(ctx, chatID)
-			kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-				{
-					{Text: tr(lang, "btn_approve"), CallbackData: "req:approve:" + vr.ID},
-					{Text: tr(lang, "btn_reject"), CallbackData: "req:reject:" + vr.ID},
-				},
-			}}
-			m.sendHTML(ctx, b, chatID, tr(lang, "req_card_admin", who, esc(vr.Label), string(vr.DeviceType)), kb)
+			created := formatRelativeTime(lang, &vr.CreatedAt, now)
+			kb := inlineKB([]models.InlineKeyboardButton{
+				btnSuccess(tr(lang, "btn_approve"), "req:approve:"+vr.ID),
+				btnDanger(tr(lang, "btn_reject"), "req:reject:"+vr.ID),
+			})
+			m.sendHTML(ctx, b, chatID, tr(lang, "req_card_admin", who, esc(vr.Label), string(vr.DeviceType), esc(created)), kb)
 		}
 
 	case "ticket.created", "ticket.user_reply":
 		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
-			kb := &models.InlineKeyboardMarkup{InlineKeyboard: [][]models.InlineKeyboardButton{
-				{{Text: "🎫 #" + shortID(ev.TargetID), CallbackData: "tk:view:" + ev.TargetID}},
-			}}
-			msg := fmt.Sprintf("🎫 <b>Ticket #%s</b>\n%s", shortID(ev.TargetID), esc(ev.Message))
+			kb := inlineKB([]models.InlineKeyboardButton{
+				btnPrimary("💬 #"+shortID(ev.TargetID), "tk:view:"+ev.TargetID),
+			})
+			msg := fmt.Sprintf("💬 <b>Ticket #%s</b>\n%s", shortID(ev.TargetID), esc(ev.Message))
 			m.sendHTML(ctx, b, chatID, msg, kb)
 		}
 

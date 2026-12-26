@@ -22,18 +22,21 @@ import (
 
 // Manager owns the live lifecycle of the optional built-in Telegram bot.
 type Manager struct {
-	store       store.Store
-	sealer      *auth.Sealer
-	fleet       *fleet.Service
-	delivery    *delivery.Service
-	bus         *plugins.Bus
-	log         *slog.Logger
-	serverURL   string
-	httpClient  *http.Client
-	pollTimeout time.Duration
-	dataDir     string
-	backupDir   string
-	states      *stateStore
+	store           store.Store
+	sealer          *auth.Sealer
+	fleet           *fleet.Service
+	delivery        *delivery.Service
+	bus             *plugins.Bus
+	log             *slog.Logger
+	serverURL       string
+	httpClient      *http.Client
+	pollTimeout     time.Duration
+	dataDir         string
+	backupDir       string
+	states          *stateStore
+	s3Upload        S3UploadFunc
+	updatesProvider UpdatesProviderFunc
+	cpUpgrade       CPUpgradeFunc
 
 	alertMu   sync.Mutex
 	lastAlert map[string]time.Time
@@ -185,6 +188,7 @@ func (m *Manager) startInstance(baseCtx context.Context, cfg *RuntimeConfig) {
 	m.botUsername, m.lastError, m.startedAt = me.Username, "", &now
 	m.mu.Unlock()
 
+	go m.syncBotProfile(botCtx, b, cfg)
 	go func() {
 		defer close(done)
 		b.Start(botCtx)

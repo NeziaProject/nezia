@@ -87,11 +87,7 @@ func (m *Manager) CheckScheduledBackup(ctx context.Context, now time.Time) bool 
 
 func (m *Manager) sendManualBackupToChat(ctx context.Context, b *bot.Bot, chatID int64, admin *domain.User) {
 	if m.dataDir == "" {
-		msg := "Backup directory is not configured on this Control Plane instance."
-		if normalizeLang(admin.Language) == langRU {
-			msg = "Директория бэкапов не настроена на этом Control Plane."
-		}
-		m.sendHTML(ctx, b, chatID, msg, nil)
+		m.sendHTML(ctx, b, chatID, tr(admin.Language, "backup_no_dir"), nil)
 		return
 	}
 	_, cfg := m.getActive()
