@@ -1,11 +1,20 @@
 // Nezia 2.0 Progressive PWA Service Worker (ADR-0011)
 // Caches immutable static App Shell assets only; /api/* and /sub/* remain strictly NetworkOnly.
 
-const CACHE_NAME = 'nezia-shell-v2';
+const CACHE_NAME = 'nezia-shell-v3';
+const SHELL_ASSETS = [
+  '/favicon.svg',
+  '/favicon-32.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/manifest.webmanifest',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/favicon.svg', '/manifest.webmanifest']))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
   self.skipWaiting();
 });
@@ -28,12 +37,13 @@ self.addEventListener('fetch', (event) => {
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/sub/') ||
+    url.pathname.startsWith('/invite/') ||
     url.pathname.startsWith('/agent/')
   ) {
     return;
   }
 
-  if (url.pathname.startsWith('/assets/') || url.pathname === '/favicon.svg') {
+  if (url.pathname.startsWith('/assets/') || SHELL_ASSETS.includes(url.pathname)) {
     event.respondWith(
       caches.match(req).then(
         (cached) =>

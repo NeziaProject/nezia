@@ -35,6 +35,12 @@ func (s *Server) registerSPARoutes(mux *http.ServeMux) {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
 
+		if strings.HasSuffix(clean, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		} else if strings.HasSuffix(clean, ".svg") {
+			w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+		}
+
 		if _, statErr := fs.Stat(dist, clean); statErr == nil {
 			fileSrv.ServeHTTP(w, r)
 			return

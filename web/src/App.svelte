@@ -1,5 +1,6 @@
 <script lang="ts">
   import AppShell from './components/AppShell.svelte';
+  import LogoMark from './components/LogoMark.svelte';
   import ToastHost from './components/ToastHost.svelte';
   import { app } from './lib/store.svelte';
   import DashboardPage from './pages/DashboardPage.svelte';
@@ -16,7 +17,13 @@
 </script>
 
 {#if !app.ready}
-  <div class="boot-loader muted">Loading Nezia...</div>
+  <main class="boot-loader">
+    <div class="boot-stack">
+      <LogoMark size={72} />
+      <span class="boot-title">{app.t('brand')}</span>
+      <span class="muted mono boot-sub">{app.t('loading_nezia')}</span>
+    </div>
+  </main>
 {:else if app.needsSetup}
   <SetupPage />
 {:else if !app.admin}
@@ -42,9 +49,24 @@
 <style>
   .boot-loader {
     min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: radial-gradient(560px circle at 50% 42%, rgba(245, 180, 0, 0.08), transparent 64%), var(--bg-canvas);
+  }
+  .boot-stack {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    font-size: 14px;
+    gap: 10px;
+    text-align: center;
+  }
+  .boot-title {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .boot-sub {
+    font-size: 12px;
   }
 </style>

@@ -3,6 +3,7 @@
   import { app } from '../lib/store.svelte';
   import type { RouteName } from '../lib/types';
   import Icon, { type IconName } from './Icon.svelte';
+  import LogoMark from './LogoMark.svelte';
 
   interface Props {
     children: Snippet;
@@ -41,9 +42,7 @@
 <div class="shell">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">
-        <img src="/favicon.svg" alt="Nezia" width="24" height="24" />
-      </div>
+      <LogoMark size={32} />
       <div class="brand-meta">
         <span class="brand-name">{app.t('brand')}</span>
         <span class="brand-ver mono">{app.version || 'v2'}</span>
@@ -107,7 +106,7 @@
   <main class="content">
     <header class="mobile-bar">
       <div class="row">
-        <img src="/favicon.svg" alt="Nezia" width="22" height="22" />
+        <LogoMark size={24} />
         <strong class="brand-name-sm">{app.t('brand')}</strong>
         <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]} title="SSE"></span>
       </div>
@@ -279,18 +278,6 @@
       padding: 4px 8px 18px;
       margin-bottom: 6px;
       border-bottom: 1px solid var(--border);
-    }
-
-    .brand-mark {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: var(--accent-soft);
-      border: 1px solid rgba(245, 180, 0, 0.25);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
     }
 
     .brand-meta {

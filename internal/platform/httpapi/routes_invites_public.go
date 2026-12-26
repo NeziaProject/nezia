@@ -14,7 +14,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/domain"
 )
 
-const invitePageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+const invitePageCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 func (s *Server) handlePublicInvitePage(w http.ResponseWriter, r *http.Request) {
 	if !s.limiter.allowPerMinute("invite-get:"+clientIP(r), 30) {
@@ -127,15 +127,16 @@ func renderInviteClaimHTML(inv *domain.Invite, lang string) string {
 	if strings.TrimSpace(inv.Label) != "" {
 		badge = `<div class="badge">` + html.EscapeString(inv.Label) + `</div>`
 	}
-	return fmt.Sprintf(`<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+	return fmt.Sprintf(`<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s
 <title>%s</title><style>%s</style></head><body><main>
-%s<h1>%s</h1><p class="muted">%s</p><p class="meta">%s</p>
+<div class="brand-row">%s<span class="brand-name">Nezia</span>%s</div>
+<h1>%s</h1><p class="muted">%s</p><p class="meta">%s</p>
 <form method="POST" action="/invite/%s?lang=%s">
 <label for="dn">%s</label>
 <input id="dn" name="device_name" type="text" maxlength="64" required placeholder="%s" autofocus>
 <button type="submit">%s</button>
 </form></main></body></html>`,
-		lang, html.EscapeString(title), inviteBaseCSS, badge,
+		lang, publicFaviconTag, html.EscapeString(title), inviteBaseCSS, publicBrandMarkSVG, badge,
 		html.EscapeString(heading), html.EscapeString(subtitle), html.EscapeString(remaining),
 		html.EscapeString(inv.Code), lang,
 		html.EscapeString(fieldLabel), html.EscapeString(placeholder), html.EscapeString(submitLabel),
@@ -160,18 +161,20 @@ func renderInviteErrorHTML(w http.ResponseWriter, status int, lang string, exhau
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Content-Security-Policy", invitePageCSP)
 	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>%s</title><style>%s</style></head><body><main><h1>%s</h1><p class="muted">%s</p></main></body></html>`,
-		lang, html.EscapeString(title), inviteBaseCSS, html.EscapeString(heading), html.EscapeString(body))
+	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s
+<title>%s</title><style>%s</style></head><body><main><div class="brand-row">%s<span class="brand-name">Nezia</span></div><h1>%s</h1><p class="muted">%s</p></main></body></html>`,
+		lang, publicFaviconTag, html.EscapeString(title), inviteBaseCSS, publicBrandMarkSVG, html.EscapeString(heading), html.EscapeString(body))
 }
 
 const inviteBaseCSS = `:root{color-scheme:dark light;--bg:#09090b;--card:#111114;--fg:#f4f4f5;--muted:#a1a1aa;--accent:#f5b400;--border:#27272a}
 @media(prefers-color-scheme:light){:root{--bg:#f4f4f5;--card:#fff;--fg:#18181b;--muted:#52525b;--accent:#ca8a04;--border:#e4e4e7}}
-body{margin:0;padding:24px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);display:flex;justify-content:center;align-items:center;min-height:100vh;box-sizing:border-box}
-main{max-width:440px;width:100%;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
-h1{margin:0 0 8px;font-size:21px} .muted{color:var(--muted);font-size:14px;margin:0 0 12px}
+body{margin:0;padding:24px 16px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:radial-gradient(560px circle at 50% 14%,rgba(245,180,0,.08),transparent 64%),var(--bg);color:var(--fg);display:flex;justify-content:center;align-items:center;min-height:100vh;box-sizing:border-box}
+main{max-width:440px;width:100%;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 14px 36px rgba(0,0,0,.28)}
+.brand-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.brand-name{font-weight:700;font-size:15px;letter-spacing:-.02em}
+h1{margin:0 0 8px;font-size:20px} .muted{color:var(--muted);font-size:14px;margin:0 0 12px}
 .meta{color:var(--muted);font-size:12px;margin:0 0 18px}
-.badge{display:inline-block;padding:4px 10px;border-radius:999px;border:1px solid var(--border);font-size:12px;margin-bottom:10px;color:var(--accent)}
+.badge{margin-left:auto;display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid var(--border);font-size:12px;color:var(--accent)}
 label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
 input{display:block;width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;margin-bottom:14px}
 button{display:block;width:100%;padding:12px;border-radius:10px;border:none;background:var(--accent);color:#09090b;font:600 15px/1 system-ui,sans-serif;cursor:pointer}`

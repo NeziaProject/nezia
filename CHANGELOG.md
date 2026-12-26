@@ -4,6 +4,19 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] - 2026-12-27
+
+### Added
+
+- **Unified E2 PWA App Icons & Adaptive `LogoMark` (`iOS` / `Android` / `Desktop`):**
+  - Added complete PNG PWA icon set in the shared engraved E2 industrial style (`icon-512.png`, seamless safe-zone `icon-maskable-512.png`, `icon-192.png`, `apple-touch-icon.png`, `favicon-32.png`) while preserving the classic crisp 2D gold shield `N` vector (`favicon.svg`) for browser tabs and compact `< 48px` chrome.
+  - Updated `manifest.webmanifest` (`id`, `scope`, `launch_handler`, `any` + `maskable` icons), `web/index.html` (`apple-touch-icon`, `apple-mobile-web-app-title`, light/dark `theme-color`), Service Worker (`nezia-shell-v3`, NetworkOnly for `/invite/`), and explicit `.webmanifest` / `.svg` MIME headers in `spa.go`.
+  - Added `LogoMark.svelte` rendering crisp 2D shield SVG below `48px` and the high-detail E2 PNG at `>= 48px`.
+- **Redesigned Auth, Splash, Shell & Public SSR Pages:**
+  - Updated `LoginPage.svelte` and `SetupPage.svelte` with a centered `112px`/`104px` Hero brand header above the card, top-right theme (`Dark / Light / Auto`) and language (`RU / EN`) controls, password visibility toggle (`eye` / `eye-off`), and clean license/setup hints.
+  - Replaced the plain `Loading Nezia...` text in `App.svelte` with a branded `72px` Splash screen and unified sidebar/mobile headers in `AppShell.svelte`.
+  - Branded zero-exposure SSR pages (`/sub/<token>` and `/invite/<code>`) with an inline 2D Nezia shield header and embedded data-URI favicon (zero external asset requests).
+
 ## [1.9.0] - 2026-12-26
 
 ### Added

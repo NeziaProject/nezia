@@ -186,14 +186,15 @@ func renderSubHTML(p *delivery.Payload, token, lang string) string {
 		}
 		appsBlock.WriteString(`</div>`)
 	}
-	return fmt.Sprintf(`<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+	return fmt.Sprintf(`<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s
 <title>%s — %s</title><style>
 :root{color-scheme:dark light;--bg:#09090b;--card:#111114;--fg:#f4f4f5;--muted:#a1a1aa;--accent:#f5b400;--border:#27272a}
 @media(prefers-color-scheme:light){:root{--bg:#f4f4f5;--card:#fff;--fg:#18181b;--muted:#52525b;--accent:#ca8a04;--border:#e4e4e7}}
-body{margin:0;padding:24px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);display:flex;justify-content:center}
-main{max-width:520px;width:100%%;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
-h1{margin:0 0 8px;font-size:20px} .muted{color:var(--muted);font-size:13px}
-.pills{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+body{margin:0;padding:24px 16px;font:15px/1.5 system-ui,-apple-system,sans-serif;background:radial-gradient(560px circle at 50%% 8%%,rgba(245,180,0,.08),transparent 64%%),var(--bg);color:var(--fg);display:flex;justify-content:center;min-height:100vh;box-sizing:border-box}
+main{max-width:520px;width:100%%;align-self:flex-start;background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:0 14px 36px rgba(0,0,0,.28)}
+.head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)}
+h1{margin:0;font-size:19px;line-height:1.25} .muted{color:var(--muted);font-size:13px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
 .pill{padding:6px 12px;border-radius:999px;border:1px solid var(--border);color:var(--fg);text-decoration:none;font-size:13px}
 .pill.active{background:var(--accent);color:#09090b;border-color:var(--accent);font-weight:600}
 button,a.btn{display:block;width:100%%;box-sizing:border-box;text-align:center;padding:12px;border-radius:10px;border:1px solid var(--border);margin-top:10px;font-weight:600;text-decoration:none;cursor:pointer}
@@ -201,7 +202,7 @@ button.primary{background:var(--accent);color:#09090b;border-color:var(--accent)
 a.btn{background:transparent;color:var(--fg)}
 pre{overflow:auto;padding:10px;border-radius:8px;border:1px solid var(--border);font:12px/1.4 ui-monospace,monospace}
 </style></head><body><main>
-<h1>%s</h1><div class="muted">%s · %s · rev %s</div>
+<div class="head">%s<div><h1>%s</h1><div class="muted">%s · %s · rev %s</div></div></div>
 <div class="pills">%s</div>
 <button class="primary" onclick="navigator.clipboard.writeText(document.getElementById('u').textContent)">%s</button>
 <a class="btn" href="/sub/%s/conf?relay=%s">%s</a>
@@ -209,8 +210,8 @@ pre{overflow:auto;padding:10px;border-radius:8px;border:1px solid var(--border);
 <details style="margin-top:12px"><summary class="muted">%s</summary><pre>%s</pre></details>
 <pre id="u" style="display:none">%s</pre>
 </main></body></html>`,
-		lang, html.EscapeString(title), html.EscapeString(p.DisplayName),
-		html.EscapeString(p.DisplayName), html.EscapeString(strings.ToUpper(p.Protocol)),
+		lang, publicFaviconTag, html.EscapeString(title), html.EscapeString(p.DisplayName),
+		publicBrandMarkSVG, html.EscapeString(p.DisplayName), html.EscapeString(strings.ToUpper(p.Protocol)),
 		html.EscapeString(p.SelectedRouteLabel), html.EscapeString(p.Revision),
 		routeLinks.String(), html.EscapeString(copyLabel),
 		html.EscapeString(token), html.EscapeString(p.SelectedRouteID), html.EscapeString(dlLabel),
