@@ -374,3 +374,30 @@ func TestMigratePGCLIExportDryRunAndApply(t *testing.T) {
 		t.Fatalf("expected nezia.db after apply: %v", err)
 	}
 }
+
+func TestParseSSHConnectionAndCPSGenAndAgentOnlyDryRun(t *testing.T) {
+	t.Parallel()
+	ip, port := cli.ParseSSHConnection("192.0.2.10 51234 198.51.100.77 5559")
+	if ip != "198.51.100.77" || port != 5559 {
+		t.Fatalf("ParseSSHConnection = (%q, %d), want (198.51.100.77, 5559)", ip, port)
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := cli.RunCPSGen([]string{"--preset", "quic", "--sni", "cloudflare.com"}, &out, &errBuf); code != 0 {
+		t.Fatalf("RunCPSGen exited %d: %s", code, errBuf.String())
+	}
+	if !strings.HasPrefix(strings.TrimSpace(out.String()), "<b 0x") {
+		t.Fatalf("unexpected cps-gen output: %s", out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := cli.RunBootstrap([]string{
+		"--agent-only", "--cp-url", "https://198.51.100.1:8443", "--token", "tok-test", "--dry-run",
+	}, &out, &errBuf); code != 0 {
+		t.Fatalf("agent-only dry-run exited %d: %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "NEZIA_ENDPOINT=https://198.51.100.1:8443") {
+		t.Fatalf("expected NEZIA_ENDPOINT in dry-run output:\n%s", out.String())
+	}
+}

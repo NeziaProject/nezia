@@ -1,0 +1,114 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package cli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/skip2/go-qrcode"
+
+	"github.com/NeziaProject/nezia/internal/core/vpn"
+)
+
+func formatSSHTunnelCmd(probe *LocalProbe) string {
+	host := "<your-vds-ip>"
+	port := 22
+	if probe != nil {
+		if probe.PublicIP != "" {
+			host = probe.PublicIP
+		}
+		if probe.SSHPort > 0 {
+			port = probe.SSHPort
+		}
+	}
+	if port != 22 {
+		return fmt.Sprintf("ssh -N -p %d -L 8443:127.0.0.1:8443 root@%s", port, host)
+	}
+	return "ssh -N -L 8443:127.0.0.1:8443 root@" + host
+}
+
+func printTerminalQR(out io.Writer, title, payload string) {
+	qr, err := qrcode.New(payload, qrcode.Low)
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(out, "\n  %s\n%s\n", title, qr.ToSmallString(false))
+}
+
+func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, setupTok string, peerInfo *day1PeerInfo, adminCreated, rebootQueued bool) {
+	p := NewPrinter(out)
+	lang := detectDefaultLang(opts.Lang)
+	if rebootQueued {
+		p.Banner(
+			trText(lang, "Ядро обновлено — перезагрузка VDS", "Kernel Upgraded — Rebooting VDS"),
+			trText(lang, "После перезагрузки nezia-agent автоматически соберёт DKMS и поднимет AWG 3.1+", "After reboot, nezia-agent will automatically build DKMS and start AWG 3.1+"),
+		)
+		p.KV(trText(lang, "SSH-туннель", "SSH Tunnel"), formatSSHTunnelCmd(probe))
+		if !adminCreated && setupTok != "" {
+			p.KV("Setup URL", "http://127.0.0.1:8443/setup?token="+setupTok)
+		}
+		return
+	}
+
+	p.Banner(
+		trText(lang, "Готово! Подключение без ssh -L", "Ready! Zero-SSH Day-1 Access"),
+		trText(lang, "Сохраните ключ и откройте Web-панель", "Save your key and open the Web Panel"),
+	)
+
+	webURL := ""
+	switch {
+	case opts.Domain != "":
+		webURL = "https://" + opts.Domain
+	case peerInfo != nil && peerInfo.Gateway != "":
+		webURL = "https://" + peerInfo.Gateway
+	case opts.VPNAddr != "":
+		h, _, _ := strings.Cut(opts.VPNAddr, ":")
+		if h != "" {
+			webURL = "https://" + h
+		}
+	}
+	openURL := webURL
+	if openURL != "" && !adminCreated && setupTok != "" {
+		openURL += "/setup?token=" + setupTok
+	}
+
+	if peerInfo != nil {
+		p.KV(trText(lang, "Конфиг (.conf)", "Config (.conf)"), peerInfo.ConfPath)
+		p.KV("VPN URI", peerInfo.VPNURI)
+		if len(peerInfo.VPNURI) <= vpn.MaxSingleQRBytes {
+			printTerminalQR(out, trText(lang, "1) Отсканируйте в DefaultVPN / AmneziaVPN:", "1) Scan in DefaultVPN / AmneziaVPN:"), peerInfo.VPNURI)
+		} else {
+			p.Warn("%s", trText(lang, "Ключ слишком длинный для 1 QR — скопируйте строку VPN URI выше или файл "+peerInfo.ConfPath, "Key exceeds single QR capacity — copy VPN URI above or file "+peerInfo.ConfPath))
+		}
+	} else if opts.Lite || opts.SafeMerge {
+		p.Warn("%s", trText(lang,
+			"Режим Safe-Merge / Nezia Lite: ваши существующие клиенты VPN сохранены.",
+			"Safe-Merge / Nezia Lite mode: your existing VPN clients were preserved."))
+		if openURL != "" {
+			_, _ = fmt.Fprintf(out, "  %s\n", trText(lang, "1. Сначала подключитесь к вашему существующему VPN на этот сервер.", "1. Connect to your existing VPN on this server first."))
+			_, _ = fmt.Fprintf(out, "  %s %s\n", trText(lang, "2. Затем откройте панель в браузере:", "2. Then open the panel in your browser:"), openURL)
+			_, _ = fmt.Fprintf(out, "  %s\n", trText(lang, "   (Без активного VPN используйте резервный SSH-туннель ниже.)", "   (Without VPN active, use the emergency SSH tunnel below.)"))
+		} else {
+			_, _ = fmt.Fprintf(out, "  %s\n", trText(lang,
+				"Для Xray-only нет локального VPN-шлюза — откройте панель через SSH-туннель ниже (или укажите --domain / добавьте AWG 3.1+ в панели).",
+				"Xray-only has no local VPN gateway IP — open the panel via the SSH tunnel below (or pass --domain / deploy AWG 3.1+ inside the panel)."))
+		}
+	}
+
+	if openURL != "" {
+		p.KV(trText(lang, "Web-панель", "Web Panel"), openURL)
+		printTerminalQR(out, trText(lang, "2) Web-панель (откройте после подключения к VPN):", "2) Web Panel (open after connecting to VPN):"), openURL)
+	}
+	if adminCreated {
+		p.KV(trText(lang, "Логин админа", "Admin User"), opts.AdminUser)
+	}
+	p.KV(trText(lang, "Резервный SSH", "Emergency SSH"), formatSSHTunnelCmd(probe))
+	if !adminCreated && setupTok != "" {
+		p.KV("Setup URL (SSH)", "http://127.0.0.1:8443/setup?token="+setupTok)
+	}
+	p.KV(trText(lang, "Новый токен", "Fresh Token"), "nezia setup-token")
+	p.KV(trText(lang, "Статус", "Status"), "nezia status")
+}

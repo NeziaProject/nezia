@@ -4,7 +4,9 @@
 # against checksums.txt, installs /usr/local/bin/nezia (or nezia-agent), and
 # launches `nezia bootstrap` (unless --no-bootstrap or --agent-only is passed).
 #
-# Usage:
+# Usage (works on minimal Debian/Ubuntu without curl or sudo):
+#   wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | bash
+# Or with curl / non-root sudo:
 #   curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh \
 #     | sudo bash -s -- [--lite] [--domain vpn.example.com]
 set -euo pipefail
@@ -15,19 +17,23 @@ API_BASE="${NEZIA_GITHUB_API:-https://api.github.com}"
 DL_BASE="${NEZIA_GITHUB_DL:-https://github.com}"
 
 AGENT_ONLY=0
+HAS_CP_URL=0
 NO_BOOTSTRAP=0
+NON_INTERACTIVE=0
 PASS_ARGS=()
 
 for arg in "$@"; do
     case "$arg" in
-        --agent-only) AGENT_ONLY=1 ;;
+        --agent-only) AGENT_ONLY=1; PASS_ARGS+=("$arg") ;;
+        --cp-url|--cp-url=*) HAS_CP_URL=1; PASS_ARGS+=("$arg") ;;
         --no-bootstrap) NO_BOOTSTRAP=1 ;;
+        --non-interactive) NON_INTERACTIVE=1; PASS_ARGS+=("$arg") ;;
         *) PASS_ARGS+=("$arg") ;;
     esac
 done
 
 if [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: please run as root (e.g. curl ... | sudo bash)" >&2
+    echo "ERROR: please run as root (e.g. wget -qO- ... | sudo bash)" >&2
     exit 1
 fi
 
@@ -61,7 +67,7 @@ for bin in curl tar sha256sum; do
 done
 
 BIN_NAME="nezia"
-if [ "$AGENT_ONLY" -eq 1 ]; then
+if [ "$AGENT_ONLY" -eq 1 ] && [ "$HAS_CP_URL" -eq 0 ]; then
     BIN_NAME="nezia-agent"
 fi
 
@@ -113,16 +119,21 @@ fi
 install -m 0755 "$BIN_PATH" "/usr/local/bin/${BIN_NAME}"
 echo "==> Installed /usr/local/bin/${BIN_NAME} (${TAG})"
 
-if [ "$AGENT_ONLY" -eq 1 ]; then
+if [ "$AGENT_ONLY" -eq 1 ] && [ "$HAS_CP_URL" -eq 0 ]; then
     # Keep legacy package path (/usr/bin/nezia-agent) in sync if present or referenced by systemd.
     if [ -f /usr/bin/nezia-agent ] || (command -v systemctl >/dev/null 2>&1 && systemctl show -p ExecStart nezia-agent 2>/dev/null | grep -q '/usr/bin/nezia-agent'); then
         install -m 0755 "$BIN_PATH" /usr/bin/nezia-agent
         echo "==> Synced /usr/bin/nezia-agent (${TAG})"
     fi
+    exit 0
 fi
 
-if [ "$AGENT_ONLY" -eq 1 ] || [ "$NO_BOOTSTRAP" -eq 1 ]; then
+if [ "$NO_BOOTSTRAP" -eq 1 ]; then
     exit 0
+fi
+
+if [ "$NON_INTERACTIVE" -eq 0 ] && [ ! -t 0 ] && [ -r /dev/tty ]; then
+    exec /usr/local/bin/nezia bootstrap "${PASS_ARGS[@]}" </dev/tty
 fi
 
 exec /usr/local/bin/nezia bootstrap "${PASS_ARGS[@]}"

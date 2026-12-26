@@ -5,17 +5,12 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/NeziaProject/nezia/internal/buildinfo"
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 )
@@ -27,27 +22,57 @@ const (
 	defaultLoopback  = "127.0.0.1:8443"
 )
 
-// BootstrapOptions configures single-VDS Control Plane + local agent installation.
+// BootstrapOptions configures single-VDS Control Plane or Agent-Only installation.
 type BootstrapOptions struct {
-	Lite      bool
-	Domain    string
-	VPNAddr   string
-	Endpoint  string
-	NodeName  string
-	DataDir   string
-	ConfigDir string
-	BinPath   string
-	DryRun    bool
+	Role           string
+	Engine         string
+	Lite           bool
+	SafeMerge      bool
+	SetupAWG       bool
+	Port           int
+	I1             string
+	Harden         bool
+	UpgradeKernel  bool
+	AdminUser      string
+	AdminPass      string
+	AgentOnly      bool
+	CPURL          string
+	Token          string
+	Lang           string
+	NonInteractive bool
+	Domain         string
+	VPNAddr        string
+	Endpoint       string
+	NodeName       string
+	DataDir        string
+	ConfigDir      string
+	BinPath        string
+	DryRun         bool
 }
 
-// RunBootstrap executes `nezia bootstrap` (greenfield or --lite/--adopt).
+// RunBootstrap executes `nezia bootstrap` (interactive wizard or scripted flags).
 func RunBootstrap(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nezia bootstrap", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var opts BootstrapOptions
 	adoptAlias := false
+	fs.StringVar(&opts.Role, "role", "", "Node role (standalone|entry|exit|relay)")
+	fs.StringVar(&opts.Engine, "engine", "", "Dataplane engine (auto|kernel|userspace|docker)")
 	fs.BoolVar(&opts.Lite, "lite", false, "Nezia Lite mode: adopt existing AmneziaWG/Xray with Safe-Merge")
 	fs.BoolVar(&adoptAlias, "adopt", false, "Alias for --lite (zero-downtime Safe-Merge adoption)")
+	fs.BoolVar(&opts.SafeMerge, "safe-merge", false, "Preserve existing peers during reconciliation")
+	fs.BoolVar(&opts.SetupAWG, "setup-awg", false, "Deploy fresh AmneziaWG 3.1+ Mode A interface during bootstrap")
+	fs.IntVar(&opts.Port, "port", 0, "AWG 3.1+ UDP listen port (0 = conflict-free random 30000-60000)")
+	fs.StringVar(&opts.I1, "i1", "auto", "CPS I1 mimicry (auto|quic|dtls|dns|stun|none|<raw CPS>)")
+	fs.BoolVar(&opts.Harden, "harden", false, "Queue baseline D-47 host hardening (BBR, CVE, Swap, Fail2Ban)")
+	fs.BoolVar(&opts.UpgradeKernel, "upgrade-kernel", false, "Explicitly consent to kernel upgrade & reboot if headers missing")
+	fs.StringVar(&opts.AdminUser, "admin-user", "", "Optional initial WebUI admin username")
+	fs.StringVar(&opts.AdminPass, "admin-pass", "", "Optional initial WebUI admin password (min 8 chars)")
+	fs.BoolVar(&opts.AgentOnly, "agent-only", false, "Install pull-only nezia-agent connected to an external Control Plane")
+	fs.StringVar(&opts.CPURL, "cp-url", "", "External Control Plane URL (with --agent-only)")
+	fs.StringVar(&opts.Token, "token", "", "Agent token NEZIA_AGENT_TOKEN (with --agent-only)")
+	fs.StringVar(&opts.Lang, "lang", "", "Installer language (ru|en)")
+	fs.BoolVar(&opts.NonInteractive, "non-interactive", false, "Skip interactive TTY prompts")
 	fs.StringVar(&opts.Domain, "domain", "", "Optional public HTTPS domain for Let's Encrypt ACME")
 	fs.StringVar(&opts.VPNAddr, "vpn-addr", "", "Optional VPN-First HTTPS bind (e.g. 10.8.1.1:443)")
 	fs.StringVar(&opts.Endpoint, "endpoint", "", "Public VPN endpoint host:port advertised to clients")
@@ -60,9 +85,22 @@ func RunBootstrap(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	opts.Lite = opts.Lite || adoptAlias
+	if opts.Lite {
+		opts.SafeMerge = true
+	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+
+	hasScriptedIntent := opts.AgentOnly || opts.Lite || opts.SetupAWG || opts.Role != "" || opts.Engine != ""
+	if !opts.NonInteractive && !opts.DryRun && !hasScriptedIntent && isInteractiveInput(os.Stdin) {
+		probe := ProbeLocalHost(ctx)
+		if err := runInteractiveWizard(&opts, probe, os.Stdin, stdout); err != nil {
+			NewPrinter(stderr).Err("bootstrap cancelled: %v", err)
+			return 1
+		}
+	}
+
 	if err := ExecuteBootstrap(ctx, &opts, stdout); err != nil {
 		NewPrinter(stderr).Err("bootstrap failed: %v", err)
 		return 1
@@ -70,124 +108,41 @@ func RunBootstrap(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// ExecuteBootstrap performs discovery, state seeding, privilege separation, and systemd install.
-func ExecuteBootstrap(ctx context.Context, opts *BootstrapOptions, out io.Writer) error {
-	p := NewPrinter(out)
-	modeLabel := "Core Greenfield"
-	if opts.Lite {
-		modeLabel = "Nezia Lite (Safe-Merge Adopt)"
+func parseBootstrapRole(raw string) domain.NodeRole {
+	switch domain.NodeRole(strings.ToLower(strings.TrimSpace(raw))) {
+	case domain.NodeRoleEntry:
+		return domain.NodeRoleEntry
+	case domain.NodeRoleExit:
+		return domain.NodeRoleExit
+	case domain.NodeRoleRelay:
+		return domain.NodeRoleRelay
+	default:
+		return domain.NodeRoleStandalone
 	}
-	p.Banner("Bootstrap — "+modeLabel, buildinfo.Summary("nezia"))
+}
 
-	engine := driver.DetectEngine(ctx)
-	adopted := driver.DiscoverAdopted(ctx)
-	safeMerge := opts.Lite || len(adopted) > 0
-	p.OK("Dataplane engine detected: %s (existing instances: %d, safe_merge=%v)", engine, len(adopted), safeMerge)
-
-	nodeName := strings.TrimSpace(opts.NodeName)
-	if nodeName == "" {
-		if h, err := os.Hostname(); err == nil && h != "" {
-			nodeName = h
-		} else {
-			nodeName = "nezia-local"
+func parseBootstrapEngine(ctx context.Context, raw string, lite bool) domain.DataplaneEngine {
+	switch domain.DataplaneEngine(strings.ToLower(strings.TrimSpace(raw))) {
+	case domain.EngineKernel:
+		return domain.EngineKernel
+	case domain.EngineUserspace:
+		return domain.EngineUserspace
+	case domain.EngineDocker:
+		return domain.EngineDocker
+	default:
+		if lite {
+			return domain.EngineDocker
 		}
+		return driver.DetectEngine(ctx)
 	}
+}
 
-	serveEnv := RenderEnvFile([][2]string{
-		{"NEZIA_DATA_DIR", opts.DataDir},
-		{"NEZIA_LOOPBACK_ADDR", defaultLoopback},
-		{"NEZIA_AGENT_SOCK", defaultUnixSock},
-		{"NEZIA_VPN_ADDR", strings.TrimSpace(opts.VPNAddr)},
-		{"NEZIA_DOMAIN", strings.TrimSpace(opts.Domain)},
-	})
-	serveUnit := RenderServeUnit(&ServeUnitConfig{
-		BinPath:        opts.BinPath,
-		DataDir:        opts.DataDir,
-		EnvFile:        filepath.Join(opts.ConfigDir, "serve.env"),
-		NeedBindLowTCP: opts.Domain != "" || strings.HasSuffix(opts.VPNAddr, ":443"),
-	})
-	agentUnit := RenderAgentUnit(&AgentUnitConfig{
-		BinPath:     opts.BinPath,
-		Subcommand:  "agent",
-		EnvFile:     filepath.Join(opts.ConfigDir, "agent.env"),
-		AllowDocker: engine == domain.EngineDocker || safeMerge,
-	})
-
-	if opts.DryRun {
-		p.Step("Dry-run mode: no OS changes made")
-		p.KV("Node Name", nodeName)
-		p.KV("serve.env", strings.TrimSpace(serveEnv))
-		_, _ = fmt.Fprintf(out, "\n--- nezia.service ---\n%s\n--- nezia-agent.service ---\n%s", serveUnit, agentUnit)
-		return nil
+func resolveNodeName(raw string) string {
+	if s := strings.TrimSpace(raw); s != "" {
+		return s
 	}
-
-	if os.Geteuid() != 0 {
-		return errors.New("bootstrap requires root privileges (use sudo)")
+	if h, err := os.Hostname(); err == nil && h != "" {
+		return h
 	}
-
-	p.Step("Creating unprivileged system user 'nezia' and state directories...")
-	uid, gid, err := ensureNeziaUser(ctx)
-	if err != nil {
-		return err
-	}
-	if mkErr := os.MkdirAll(opts.DataDir, 0o750); mkErr != nil {
-		return fmt.Errorf("mkdir data dir: %w", mkErr)
-	}
-	if mkErr := os.MkdirAll(opts.ConfigDir, 0o750); mkErr != nil {
-		return fmt.Errorf("mkdir config dir: %w", mkErr)
-	}
-
-	p.Step("Initializing SQLite WAL database, local node token, and Day-1 setup token...")
-	agentTok, setupTok, err := seedLocalState(ctx, opts.DataDir, nodeName, opts.Endpoint, engine, safeMerge)
-	if err != nil {
-		return err
-	}
-	if err := chownRecursive(opts.DataDir, uid, gid); err != nil {
-		return err
-	}
-
-	agentEnv := RenderEnvFile([][2]string{
-		{"NEZIA_ENDPOINT", "unix://" + defaultUnixSock},
-		{"NEZIA_AGENT_TOKEN", agentTok},
-	})
-	if err := WriteFileAtomic(filepath.Join(opts.ConfigDir, "serve.env"), serveEnv, 0o640); err != nil {
-		return err
-	}
-	_ = os.Chown(filepath.Join(opts.ConfigDir, "serve.env"), 0, gid)
-	if err := WriteFileAtomic(filepath.Join(opts.ConfigDir, "agent.env"), agentEnv, 0o600); err != nil {
-		return err
-	}
-
-	p.Step("Installing privilege-separated systemd services...")
-	if err := WriteFileAtomic("/etc/systemd/system/nezia.service", serveUnit, 0o644); err != nil {
-		return err
-	}
-	if err := WriteFileAtomic("/etc/systemd/system/nezia-agent.service", agentUnit, 0o644); err != nil {
-		return err
-	}
-	for _, cmd := range [][]string{
-		{"systemctl", "daemon-reload"},
-		{"systemctl", "enable", "--now", "nezia.service"},
-		{"systemctl", "enable", "--now", "nezia-agent.service"},
-	} {
-		if outBytes, runErr := exec.CommandContext(ctx, cmd[0], cmd[1:]...).CombinedOutput(); runErr != nil { //nolint:gosec // fixed systemctl commands
-			return fmt.Errorf("%s: %w (%s)", strings.Join(cmd, " "), runErr, strings.TrimSpace(string(outBytes)))
-		}
-	}
-
-	if waitHealth(ctx, "http://"+defaultLoopback+"/api/v1/health", 10*time.Second) {
-		p.OK("Control Plane healthy on http://%s", defaultLoopback)
-	} else {
-		p.Warn("Control Plane still starting; check `journalctl -u nezia -f`")
-	}
-
-	p.Banner("Ready for Day-1 Setup", "Keep this one-time onboarding link private (expires in 30m)")
-	if opts.Domain != "" {
-		p.KV("Public URL", fmt.Sprintf("https://%s/setup?token=%s", opts.Domain, setupTok))
-	} else {
-		p.KV("Emergency Tunnel", "ssh -L 8443:127.0.0.1:8443 root@<your-vds>")
-		p.KV("Setup URL", "http://127.0.0.1:8443/setup?token="+setupTok)
-	}
-	p.KV("Status Command", "nezia status")
-	return nil
+	return "nezia-local"
 }

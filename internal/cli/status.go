@@ -135,54 +135,73 @@ func ensureNeziaUser(ctx context.Context) (uid, gid int, err error) {
 	return uid, gid, nil
 }
 
-func seedLocalState(ctx context.Context, dataDir, nodeName, endpoint string, engine domain.DataplaneEngine, safeMerge bool) (agentTok, setupTok string, err error) {
+func seedLocalState(ctx context.Context, dataDir, nodeName, endpoint string, role domain.NodeRole, engine domain.DataplaneEngine, safeMerge bool, hardenProfile string) (nodeID, agentTok, setupTok string, err error) {
 	keyPath := filepath.Join(dataDir, "master.key")
 	if _, statErr := os.Stat(keyPath); os.IsNotExist(statErr) {
 		key, genErr := auth.GenerateMasterKey()
 		if genErr != nil {
-			return "", "", genErr
+			return "", "", "", genErr
 		}
 		if wErr := WriteFileAtomic(keyPath, base64.RawStdEncoding.EncodeToString(key)+"\n", 0o600); wErr != nil {
-			return "", "", wErr
+			return "", "", "", wErr
 		}
 	}
 	db, err := sqlite.Open(ctx, filepath.Join(dataDir, "nezia.db"))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	defer func() { _ = db.Close() }()
 
 	agentTok, err = auth.RandomToken(32)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if existing, getErr := db.GetNodeByName(ctx, nodeName); getErr == nil {
 		existing.AgentTokenHash = auth.HashToken(agentTok)
 		existing.SafeMerge = safeMerge
+		if role != "" {
+			existing.Role = role
+		}
+		if engine != "" {
+			existing.Engine = engine
+		}
+		if endpoint != "" {
+			existing.Endpoint = endpoint
+		}
+		if hardenProfile != "" {
+			existing.HardeningProfile = hardenProfile
+		}
 		if uErr := db.UpdateNode(ctx, existing); uErr != nil {
-			return "", "", uErr
+			return "", "", "", uErr
 		}
+		nodeID = existing.ID
 	} else {
-		if cErr := db.CreateNode(ctx, &domain.Node{
-			Name: nodeName, Role: domain.NodeRoleStandalone, Status: domain.NodeStatusActive,
+		n := &domain.Node{
+			Name: nodeName, Role: role, Status: domain.NodeStatusActive,
 			Engine: engine, SafeMerge: safeMerge, Endpoint: endpoint,
-			AgentTokenHash: auth.HashToken(agentTok),
-		}); cErr != nil {
-			return "", "", cErr
+			HardeningProfile: hardenProfile,
+			AgentTokenHash:   auth.HashToken(agentTok),
 		}
+		if cErr := db.CreateNode(ctx, n); cErr != nil {
+			return "", "", "", cErr
+		}
+		nodeID = n.ID
+	}
+	if hardenProfile != "" {
+		_, _ = db.BumpNodeGeneration(ctx, nodeID)
 	}
 
 	setupTok, err = auth.RandomToken(32)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := db.CreateSetupToken(ctx, &domain.SetupToken{
 		TokenHash: auth.HashToken(setupTok),
 		ExpiresAt: time.Now().UTC().Add(30 * time.Minute),
 	}); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return agentTok, setupTok, nil
+	return nodeID, agentTok, setupTok, nil
 }
 
 func chownRecursive(root string, uid, gid int) error {

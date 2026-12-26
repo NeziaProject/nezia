@@ -47,17 +47,24 @@ Download the portable **[Nezia Helper](https://github.com/NeziaProject/nezia-hel
 - **Existing AmneziaVPN / AWG server:** auto-detects containers, enables **Nezia Lite (`Safe-Merge`)**, and guides zero-downtime migration from legacy AWG `< 3.1` to **AWG 3.1+ Mode A**.
 - **Existing Nezia server:** one-click **Open Panel (SSH Tunnel)** and verified **Update Nezia** (`nezia update`).
 
-### Option B: 1-Command SSH Bootstrap (Debian 13 / Ubuntu 24.04, `amd64` / `arm64`)
+### Option B: 1-Command Interactive SSH Bootstrap (Debian 11–13 / Ubuntu 22.04–24.04, `amd64` / `arm64`)
+
+Works out of the box even on minimal Debian images without `curl` or `sudo`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh \
-  | sudo bash
+wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | bash
 ```
 
-Optional flags (pass after `-s --`):
-- `--lite` — **Nezia Lite (`Safe-Merge`):** adopt an existing `amnezia-awg` / `amnezia-awg2` / `amnezia-xray` Docker container with zero downtime, `D-47 docker-safe`, and clean `sudo nezia uninstall --keep-vpn`.
+*(Non-root users or `curl` users: `curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | sudo bash`.)*
+
+The bilingual **RU/EN** interactive wizard inspects your server (OS, kernel headers, Docker/Amnezia containers, host AWG configs) and guides you through choosing the role (`Standalone`, `Exit`, `Entry`, `Relay`, or `Agent-Only`), engine (`Userspace amneziawg-go` with zero reboot, `Kernel DKMS`, `Nezia Lite Docker`, or `Host Safe-Merge`), random UDP port (`30000–60000`), built-in RFC QUIC CPS `I1`, and prints terminal QR codes for instant Zero-`ssh -L` Day-1 access.
+
+Non-interactive / scripted flags (pass after `bash -s --`):
+- `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** adopt existing `amnezia-awg*`/`amnezia-xray` Docker containers or host configs with zero downtime, `D-47 docker-safe`, and clean `sudo nezia uninstall --keep-vpn`.
+- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — scripted unattended deployment (add `--upgrade-kernel` to explicitly approve kernel upgrade & reboot when headers are missing).
+- `--agent-only --cp-url https://<cp>:8443 --token <tok>` — connect a secondary node directly to an existing Control Plane.
 - `--domain vpn.example.com` — enable automatic Let's Encrypt HTTPS (default is VPN-first Zero-Exposure access).
-- `--port 45921` — pin a custom UDP port for AmneziaWG 3.1+ Mode A.
+- `--port 45921` — pin a custom UDP port (default `0` picks a conflict-free random port in `30000–60000`).
 
 ### Choose Your Guide
 

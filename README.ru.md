@@ -46,17 +46,24 @@
 - **Уже стоит AmneziaVPN / AWG:** сам определит контейнеры, включит **Nezia Lite (`Safe-Merge`)** и поможет без обрыва перейти со старого AWG `< 3.1` на **AWG 3.1+ Mode A**.
 - **Nezia уже стоит:** в один клик откроет **SSH-туннель к панели** или запустит проверенное **обновление (`nezia update`)**.
 
-### Вариант B: Одной командой по SSH (Debian 13 / Ubuntu 24.04, `amd64` / `arm64`)
+### Вариант B: Интерактивный установщик одной командой по SSH (Debian 11–13 / Ubuntu 22.04–24.04, `amd64` / `arm64`)
+
+Работает даже на минимальном образе Debian без `curl` и `sudo`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh \
-  | sudo bash
+wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | bash
 ```
 
-Опциональные флаги (передаются после `-s --`):
-- `--lite` — **Nezia Lite (`Safe-Merge`):** бережное подключение к уже работающему Docker-контейнеру `amnezia-awg` / `amnezia-awg2` / `amnezia-xray` без простоя, правила `D-47 docker-safe`, и чистое удаление `sudo nezia uninstall --keep-vpn`.
-- `--domain vpn.example.com` — автоматический HTTPS через Let's Encrypt (по умолчанию включён Zero-Exposure доступ).
-- `--port 45921` — задать конкретный UDP-порт для AmneziaWG 3.1+ Mode A.
+*(Если вы не под `root` или предпочитаете `curl`: `curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | sudo bash`.)*
+
+Двуязычный **RU/EN** интерактивный мастер сам проверяет сервер (ОС, наличие заголовков ядра, Docker-контейнеры Amnezia, хостовые конфиги AWG) и пошагово помогает выбрать роль (`Standalone`, `Exit`, `Entry`, `Relay` или `Только агент`), движок (`Userspace amneziawg-go` без перезагрузки, `Kernel DKMS`, `Nezia Lite Docker` или `Host Safe-Merge`), случайный UDP-порт (`30000–60000`), встроенный RFC QUIC CPS `I1` — и сразу выводит QR-коды в терминал для входа без `ssh -L`.
+
+Флаги для неинтерактивной/скриптовой установки (передаются после `bash -s --`):
+- `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** бережное подключение к уже работающему Docker-контейнеру `amnezia-awg*`/`amnezia-xray` или хостовому AWG без простоя, правила `D-47 docker-safe`, и чистое удаление `sudo nezia uninstall --keep-vpn`.
+- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — автоматическая установка (добавьте `--upgrade-kernel` для явного согласия на обновление ядра и перезагрузку, если заголовки текущего ядра недоступны).
+- `--agent-only --cp-url https://<cp>:8443 --token <tok>` — подключить дополнительный сервер к уже существующей панели Nezia.
+- `--domain vpn.example.com` — автоматический HTTPS через Let's Encrypt (по умолчанию включён Zero-Exposure доступ по VPN).
+- `--port 45921` — задать конкретный UDP-порт (по умолчанию `0` выбирает случайный свободный порт в `30000–60000`).
 
 ### Выберите ваш сценарий
 

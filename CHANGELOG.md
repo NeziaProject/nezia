@@ -4,6 +4,29 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-12-26
+
+### Added
+
+- **Built-In Offline RFC CPS `I1` Generator & Conflict-Free Random AWG UDP Ports (`30000–60000`):**
+  - Added pure-Go stdlib CPS generator (`internal/core/vpn/cps.go`, `cps_quic.go`) producing RFC-valid `quic` (RFC 9000/9001 QUIC v1 Initial with HKDF-SHA256 + AES-128-GCM + Header Protection and real TLS 1.3 ClientHello/SNI), `dtls` (RFC 6347), `dns` (RFC 1035), and `stun` (RFC 5389) signatures offline without external links.
+  - Exposed everywhere: `POST /api/v1/tools/cps-generate`, CLI `nezia cps-gen [--preset quic|dtls|dns|stun] [--sni host] [--json]`, and WebUI `CpsGeneratorBar.svelte` embedded in `SetupAWGModal`, `LegacyUpgradeModal`, `EnrolNodeModal`, and *Settings → Updates & Protocol* (removing the last external GitHub links from `web/src`).
+  - Added `vpn.RandomAWGPort` (`crypto/rand` in `30000–60000` excluding occupied ports) with a `🎲` reroll button in WebUI modals, eliminating the hardcoded `44820` default.
+- **Dual-Engine `setup_awg` (`Userspace amneziawg-go` vs `Kernel DKMS` + Explicit Kernel Upgrade & Reboot):**
+  - Extended `SystemAudit` and SSH Probe with `kernel_headers_available`, `running_kernel`, and `candidate_kernel` detection.
+  - Added instant `userspace` (`amneziawg-go` 3.1+ with systemd `WG_QUICK_USERSPACE_IMPLEMENTATION=amneziawg-go` drop-in, zero kernel headers, zero reboot) alongside `kernel` DKMS with explicit user-confirmed kernel upgrade + reboot (`exit 76` `NEZIA_REBOOT_REQUIRED`, reporting before reboot and resuming DKMS automatically after booting the new kernel).
+  - Persisted failed AWG setup details in `awg_setup_err:<nodeID>` (surfaced on `NodesPage` / `NodeActionBanner`) so subsequent 30s heartbeats never silently mask failures.
+- **Unified Bilingual RU/EN Interactive CLI Installer & Zero-`ssh -L` Day-1 Handoff:**
+  - Updated `deploy/bootstrap/install.sh` for minimal Debian images without `curl` or `sudo` (`wget -qO- ... | bash`) with automatic `/dev/tty` stdin reattachment when piped.
+  - Rebuilt `nezia bootstrap` with a fast local host probe, plain-language RU/EN role & RU↔NL bridge guidance (`standalone` / `exit` / `entry` / `relay`), full mode matrix (`Nezia Lite Docker`, `Host Safe-Merge`, `Userspace`, `Kernel DKMS`, `Agent-Only`), full CLI flag parity (`--role`, `--engine`, `--safe-merge`, `--setup-awg`, `--port`, `--i1`, `--harden`, `--upgrade-kernel`, `--admin-user`, `--admin-pass`, `--agent-only`, `--cp-url`, `--token`, `--lang`, `--non-interactive`), and terminal Day-1 handoff with `vpn://` + ASCII QR, WebUI HTTPS URL + ASCII QR, real IP/SSH port from `$SSH_CONNECTION`, and explicit VPN-first guidance for `Nezia Lite` / `Safe-Merge`.
+- **Agent OTA Telegram Alerts (`agent.upgraded` / `agent.upgrade_failed`):**
+  - `fleet.Service` now emits `agent.upgraded` and `agent.upgrade_failed` events to `plugins.Bus`, delivered to admin Telegram chats with per-node cooldowns and inline *Server* / *Updates* buttons.
+
+### Fixed
+
+- **Eliminated Spurious Red `Failed` Toast During Control Plane OTA:** background SSE refreshes and polling in `SettingsUpdates`, `DashboardPage`, `NodesPage`, and `InboxPage` now run silently (`silent=true`), preventing false error toasts during the expected `systemctl restart nezia.service` window.
+- **Resilient Deferred VPN-First HTTPS Bind (`waitVPNFirstListener`):** `nezia serve` now waits in the background when `NEZIA_VPN_ADDR` (e.g. `10.8.1.1:443`) is not yet present on boot or during post-reboot DKMS compilation, binding automatically as soon as the VPN interface comes up instead of crash-looping.
+
 ## [1.8.0] - 2026-12-26
 
 ### Added
