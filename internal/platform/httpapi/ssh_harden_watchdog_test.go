@@ -75,6 +75,7 @@ func TestFleetWatchdogOfflineOnlineAndReconcileRecovery(t *testing.T) {
 		ProvisioningResults:  json.RawMessage(`[{"generation":2,"ok":false,"detail":"agent self-update: rofs"}]`),
 		Audit:                json.RawMessage(`{"score":"warning"}`),
 	})
+	expectBusEvent(t, ch, "agent.upgrade_failed")
 	expectBusEvent(t, ch, "node.reconcile_error")
 	expectBusEvent(t, ch, "node.audit_warn")
 	expectBusEvent(t, ch, "node.report")

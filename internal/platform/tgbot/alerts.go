@@ -60,6 +60,29 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 				[]models.InlineKeyboardButton{btnDefault(tr(lang, "btn_admin_updates"), "adm:updates")},
 			))
 		}
+	case "agent.upgraded":
+		if !cfg.AlertsEnabled || !m.allowAlert("agent.upgraded:"+ev.NodeID) {
+			return
+		}
+		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
+			lang := m.langForTelegramID(ctx, chatID)
+			row := make([]models.InlineKeyboardButton, 0, 2)
+			if ev.NodeID != "" {
+				row = append(row, btnDefault(tr(lang, "btn_open_node"), "adm:node:view:"+ev.NodeID))
+			}
+			row = append(row, btnDefault(tr(lang, "btn_admin_updates"), "adm:updates"))
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_agent_upgraded", esc(ev.Message)), inlineKB(row))
+		}
+	case "agent.upgrade_failed":
+		if !cfg.AlertsEnabled || !m.allowAlert("agent.upgrade_failed:"+ev.NodeID) {
+			return
+		}
+		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
+			lang := m.langForTelegramID(ctx, chatID)
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_agent_upgrade_failed", esc(ev.Message)), inlineKB(
+				[]models.InlineKeyboardButton{btnDefault(tr(lang, "btn_admin_updates"), "adm:updates")},
+			))
+		}
 	case "update.available":
 		m.notifyAdminUpdateAvailable(ctx, b, &cfg, ev)
 	case "request.created":

@@ -4,6 +4,7 @@
   import { sseClient } from '../lib/sse';
   import { app } from '../lib/store.svelte';
   import type { NodeUpdateStatus, SystemUpdatesResponse } from '../lib/types';
+  import CpsGeneratorBar from './CpsGeneratorBar.svelte';
   import Icon from './Icon.svelte';
   import LegacyUpgradeModal from './LegacyUpgradeModal.svelte';
   import ModalSheet from './ModalSheet.svelte';
@@ -57,7 +58,7 @@
       if (hasPendingCPUpgrade) {
         cpPollFailures += 1;
       }
-      if (!silent) {
+      if (!silent && !(hasPendingCPUpgrade && !(err instanceof ApiError))) {
         app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
       }
     } finally {
@@ -69,7 +70,7 @@
     void load(false);
     const unsub = sseClient.subscribe((ev) => {
       if (ev.type === 'node.registered' || ev.type === 'node.report') {
-        void load(false);
+        void load(false, true);
       }
     });
     return unsub;
@@ -158,6 +159,15 @@
     editingNode = node;
     const entries = Object.entries(node.extra_params ?? {});
     extraLines = entries.map(([k, v]) => `${k} = ${v}`).join('\n');
+  }
+
+  function applyGeneratedI1ToExtra(val: string): void {
+    const lines = extraLines
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !/^I1\s*=/i.test(l));
+    lines.push(`I1 = ${val}`);
+    extraLines = lines.join('\n');
   }
 
   async function saveProto(e: SubmitEvent): Promise<void> {
@@ -552,6 +562,12 @@
 <ModalSheet open={editingNode !== null} title={`${editingNode?.node_name ?? ''} · ${app.t('upd_proto_params')}`} onclose={() => (editingNode = null)}>
   <form class="stack" onsubmit={saveProto}>
     <p class="muted" style="margin:0;font-size:12.5px">{app.t('upd_proto_modal_desc')}</p>
+    <div class="surface stack" style="gap:6px;padding:10px 12px">
+      <strong style="font-size:12px">
+        {app.lang === 'ru' ? 'Встроить RFC-валидный CPS I1:' : 'Insert RFC-valid CPS I1:'}
+      </strong>
+      <CpsGeneratorBar compact ongenerated={applyGeneratedI1ToExtra} />
+    </div>
     <div class="field">
       <label for="proto-extra">Extra AWG Parameters (Key = Value)</label>
       <textarea

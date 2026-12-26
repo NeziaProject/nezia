@@ -91,7 +91,7 @@
     return sortDir === 'asc' ? ' ↑' : ' ↓';
   }
 
-  async function loadAll(): Promise<void> {
+  async function loadAll(silent = false): Promise<void> {
     try {
       const [nRes, relRes, pRes, uRes, hRes, rRes, tRes] = await Promise.all([
         api.listNodes(),
@@ -111,7 +111,9 @@
       app.nodeCount = nodes.length;
       app.inboxCount = (rRes.requests?.length ?? 0) + (tRes.tickets?.length ?? 0);
     } catch (err) {
-      app.toast(err instanceof ApiError ? err.message : 'Load failed', 'err');
+      if (!silent) {
+        app.toast(err instanceof ApiError ? err.message : 'Load failed', 'err');
+      }
     }
   }
 
@@ -128,7 +130,7 @@
   $effect(() => {
     void loadAll();
     const unsub = sseClient.subscribe(() => {
-      void loadAll();
+      void loadAll(true);
     });
     return unsub;
   });

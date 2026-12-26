@@ -118,6 +118,9 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 			if strings.HasPrefix(detail, "ssh-harden:") {
 				s.clearFinishedSSHHarden(ctx, node, true)
 			}
+			if strings.HasPrefix(detail, "awg setup ") {
+				s.recordAWGSetupFailure(ctx, node, detail)
+			}
 			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 				NodeID: node.ID, Severity: "crit", Kind: "node_reconcile_error",
 				Message: fmt.Sprintf("Node %s rev %d failed: %s", node.Name, r.Generation, detail),

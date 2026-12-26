@@ -31,7 +31,7 @@
     return shortId(u.id);
   }
 
-  async function load(): Promise<void> {
+  async function load(silent = false): Promise<void> {
     try {
       const [rRes, tRes, uRes, nRes] = await Promise.all([
         api.listRequests(),
@@ -47,13 +47,15 @@
         requests.filter((r) => r.status === 'pending').length +
         tickets.filter((t) => t.status === 'open').length;
     } catch (err) {
-      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      if (!silent) {
+        app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      }
     }
   }
 
   $effect(() => {
     void load();
-    return sseClient.subscribe(() => void load());
+    return sseClient.subscribe(() => void load(true));
   });
 
   async function approveRequest(r: VPNRequest): Promise<void> {

@@ -274,10 +274,7 @@ func TestBot20UXSubNonRotationEmergencyExitAndAdminParity(t *testing.T) {
 		return c.ChatID == "1001" && strings.Contains(c.Text, "bucket 403 forbidden") && strings.Contains(c.ReplyMarkup, "adm:backup:s3")
 	})
 
-	bus.Publish(&plugins.Event{Type: "cp.upgraded", Severity: "info", Message: "Control Plane upgraded to v1.7.1"})
-	tg.waitCall(t, func(c recordedCall) bool {
-		return c.ChatID == "1001" && strings.Contains(c.Text, "Control Plane upgraded to v1.7.1")
-	})
+	assertOTAAlertsDelivered(t, bus, tg, node.ID)
 
 	// 4. Admin opens Users list via ReplyKeyboard "👥 Users".
 	tg.pushUpdate(&models.Update{
@@ -342,5 +339,28 @@ func TestBot20UXSubNonRotationEmergencyExitAndAdminParity(t *testing.T) {
 	})
 	tg.waitCall(t, func(c recordedCall) bool {
 		return c.ChatID == "1001" && strings.Contains(c.Text, "Invite Redeemed") && strings.Contains(c.Text, "@bob")
+	})
+}
+
+func assertOTAAlertsDelivered(t *testing.T, bus *plugins.Bus, tg *fakeTGAPI, nodeID string) {
+	t.Helper()
+	bus.Publish(&plugins.Event{Type: "cp.upgraded", Severity: "info", Message: "Control Plane upgraded to v1.7.1"})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" && strings.Contains(c.Text, "Control Plane upgraded to v1.7.1")
+	})
+
+	bus.Publish(&plugins.Event{Type: "agent.upgraded", NodeID: nodeID, Severity: "info", Message: "Node nl-main agent upgraded to v1.9.0"})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" &&
+			strings.Contains(c.Text, "Node nl-main agent upgraded to v1.9.0") &&
+			strings.Contains(c.ReplyMarkup, "adm:node:view:"+nodeID) &&
+			strings.Contains(c.ReplyMarkup, "adm:updates")
+	})
+
+	bus.Publish(&plugins.Event{Type: "agent.upgrade_failed", NodeID: nodeID, Severity: "crit", Message: "Node nl-main agent upgrade failed: checksum mismatch"})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" &&
+			strings.Contains(c.Text, "checksum mismatch") &&
+			strings.Contains(c.ReplyMarkup, "adm:updates")
 	})
 }

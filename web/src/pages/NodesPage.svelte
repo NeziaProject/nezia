@@ -99,7 +99,7 @@
     return { ok: true, detail: '' };
   }
 
-  async function load(): Promise<void> {
+  async function load(silent = false): Promise<void> {
     try {
       const [nRes, rRes, evRes] = await Promise.all([api.listNodes(), api.listRelays(), api.listEvents(16)]);
       nodes = nRes.nodes ?? [];
@@ -140,7 +140,9 @@
         opResults = nextResults;
       }
     } catch (err) {
-      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      if (!silent) {
+        app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      }
     }
   }
 
@@ -156,7 +158,7 @@
         ev.type === 'node.reconcile_recovered' ||
         ev.type === 'node.adopted'
       ) {
-        void load();
+        void load(true);
       }
     });
     return unsub;
@@ -169,7 +171,7 @@
       nowMs = Date.now();
     }, 1000);
     const poll = setInterval(() => {
-      void load();
+      void load(true);
     }, 4000);
     return () => {
       clearInterval(tick);

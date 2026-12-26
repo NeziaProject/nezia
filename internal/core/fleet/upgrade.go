@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
 
@@ -17,6 +18,7 @@ const (
 	agentUpgradeKeyPrefix    = "agent_upgrade:"
 	agentUpgradeErrKeyPrefix = "agent_upgrade_err:"
 	awgSetupKeyPrefix        = "awg_setup:"
+	awgSetupErrKeyPrefix     = "awg_setup_err:"
 	sshHardenKeyPrefix       = "ssh_harden:"
 )
 
@@ -31,13 +33,15 @@ type SSHHardenSpec struct {
 
 // AWGSetupSpec is an operator-approved AWG 3.1+ Mode A setup task queued for a pull-only agent.
 type AWGSetupSpec struct {
-	RequestID     string `json:"request_id"`
-	Mode          string `json:"mode"`
-	InterfaceName string `json:"interface_name"`
-	ListenPort    int    `json:"listen_port"`
-	SubnetPrefix  string `json:"subnet_prefix"`
-	Script        string `json:"script"`
-	TargetGen     int64  `json:"target_gen,omitempty"`
+	RequestID              string `json:"request_id"`
+	Mode                   string `json:"mode"`
+	Engine                 string `json:"engine,omitempty"`
+	UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot,omitempty"`
+	InterfaceName          string `json:"interface_name"`
+	ListenPort             int    `json:"listen_port"`
+	SubnetPrefix           string `json:"subnet_prefix"`
+	Script                 string `json:"script"`
+	TargetGen              int64  `json:"target_gen,omitempty"`
 }
 
 // AgentUpgradeSettingKey returns the settings key storing a pending OTA target version for nodeID.
@@ -53,6 +57,11 @@ func AgentUpgradeErrSettingKey(nodeID string) string {
 // AWGSetupSettingKey returns the settings key storing a pending AWG 3.1+ setup task for nodeID.
 func AWGSetupSettingKey(nodeID string) string {
 	return awgSetupKeyPrefix + strings.TrimSpace(nodeID)
+}
+
+// AWGSetupErrSettingKey returns the settings key storing the last failed AWG setup error for nodeID.
+func AWGSetupErrSettingKey(nodeID string) string {
+	return awgSetupErrKeyPrefix + strings.TrimSpace(nodeID)
 }
 
 // SSHHardenSettingKey returns the settings key storing a pending Zero-SSH hardening task for nodeID.
@@ -93,16 +102,34 @@ func (s *Service) clearCompletedAgentUpgrade(ctx context.Context, node *domain.N
 	if vpn.CompareSemVer(node.AgentVersion, target) >= 0 {
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeSettingKey(node.ID), Value: ""})
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: ""})
+		msg := fmt.Sprintf("Node %s agent upgraded to %s", node.Name, node.AgentVersion)
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 			NodeID: node.ID, Severity: severityInfo, Kind: "agent_upgraded",
-			Message: fmt.Sprintf("Node %s agent upgraded to %s", node.Name, node.AgentVersion),
+			Message: msg,
+		})
+		s.emit(&plugins.Event{
+			Type:     "agent.upgraded",
+			NodeID:   node.ID,
+			Severity: severityInfo,
+			Message:  msg,
 		})
 	}
 }
 
 func (s *Service) recordAgentUpgradeFailure(ctx context.Context, node *domain.Node, detail string) {
+	trimmed := strings.TrimSpace(detail)
 	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeSettingKey(node.ID), Value: ""})
-	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: strings.TrimSpace(detail)})
+	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: trimmed})
+	msg := fmt.Sprintf("Node %s agent upgrade failed: %s", node.Name, trimmed)
+	if trimmed == "" {
+		msg = fmt.Sprintf("Node %s agent upgrade failed", node.Name)
+	}
+	s.emit(&plugins.Event{
+		Type:     "agent.upgrade_failed",
+		NodeID:   node.ID,
+		Severity: "crit",
+		Message:  msg,
+	})
 }
 
 func (s *Service) pendingAWGSetup(ctx context.Context, node *domain.Node) *AWGSetupSpec {
@@ -132,7 +159,13 @@ func (s *Service) clearFinishedAWGSetup(ctx context.Context, node *domain.Node) 
 	}
 	if spec.TargetGen == 0 || node.ReportedGeneration >= spec.TargetGen {
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(node.ID), Value: ""})
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupErrSettingKey(node.ID), Value: ""})
 	}
+}
+
+func (s *Service) recordAWGSetupFailure(ctx context.Context, node *domain.Node, detail string) {
+	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(node.ID), Value: ""})
+	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupErrSettingKey(node.ID), Value: strings.TrimSpace(detail)})
 }
 
 func (s *Service) pendingSSHHarden(ctx context.Context, node *domain.Node) *SSHHardenSpec {
