@@ -79,7 +79,7 @@ export default withMermaid({
   base: '/nezia/',
   cleanUrls: true,
   lastUpdated: false,
-  srcExclude: ['session_state.md', 'sessions_log.md'],
+  srcExclude: ['session_state.md', 'session_log.md', 'sessions_log.md'],
 
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/nezia/logo-mark.svg' }],

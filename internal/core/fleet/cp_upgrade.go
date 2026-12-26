@@ -11,6 +11,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/buildinfo"
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
 
@@ -67,9 +68,16 @@ func (s *Service) ReconcileCompletedCPUpgrade(ctx context.Context) {
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPUpgradeTarget, Value: ""})
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPUpgradeError, Value: ""})
 		cpNodeID := s.settingValue(ctx, SettingCPOTANodeID)
+		msg := "Control Plane upgraded to " + cur
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
 			NodeID: cpNodeID, Severity: severityInfo, Kind: "cp_upgraded",
-			Message: "Control Plane upgraded to " + cur,
+			Message: msg,
+		})
+		s.emit(&plugins.Event{
+			Type:     "cp.upgraded",
+			NodeID:   cpNodeID,
+			Severity: severityInfo,
+			Message:  msg,
 		})
 	}
 }

@@ -251,6 +251,11 @@ func TestBot20UXSubNonRotationEmergencyExitAndAdminParity(t *testing.T) {
 		return c.ChatID == "1001" && strings.Contains(c.Text, "bucket 403 forbidden") && strings.Contains(c.ReplyMarkup, "adm:backup:s3")
 	})
 
+	bus.Publish(&plugins.Event{Type: "cp.upgraded", Severity: "info", Message: "Control Plane upgraded to v1.7.1"})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" && strings.Contains(c.Text, "Control Plane upgraded to v1.7.1")
+	})
+
 	// 4. Admin opens Users list via ReplyKeyboard "👥 Users".
 	tg.pushUpdate(&models.Update{
 		ID: 6,

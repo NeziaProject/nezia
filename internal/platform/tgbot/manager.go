@@ -81,10 +81,16 @@ func (m *Manager) Start(ctx context.Context) {
 	alertDone := m.alertDone
 	m.mu.Unlock()
 
-	go func() {
-		defer close(alertDone)
-		m.runAlertLoop(ctx)
-	}()
+	if m.bus != nil {
+		ch, unsub := m.bus.Subscribe(64)
+		go func() {
+			defer close(alertDone)
+			defer unsub()
+			m.consumeAlertEvents(ctx, ch)
+		}()
+	} else {
+		close(alertDone)
+	}
 	go m.runBackupLoop(ctx)
 	go func() {
 		<-ctx.Done()
@@ -218,18 +224,6 @@ func (m *Manager) detachLocked() (cancel context.CancelFunc, done chan struct{})
 	cancel, done = m.cancel, m.done
 	m.active, m.cancel, m.done, m.botUsername, m.startedAt = nil, nil, nil, "", nil
 	return cancel, done
-}
-
-func waitStop(cancel context.CancelFunc, done chan struct{}) {
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-		}
-	}
 }
 
 func (m *Manager) setError(msg string) {

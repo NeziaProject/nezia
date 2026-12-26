@@ -27,6 +27,18 @@ func TestPKICAIssueAndMTLSConfig(t *testing.T) {
 		t.Fatalf("ServerTLSConfig: fp=%q err=%v", fp, err)
 	}
 
+	// Reload with identical SANs MUST reuse persisted leaf cert (same fingerprint across restarts).
+	_, fpReload, err := mgr.ServerTLSConfig("mp", []string{"10.8.1.1", "198.51.100.10"}, true)
+	if err != nil || fpReload != fp {
+		t.Fatalf("expected persisted server cert reuse, got fp1=%q fp2=%q err=%v", fp, fpReload, err)
+	}
+
+	// Adding a new SAN MUST re-issue and persist an updated leaf cert.
+	_, fpNewSAN, err := mgr.ServerTLSConfig("mp", []string{"10.8.1.1", "198.51.100.10", "198.51.100.11"}, true)
+	if err != nil || fpNewSAN == fp {
+		t.Fatalf("expected re-issued cert for expanded SANs, got same fp=%q err=%v", fpNewSAN, err)
+	}
+
 	cliBundle, err := mgr.IssueClientCert("entry-1")
 	if err != nil || len(cliBundle.CertPEM) == 0 || len(cliBundle.KeyPEM) == 0 {
 		t.Fatalf("IssueClientCert: %v", err)

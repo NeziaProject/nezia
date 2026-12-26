@@ -137,6 +137,7 @@ var messagesEN = map[string]string{
 	"otp_rejected":           "❌ Web Panel login rejected.",
 	"alert_fleet":            "%s <b>Fleet Alert</b>\n%s",
 	"alert_update":           "🆕 <b>Nezia Update Available</b>\n%s",
+	"alert_cp_upgraded":      "✅ <b>Control Plane Upgraded</b>\n%s",
 	"alert_s3_failed":        "⚠️ <b>S3 Backup Failed</b>\n%s",
 	"apps_title":             "📱 <b>Recommended VPN Apps (AmneziaWG 3.1+)</b>\n<i>DefaultVPN is the #1 choice for iOS (RU App Store).</i>",
 	"apps_recommended":       " ⭐ <i>(Recommended)</i>",

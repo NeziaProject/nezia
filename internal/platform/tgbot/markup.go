@@ -6,6 +6,7 @@ package tgbot
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -169,5 +170,17 @@ func (m *Manager) logInfo(msg string, args ...any) {
 func (m *Manager) logWarn(msg string, args ...any) {
 	if m.log != nil {
 		m.log.Warn(msg, args...)
+	}
+}
+
+func waitStop(cancel context.CancelFunc, done chan struct{}) {
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+		}
 	}
 }

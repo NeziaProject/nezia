@@ -20,6 +20,7 @@
   let upgradingAll = $state(false);
   let upgradingCP = $state(false);
   let cpTargetVersion = $state<string | null>(null);
+  let cpPollFailures = $state(0);
 
   const hasPendingAgentUpgrades = $derived(
     Boolean(data?.nodes.some((n) => Boolean(n.agent_upgrade_pending)))
@@ -36,6 +37,7 @@
     try {
       const res = force ? await api.checkSystemUpdates() : await api.systemUpdates();
       const prevTarget = cpTargetVersion || data?.control_plane.upgrade_pending;
+      cpPollFailures = 0;
       data = res;
       checkEnabled = res.check_enabled;
       app.updateHasAction = Boolean(res.has_action);
@@ -52,6 +54,9 @@
         cpTargetVersion = null;
       }
     } catch (err) {
+      if (hasPendingCPUpgrade) {
+        cpPollFailures += 1;
+      }
       if (!silent) {
         app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
       }
@@ -309,6 +314,19 @@
               ? `Локальный агент ${data.control_plane.ota_node_name || ''} скачивает SHA-256 релиз, проверяет бинарь и перезапустит nezia.service (~30с). Страница обновится автоматически.`
               : `Local agent ${data.control_plane.ota_node_name || ''} is downloading the SHA-256 release, verifying the binary, and restarting nezia.service (~30s). This page will reload automatically.`}
           </p>
+          {#if cpPollFailures >= 3}
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;padding-top:4px">
+              <span style="font-size:12px;color:var(--warn)">
+                {app.lang === 'ru'
+                  ? 'Сервер перезапустился, но браузер не смог переподключиться в фоне (возможно, обновился TLS-сертификат).'
+                  : 'Server may have restarted, but the browser could not reconnect in the background (e.g. TLS certificate changed).'}
+              </span>
+              <button type="button" class="btn btn-sm btn-primary" onclick={() => window.location.reload()}>
+                <Icon name="refresh" size={12} />
+                {app.lang === 'ru' ? 'Обновить страницу' : 'Reload Page'}
+              </button>
+            </div>
+          {/if}
         {:else if data.control_plane.upgrade_error}
           <p style="margin:0;font-size:12px;color:var(--err)">
             {data.control_plane.upgrade_error}

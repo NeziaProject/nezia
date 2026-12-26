@@ -4,6 +4,13 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] - 2026-12-26
+
+### Fixed
+
+- **Persisted VPN-First & Fleet mTLS Server Leaf Certificates (`pki.EnsureServerCert`):** `nezia serve` now persists and reuses leaf TLS certificates (`nezia-vpn.{crt,key}`, `nezia-fleet-mtls.{crt,key}`) in `/var/lib/nezia/pki/` across restarts (re-issuing only when SANs/CA change or <30 days remain). Browser trust for self-signed VPN-First HTTPS (`https://<vpn-ip>`) now survives Control Plane OTA restarts so WebUI auto-reloads cleanly without `tls: unknown certificate` polling stalls.
+- **Control Plane OTA Completion Telegram Alert (`cp.upgraded`) & WebUI Reload Fallback:** `fleet.ReconcileCompletedCPUpgrade` now emits a `cp.upgraded` bus event delivered to admin Telegram chats immediately after the upgraded Control Plane starts (with race-free synchronous bus subscription in `tgbot.Manager.Start`), and `SettingsUpdates` surfaces an explicit **Reload Page** action if background polling hits repeated TLS/network errors during restart.
+
 ## [1.7.0] - 2026-12-26
 
 ### Added

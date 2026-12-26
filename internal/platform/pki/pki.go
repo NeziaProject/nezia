@@ -119,7 +119,7 @@ func (m *Manager) ServerTLSConfig(name string, sans []string, requireClientCert 
 	if err != nil {
 		return nil, "", err
 	}
-	b, err := m.IssueServerCert(name, sans)
+	b, err := m.EnsureServerCert(name, sans)
 	if err != nil {
 		return nil, "", err
 	}
