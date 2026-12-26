@@ -4,10 +4,8 @@
 package cli
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -61,7 +58,7 @@ func RunUpdate(args []string, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	if err := ExecuteUpdate(ctx, &opts, stdout); err != nil {
 		NewPrinter(stderr).Err("update failed: %v", err)
@@ -82,7 +79,10 @@ func ExecuteUpdate(ctx context.Context, opts *UpdateOptions, out io.Writer) erro
 	dlBase := strings.TrimRight(defaultStr(opts.DownloadBase, defaultDLBase), "/")
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 45 * time.Second}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSHandshakeTimeout = 15 * time.Second
+		tr.ResponseHeaderTimeout = 30 * time.Second
+		client = &http.Client{Timeout: 5 * time.Minute, Transport: tr}
 	}
 
 	target := strings.TrimSpace(opts.TargetPath)
@@ -187,67 +187,4 @@ func findChecksum(raw []byte, asset string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("checksum entry for %s not found in checksums.txt", asset)
-}
-
-func extractBinaryFromTarGz(archive []byte, binName string) ([]byte, error) {
-	gz, err := gzip.NewReader(bytes.NewReader(archive))
-	if err != nil {
-		return nil, fmt.Errorf("open gzip: %w", err)
-	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read tar: %w", err)
-		}
-		if hdr.Typeflag == tar.TypeReg && filepath.Base(hdr.Name) == binName && !strings.Contains(hdr.Name, "..") {
-			return io.ReadAll(io.LimitReader(tr, maxArchiveBytes))
-		}
-	}
-	return nil, fmt.Errorf("binary %q not found inside archive", binName)
-}
-
-func atomicReplaceWithRollback(ctx context.Context, target string, binBytes []byte) error {
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".nezia-ota-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, wErr := tmp.Write(binBytes); wErr != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return wErr
-	}
-	_ = tmp.Chmod(0o755)
-	_ = tmp.Close()
-
-	// Self-check new binary before touching active executable.
-	if out, chkErr := exec.CommandContext(ctx, tmpPath, "version").CombinedOutput(); chkErr != nil { //nolint:gosec // verified SHA-256 OTA binary
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("new binary self-check failed (kept existing): %w (%s)", chkErr, strings.TrimSpace(string(out)))
-	}
-
-	bakPath := target + ".bak"
-	hadOld := false
-	if _, statErr := os.Stat(target); statErr == nil {
-		if rErr := os.Rename(target, bakPath); rErr != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("backup existing binary: %w", rErr)
-		}
-		hadOld = true
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		if hadOld {
-			_ = os.Rename(bakPath, target)
-		}
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("activate upgraded binary: %w", err)
-	}
-	_ = os.Remove(bakPath)
-	return nil
 }

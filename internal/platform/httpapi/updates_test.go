@@ -310,6 +310,26 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 		t.Fatalf("expected failed OTA cleared and error surfaced, got %+v", updCheckBody.Nodes)
 	}
 
+	// Subsequent manual upgrade (registering newer version without pending flag) must clear stale agent_upgrade_error.
+	regManual := doJSON(t, http.MethodPost, baseURL+"/agent/v1/register", map[string]any{
+		"agent_version": "2.6.0",
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = regManual.Body.Close()
+	if regManual.StatusCode != http.StatusOK {
+		t.Fatalf("manual register status=%d", regManual.StatusCode)
+	}
+	updCleared := doJSON(t, http.MethodGet, baseURL+"/api/v1/system/updates", nil, hdr, cookies)
+	var updClearedBody struct {
+		Nodes []struct {
+			AgentUpgradeError string `json:"agent_upgrade_error"`
+		} `json:"nodes"`
+	}
+	_ = json.NewDecoder(updCleared.Body).Decode(&updClearedBody)
+	_ = updCleared.Body.Close()
+	if len(updClearedBody.Nodes) != 1 || updClearedBody.Nodes[0].AgentUpgradeError != "" {
+		t.Fatalf("expected stale agent_upgrade_error cleared after newer agent registered, got %+v", updClearedBody.Nodes)
+	}
+
 	// Control Plane 1-click OTA: requires a registered local agent with `cp-ota` capability.
 	noCapRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/system/updates/upgrade-control-plane", map[string]string{
 		"version": "v2.5.0",

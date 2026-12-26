@@ -73,6 +73,7 @@ type TrafficInput struct {
 // HandleRegister updates node metadata and runs idempotent adopt-v1 on uninitialized nodes.
 func (s *Service) HandleRegister(ctx context.Context, node *domain.Node, req *RegisterInput) (int, error) {
 	now := time.Now().UTC()
+	prevVersion := node.AgentVersion
 	node.AgentVersion = req.AgentVersion
 	node.LastSeenAt = &now
 
@@ -85,7 +86,7 @@ func (s *Service) HandleRegister(ctx context.Context, node *domain.Node, req *Re
 		return imported, err
 	}
 	s.recordCPOTACapability(ctx, node, req.Capabilities)
-	s.clearCompletedAgentUpgrade(ctx, node)
+	s.clearCompletedAgentUpgrade(ctx, node, prevVersion)
 	s.emit(&plugins.Event{
 		Type:    "node.registered",
 		NodeID:  node.ID,

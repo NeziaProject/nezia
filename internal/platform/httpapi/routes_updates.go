@@ -6,6 +6,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
@@ -14,6 +15,8 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/store"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
+
+var reErrAssetVer = regexp.MustCompile(`nezia(?:-agent)?_(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)_`)
 
 func (s *Server) handleSystemUpdates(w http.ResponseWriter, r *http.Request) {
 	s.serveSystemUpdates(w, r, false)
@@ -82,6 +85,13 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 		upgradeErr := ""
 		if st, sErr := s.store.GetSetting(r.Context(), fleet.AgentUpgradeErrSettingKey(n.ID)); sErr == nil {
 			upgradeErr = strings.TrimSpace(st.Value)
+		}
+		if upgradeErr != "" && isStaleOTAErrForVersion(upgradeErr, n.AgentVersion) {
+			_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+				Key:   fleet.AgentUpgradeErrSettingKey(n.ID),
+				Value: "",
+			})
+			upgradeErr = ""
 		}
 		agentCanOTA := n.AgentVersion != "" && vpn.CompareSemVer(n.AgentVersion, minAgentOTAVersion) >= 0
 		nodeRows = append(nodeRows, map[string]any{

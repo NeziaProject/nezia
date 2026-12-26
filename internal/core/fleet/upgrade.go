@@ -76,7 +76,12 @@ func (s *Service) pendingAgentUpgrade(ctx context.Context, node *domain.Node) st
 	return target
 }
 
-func (s *Service) clearCompletedAgentUpgrade(ctx context.Context, node *domain.Node) {
+func (s *Service) clearCompletedAgentUpgrade(ctx context.Context, node *domain.Node, prevVersion string) {
+	if node.AgentVersion != "" && node.AgentVersion != "dev" && prevVersion != "" &&
+		vpn.CompareSemVer(prevVersion, node.AgentVersion) < 0 {
+		// Any successful version bump (including manual SSH upgrade) clears stale OTA errors.
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: ""})
+	}
 	st, err := s.Store.GetSetting(ctx, AgentUpgradeSettingKey(node.ID))
 	if err != nil {
 		return

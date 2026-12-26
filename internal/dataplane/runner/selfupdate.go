@@ -99,7 +99,10 @@ func SelfUpdate(ctx context.Context, targetVersion string, cfg *SelfUpdateConfig
 	}
 	client := c.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSHandshakeTimeout = 15 * time.Second
+		tr.ResponseHeaderTimeout = 30 * time.Second
+		client = &http.Client{Timeout: 5 * time.Minute, Transport: tr}
 	}
 
 	ver := strings.TrimPrefix(tag, "v")

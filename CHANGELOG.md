@@ -4,6 +4,17 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] - 2026-12-26
+
+### Fixed
+
+- **Stale OTA Error Auto-Clearing:** registering a newer `nezia-agent` version (including after a manual SSH upgrade) or reaching the latest Control Plane version now automatically clears any previous `agent_upgrade_error` / `cp_upgrade_err` banner in *Settings → Updates & Protocol*.
+- **OTA Download Timeout on Throttled Links:** raised release archive HTTP download timeout from `45s`/`60s` to `5m` (with fast `15s` TLS handshake and `30s` response-header timeouts) across both pull-only `runner.SelfUpdate` and CLI `nezia update`, preventing `context deadline exceeded` errors on throttled links to GitHub CDN.
+
+### Changed
+
+- **Frontend Tooling Refresh:** updated Svelte (`5.63.0`), Vite (`8.4.5`), `svelte-check` (`4.8.2`), and `@sveltejs/vite-plugin-svelte` (`7.4.0`).
+
 ## [1.6.0] - 2026-12-26
 
 ### Added

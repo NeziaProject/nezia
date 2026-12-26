@@ -108,6 +108,10 @@ func (s *Server) buildCPUpdateSummary(ctx context.Context, rel *cachedRelease, c
 	if st, err := s.store.GetSetting(ctx, fleet.SettingCPUpgradeError); err == nil && st != nil {
 		cpUpgradeErr = strings.TrimSpace(st.Value)
 	}
+	if cpUpgradeErr != "" && isStaleOTAErrForVersion(cpUpgradeErr, curVer) {
+		_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{Key: fleet.SettingCPUpgradeError, Value: ""})
+		cpUpgradeErr = ""
+	}
 	cpCanOTA := false
 	cpOTANodeName := ""
 	if cpOTANodeID != "" {
@@ -129,4 +133,16 @@ func (s *Server) buildCPUpdateSummary(ctx context.Context, rel *cachedRelease, c
 		"notes":            rel.Notes,
 		"upgrade_cmd":      "sudo nezia update",
 	}
+}
+
+func isStaleOTAErrForVersion(errText, curVersion string) bool {
+	cur := strings.TrimSpace(curVersion)
+	if cur == "" || cur == "dev" {
+		return false
+	}
+	m := reErrAssetVer.FindStringSubmatch(errText)
+	if len(m) != 2 {
+		return false
+	}
+	return vpn.CompareSemVer(cur, "v"+m[1]) >= 0
 }
