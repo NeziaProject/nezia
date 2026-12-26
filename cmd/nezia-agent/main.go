@@ -100,7 +100,7 @@ func runAgent(args []string, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	r := runner.New(cli, &runner.HostApplier{Log: log}, log, runner.Config{
+	r := runner.New(cli, &runner.HostApplier{Log: log}, log, &runner.Config{
 		PollInterval: time.Duration(*pollSec) * time.Second,
 	})
 	if err := r.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {

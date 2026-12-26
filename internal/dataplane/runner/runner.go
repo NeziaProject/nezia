@@ -47,9 +47,12 @@ type Config struct {
 	CollectAudit func(ctx context.Context) *agentv1.AuditReport
 	CollectStats func(ctx context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat)
 	SelfUpdater  func(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error)
+	CPUpdater    func(ctx context.Context, targetVersion string) (upgraded, sameBinary bool, detail string, err error)
 	AWGSetup     func(ctx context.Context, spec *agentv1.AWGSetupSpec) (detail string, err error)
 	HardenSSH    func(ctx context.Context, spec *agentv1.SSHHardenSpec) (detail string, err error)
 	OnRestart    func()
+	OnRestartCP  func(ctx context.Context) error
+	Capabilities func() []string
 }
 
 // Runner coordinates register, poll, reconcile, and report cycles.
@@ -65,34 +68,49 @@ type Runner struct {
 }
 
 // New creates a Runner with sensible production defaults for discovery and audit.
-func New(client Transport, applier Applier, log *slog.Logger, cfg Config) *Runner {
-	if cfg.PollInterval <= 0 {
-		cfg.PollInterval = 30 * time.Second
+func New(client Transport, applier Applier, log *slog.Logger, cfg *Config) *Runner {
+	var c Config
+	if cfg != nil {
+		c = *cfg
 	}
-	if cfg.Discover == nil {
-		cfg.Discover = driver.DiscoverAdopted
+	if c.PollInterval <= 0 {
+		c.PollInterval = 30 * time.Second
 	}
-	if cfg.CollectAudit == nil {
-		cfg.CollectAudit = defaultCollectAudit
+	if c.Discover == nil {
+		c.Discover = driver.DiscoverAdopted
 	}
-	if cfg.CollectStats == nil {
-		cfg.CollectStats = defaultCollectStats
+	if c.CollectAudit == nil {
+		c.CollectAudit = defaultCollectAudit
 	}
-	if cfg.SelfUpdater == nil {
-		cfg.SelfUpdater = func(ctx context.Context, targetVersion string) (bool, string, error) {
+	if c.CollectStats == nil {
+		c.CollectStats = defaultCollectStats
+	}
+	if c.SelfUpdater == nil {
+		c.SelfUpdater = func(ctx context.Context, targetVersion string) (bool, string, error) {
 			return SelfUpdate(ctx, targetVersion, nil)
 		}
 	}
-	if cfg.AWGSetup == nil {
-		cfg.AWGSetup = defaultSetupAWG
+	if c.CPUpdater == nil {
+		c.CPUpdater = func(ctx context.Context, targetVersion string) (bool, bool, string, error) {
+			return SelfUpdateControlPlane(ctx, targetVersion, nil)
+		}
 	}
-	if cfg.HardenSSH == nil {
-		cfg.HardenSSH = defaultHardenSSH
+	if c.AWGSetup == nil {
+		c.AWGSetup = defaultSetupAWG
 	}
-	if cfg.OnRestart == nil {
-		cfg.OnRestart = func() { os.Exit(exitCodeRestart) }
+	if c.HardenSSH == nil {
+		c.HardenSSH = defaultHardenSSH
 	}
-	return &Runner{client: client, applier: applier, log: log, cfg: cfg}
+	if c.OnRestart == nil {
+		c.OnRestart = func() { os.Exit(exitCodeRestart) }
+	}
+	if c.OnRestartCP == nil {
+		c.OnRestartCP = defaultRestartControlPlane
+	}
+	if c.Capabilities == nil {
+		c.Capabilities = defaultCapabilities
+	}
+	return &Runner{client: client, applier: applier, log: log, cfg: c}
 }
 
 // Run executes register followed by the continuous reconcile loop until ctx is canceled.
@@ -108,7 +126,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	regResp, err := r.client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion:   buildinfo.Version,
 		SchemaVersions: []string{"1"},
-		Capabilities:   agentCapabilities,
+		Capabilities:   r.cfg.Capabilities(),
 		Adopted:        adopted,
 	})
 	if err != nil {
@@ -144,6 +162,7 @@ func (r *Runner) Step(ctx context.Context) {
 	}
 
 	needRestart := false
+	needCPRestart := false
 	switch {
 	case errors.Is(err, agentv1.ErrNotModified):
 		// Heartbeat with fresh telemetry/audit only.
@@ -176,19 +195,12 @@ func (r *Runner) Step(ctx context.Context) {
 					detail = appendDetail(detail, sshDetail)
 				}
 			}
-			if st.TargetAgentVersion != "" && r.cfg.SelfUpdater != nil && len(rep.ProvisioningResults) == 0 {
-				upgraded, upgDetail, upgErr := r.cfg.SelfUpdater(ctx, st.TargetAgentVersion)
-				if upgErr != nil {
-					if r.log != nil {
-						r.log.Error("agent self-update failed", "target", st.TargetAgentVersion, "error", upgErr)
-					}
-					rep.Health = agentv1.HealthError
-					rep.ProvisioningResults = []agentv1.ProvisioningResult{{
-						Generation: st.Generation, OK: false, Detail: "agent self-update: " + upgErr.Error(),
-					}}
-				} else if upgraded {
-					needRestart = true
-					detail = appendDetail(detail, upgDetail)
+			if len(rep.ProvisioningResults) == 0 {
+				cpRestart, agentRestart, otaDetail := r.applyOTAUpdates(ctx, st, rep)
+				needCPRestart = cpRestart
+				needRestart = agentRestart
+				if otaDetail != "" {
+					detail = appendDetail(detail, otaDetail)
 				}
 			}
 			if len(rep.ProvisioningResults) == 0 {
@@ -203,6 +215,14 @@ func (r *Runner) Step(ctx context.Context) {
 	rep.Audit = r.cfg.CollectAudit(ctx)
 	if postErr := r.client.PostReport(ctx, rep); postErr != nil && r.log != nil {
 		r.log.Warn("post report failed", "error", postErr)
+	}
+	if needCPRestart && r.cfg.OnRestartCP != nil {
+		if r.log != nil {
+			r.log.Info("control plane upgraded, restarting nezia.service", "target", st.TargetControlPlaneVersion)
+		}
+		if err := r.cfg.OnRestartCP(ctx); err != nil && r.log != nil {
+			r.log.Error("restart nezia.service failed", "error", err)
+		}
 	}
 	if needRestart && r.cfg.OnRestart != nil {
 		if r.log != nil {

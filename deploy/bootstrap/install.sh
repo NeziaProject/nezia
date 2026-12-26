@@ -113,6 +113,14 @@ fi
 install -m 0755 "$BIN_PATH" "/usr/local/bin/${BIN_NAME}"
 echo "==> Installed /usr/local/bin/${BIN_NAME} (${TAG})"
 
+if [ "$AGENT_ONLY" -eq 1 ]; then
+    # Keep legacy package path (/usr/bin/nezia-agent) in sync if present or referenced by systemd.
+    if [ -f /usr/bin/nezia-agent ] || (command -v systemctl >/dev/null 2>&1 && systemctl show -p ExecStart nezia-agent 2>/dev/null | grep -q '/usr/bin/nezia-agent'); then
+        install -m 0755 "$BIN_PATH" /usr/bin/nezia-agent
+        echo "==> Synced /usr/bin/nezia-agent (${TAG})"
+    fi
+fi
+
 if [ "$AGENT_ONLY" -eq 1 ] || [ "$NO_BOOTSTRAP" -eq 1 ]; then
     exit 0
 fi

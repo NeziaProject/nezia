@@ -39,6 +39,7 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 		rel = cachedRelease{Status: "unreachable"}
 	}
 
+	s.fleet.ReconcileCompletedCPUpgrade(r.Context())
 	curVer := buildinfo.Version
 	cpAvail := rel.Status == "ok" && rel.TagName != "" && vpn.CompareSemVer(curVer, rel.TagName) < 0
 	targetAgentVer := curVer
@@ -110,20 +111,12 @@ func (s *Server) serveSystemUpdates(w http.ResponseWriter, r *http.Request, forc
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"check_enabled": checkEnabled,
-		"check_status":  rel.Status,
-		"checked_at":    rel.CheckedAt,
-		"has_action":    hasAction,
-		"has_legacy":    anyLegacy,
-		"control_plane": map[string]any{
-			"current_version":  curVer,
-			"latest_version":   rel.TagName,
-			"update_available": cpAvail,
-			"release_url":      rel.HTMLURL,
-			"published_at":     rel.PublishedAt,
-			"notes":            rel.Notes,
-			"upgrade_cmd":      "sudo nezia update",
-		},
+		"check_enabled":     checkEnabled,
+		"check_status":      rel.Status,
+		"checked_at":        rel.CheckedAt,
+		"has_action":        hasAction,
+		"has_legacy":        anyLegacy,
+		"control_plane":     s.buildCPUpdateSummary(r.Context(), &rel, curVer, cpAvail),
 		"protocol_standard": std,
 		"protocol_profiles": vpn.KnownProtocolProfiles(),
 		"nodes":             nodeRows,

@@ -18,25 +18,45 @@
   let migratingNodeId = $state<string | null>(null);
   let upgradingNodeIds = $state<Record<string, boolean>>({});
   let upgradingAll = $state(false);
+  let upgradingCP = $state(false);
+  let cpTargetVersion = $state<string | null>(null);
 
   const hasPendingAgentUpgrades = $derived(
     Boolean(data?.nodes.some((n) => Boolean(n.agent_upgrade_pending)))
+  );
+  const hasPendingCPUpgrade = $derived(
+    Boolean(data?.control_plane.upgrade_pending || cpTargetVersion)
   );
   const otaOutdatedNodes = $derived(
     (data?.nodes ?? []).filter((n) => n.agent_outdated && n.agent_can_ota && !n.agent_upgrade_pending)
   );
 
-  async function load(force = false): Promise<void> {
-    busy = true;
+  async function load(force = false, silent = false): Promise<void> {
+    if (!silent) busy = true;
     try {
       const res = force ? await api.checkSystemUpdates() : await api.systemUpdates();
+      const prevTarget = cpTargetVersion || data?.control_plane.upgrade_pending;
       data = res;
       checkEnabled = res.check_enabled;
       app.updateHasAction = Boolean(res.has_action);
+      if (prevTarget && !res.control_plane.upgrade_pending && !res.control_plane.upgrade_error && !res.control_plane.update_available) {
+        cpTargetVersion = null;
+        app.toast(
+          app.lang === 'ru'
+            ? `Control Plane обновлён до ${res.control_plane.current_version}! Перезагрузка интерфейса…`
+            : `Control Plane upgraded to ${res.control_plane.current_version}! Reloading UI…`,
+          'ok'
+        );
+        setTimeout(() => window.location.reload(), 1200);
+      } else if (res.control_plane.upgrade_error) {
+        cpTargetVersion = null;
+      }
     } catch (err) {
-      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      if (!silent) {
+        app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      }
     } finally {
-      busy = false;
+      if (!silent) busy = false;
     }
   }
 
@@ -51,12 +71,32 @@
   });
 
   $effect(() => {
-    if (!hasPendingAgentUpgrades) return;
+    if (!hasPendingAgentUpgrades && !hasPendingCPUpgrade) return;
     const poll = setInterval(() => {
-      void load(false);
+      void load(false, true);
     }, 4000);
     return () => clearInterval(poll);
   });
+
+  async function upgradeControlPlane(): Promise<void> {
+    const latest = data?.control_plane.latest_version ?? '';
+    upgradingCP = true;
+    try {
+      const res = await api.upgradeControlPlane(latest);
+      cpTargetVersion = res.target_version;
+      app.toast(
+        app.lang === 'ru'
+          ? `Обновление Control Plane до ${res.target_version} передано агенту ${res.node_name} (~30с)`
+          : `Control Plane OTA to ${res.target_version} queued via ${res.node_name} (~30s)`,
+        'info'
+      );
+      await load(false, true);
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Upgrade failed', 'err');
+    } finally {
+      upgradingCP = false;
+    }
+  }
 
   async function upgradeAgent(n: NodeUpdateStatus): Promise<void> {
     upgradingNodeIds = { ...upgradingNodeIds, [n.node_id]: true };
@@ -235,20 +275,51 @@
       </button>
     </div>
 
-    {#if data?.control_plane.update_available}
-      <div class="surface stack" style="gap:8px">
-        <div class="row-between">
-          <strong>{data.control_plane.latest_version}</strong>
+    {#if data?.control_plane.update_available || data?.control_plane.upgrade_pending || data?.control_plane.upgrade_error}
+      <div class="surface stack" style="gap:10px">
+        <div class="row-between" style="gap:8px;flex-wrap:wrap">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <strong>{data.control_plane.latest_version || data.control_plane.upgrade_pending}</strong>
+            {#if data.control_plane.upgrade_pending || cpTargetVersion}
+              <span class="badge badge-warn mono upg-live">
+                <span class="upg-dot" aria-hidden="true"></span>
+                {app.lang === 'ru'
+                  ? `Обновляется → ${data.control_plane.upgrade_pending || cpTargetVersion}…`
+                  : `Upgrading → ${data.control_plane.upgrade_pending || cpTargetVersion}…`}
+              </span>
+            {:else if data.control_plane.can_ota && data.control_plane.update_available}
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={upgradingCP}
+                onclick={() => void upgradeControlPlane()}
+              >
+                <Icon name="download" size={13} />
+                {app.lang === 'ru' ? 'Обновить в 1 клик (OTA)' : '1-Click Upgrade (OTA)'}
+              </button>
+            {/if}
+          </div>
           {#if data.control_plane.release_url}
             <a class="btn btn-sm" href={data.control_plane.release_url} target="_blank" rel="noreferrer">Release Notes</a>
           {/if}
         </div>
+        {#if data.control_plane.upgrade_pending || cpTargetVersion}
+          <p class="muted" style="margin:0;font-size:12px">
+            {app.lang === 'ru'
+              ? `Локальный агент ${data.control_plane.ota_node_name || ''} скачивает SHA-256 релиз, проверяет бинарь и перезапустит nezia.service (~30с). Страница обновится автоматически.`
+              : `Local agent ${data.control_plane.ota_node_name || ''} is downloading the SHA-256 release, verifying the binary, and restarting nezia.service (~30s). This page will reload automatically.`}
+          </p>
+        {:else if data.control_plane.upgrade_error}
+          <p style="margin:0;font-size:12px;color:var(--err)">
+            {data.control_plane.upgrade_error}
+          </p>
+        {/if}
         {#if data.control_plane.notes}
           <p class="muted" style="margin:0;font-size:12.5px;white-space:pre-line">{data.control_plane.notes}</p>
         {/if}
         <div class="row-between">
           <pre class="code-box" style="flex:1">{data.control_plane.upgrade_cmd}</pre>
-          <button type="button" class="btn btn-primary btn-sm" onclick={() => copy(data!.control_plane.upgrade_cmd)}>
+          <button type="button" class="btn btn-sm" onclick={() => copy(data!.control_plane.upgrade_cmd)}>
             <Icon name="copy" size={13} />
             {app.t('copy')}
           </button>
@@ -304,7 +375,6 @@
           </thead>
           <tbody>
             {#each data.nodes as n (n.node_id)}
-              {@const badge = protoBadge(n.protocol_status)}
               <tr>
                 <td>
                   <strong>{n.node_name}</strong>
@@ -373,7 +443,7 @@
                 </td>
                 <td>
                   <div class="row" style="gap:6px;flex-wrap:wrap">
-                    <span class={`badge ${badge.cls}`}>{badge.text}</span>
+                    <span class={`badge ${protoBadge(n.protocol_status).cls}`}>{protoBadge(n.protocol_status).text}</span>
                     {#if (n.stale_peers_count ?? 0) > 0}
                       <span class="badge badge-warn mono">{n.stale_peers_count} {app.t('stale_count_label')}</span>
                     {/if}

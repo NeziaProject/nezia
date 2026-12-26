@@ -70,7 +70,7 @@ func TestRunnerStepSuccessAndErrorPreservesGeneration(t *testing.T) {
 		ExternalPeers: []agentv1.AdoptedPeer{{PublicKey: "ext-1"}},
 		Detail:        "awg0 +1/-0 peers",
 	}}
-	r := New(tr, ap, nil, Config{
+	r := New(tr, ap, nil, &Config{
 		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
 		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
 		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
@@ -135,7 +135,7 @@ func TestRunnerPullSelfUpdateSHA256AndRestart(t *testing.T) {
 		state: &agentv1.DesiredState{Generation: 5, State: agentv1.StateActive, TargetAgentVersion: "v1.3.0"},
 		etag:  `"g5"`,
 	}
-	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, Config{
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, &Config{
 		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
 		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
 		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
@@ -192,7 +192,7 @@ func TestRunnerPullAWGSetupAndDedup(t *testing.T) {
 		},
 		etag: `"g7-awg-req-1"`,
 	}
-	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, Config{
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, &Config{
 		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
 		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
 		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
@@ -220,5 +220,90 @@ func TestRunnerPullAWGSetupAndDedup(t *testing.T) {
 	r.Step(context.Background())
 	if runs != 1 {
 		t.Fatalf("duplicate RequestID re-executed AWGSetup: runs=%d", runs)
+	}
+}
+
+func TestRunnerPullControlPlaneOTAReportBeforeRestart(t *testing.T) {
+	t.Parallel()
+	const ver = "1.6.0"
+	asset := fmt.Sprintf("nezia_%s_%s_%s.tar.gz", ver, runtime.GOOS, runtime.GOARCH)
+	goodBin := []byte("#!/bin/sh\necho nezia 1.6.0\n")
+
+	var tarBuf bytes.Buffer
+	gz := gzip.NewWriter(&tarBuf)
+	tw := tar.NewWriter(gz)
+	_ = tw.WriteHeader(&tar.Header{Name: "nezia", Mode: 0o755, Size: int64(len(goodBin))})
+	_, _ = tw.Write(goodBin)
+	_ = tw.Close()
+	_ = gz.Close()
+	tarBytes := tarBuf.Bytes()
+
+	tamper := true
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/NeziaProject/nezia/releases/download/v1.6.0/checksums.txt":
+			sum := sha256.Sum256(tarBytes)
+			h := hex.EncodeToString(sum[:])
+			if tamper {
+				h = strings.Repeat("f", 64)
+			}
+			_, _ = fmt.Fprintf(w, "%s  %s\n", h, asset)
+		case "/NeziaProject/nezia/releases/download/v1.6.0/" + asset:
+			_, _ = w.Write(tarBytes)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	cpPath := filepath.Join(t.TempDir(), "nezia")
+	orig := []byte("#!/bin/sh\necho nezia 1.5.1\n")
+	if err := os.WriteFile(cpPath, orig, 0o755); err != nil {
+		t.Fatalf("seed cp binary: %v", err)
+	}
+
+	var order []string
+	tr := &stubTransport{
+		state: &agentv1.DesiredState{Generation: 9, State: agentv1.StateActive, TargetControlPlaneVersion: "v1.6.0"},
+		etag:  `"g9-cp"`,
+	}
+	r := New(tr, &stubApplier{outcome: &ApplyOutcome{}}, nil, &Config{
+		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
+		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
+		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
+		CPUpdater: func(ctx context.Context, targetVersion string) (bool, bool, string, error) {
+			return SelfUpdateControlPlane(ctx, targetVersion, &SelfUpdateConfig{
+				DownloadBase:   ts.URL,
+				TargetPath:     cpPath,
+				CurrentVersion: "1.5.1",
+				HTTPClient:     ts.Client(),
+			})
+		},
+		OnRestartCP: func(_ context.Context) error {
+			order = append(order, fmt.Sprintf("restart-cp:reports=%d", len(tr.reports)))
+			return nil
+		},
+	})
+
+	// 1. Checksum mismatch fails closed without touching binary or restarting CP.
+	r.Step(context.Background())
+	if len(order) != 0 || len(tr.reports) != 1 || tr.reports[0].Health != agentv1.HealthError ||
+		len(tr.reports[0].ProvisioningResults) == 0 || !strings.HasPrefix(tr.reports[0].ProvisioningResults[0].Detail, "cp self-update:") {
+		t.Fatalf("expected fail-closed cp checksum rejection, order=%v reports=%+v", order, tr.reports)
+	}
+	if got, _ := os.ReadFile(cpPath); !bytes.Equal(got, orig) {
+		t.Fatal("cp binary mutated on checksum mismatch")
+	}
+
+	// 2. Valid checksum replaces cp binary, posts report FIRST, then restarts nezia.service.
+	tamper = false
+	tr.etag = `"g10-cp"`
+	tr.state.Generation = 10
+	r.Step(context.Background())
+	if len(order) != 1 || order[0] != "restart-cp:reports=2" {
+		t.Fatalf("expected report posted before restart-cp, got %v", order)
+	}
+	if got, _ := os.ReadFile(cpPath); !bytes.Equal(got, goodBin) {
+		t.Fatalf("cp binary mismatch after upgrade: %q", string(got))
 	}
 }

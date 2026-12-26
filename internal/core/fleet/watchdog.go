@@ -109,12 +109,12 @@ func (s *Service) trackHealthTransition(ctx context.Context, node *domain.Node, 
 		s.stateMu.Unlock()
 		msg := fmt.Sprintf("Node %s reconcile recovered (rev %d)", node.Name, node.ReportedGeneration)
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-			NodeID: node.ID, Severity: "info", Kind: "node_reconcile_recovered", Message: msg,
+			NodeID: node.ID, Severity: severityInfo, Kind: "node_reconcile_recovered", Message: msg,
 		})
 		s.emit(&plugins.Event{
 			Type:     "node.reconcile_recovered",
 			NodeID:   node.ID,
-			Severity: "info",
+			Severity: severityInfo,
 			Message:  msg,
 		})
 		return

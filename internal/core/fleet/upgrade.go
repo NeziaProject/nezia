@@ -89,7 +89,7 @@ func (s *Service) clearCompletedAgentUpgrade(ctx context.Context, node *domain.N
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeSettingKey(node.ID), Value: ""})
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AgentUpgradeErrSettingKey(node.ID), Value: ""})
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-			NodeID: node.ID, Severity: "info", Kind: "agent_upgraded",
+			NodeID: node.ID, Severity: severityInfo, Kind: "agent_upgraded",
 			Message: fmt.Sprintf("Node %s agent upgraded to %s", node.Name, node.AgentVersion),
 		})
 	}
@@ -189,4 +189,14 @@ func extractHost(endpoint string) string {
 		return host
 	}
 	return s
+}
+
+func monotonicDelta(current, previous int64) int64 {
+	if current < 0 {
+		return 0
+	}
+	if current < previous {
+		return current
+	}
+	return current - previous
 }

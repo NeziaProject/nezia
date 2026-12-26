@@ -98,19 +98,20 @@ type MeshPolicy struct {
 
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
-	SchemaVersion      string          `json:"schema_version"`
-	NodeID             string          `json:"node_id"`
-	Generation         int64           `json:"generation"`
-	HardeningProfile   string          `json:"hardening_profile,omitempty"`
-	TargetAgentVersion string          `json:"target_agent_version,omitempty"`
-	SetupAWG           *AWGSetupSpec   `json:"setup_awg,omitempty"`
-	HardenSSH          *SSHHardenSpec  `json:"harden_ssh,omitempty"`
-	MeshPolicy         *MeshPolicy     `json:"mesh_policy,omitempty"`
-	SafeMerge          bool            `json:"safe_merge,omitempty"`
-	Containers         []ContainerSpec `json:"containers"`
-	Relays             []RelayRule     `json:"relays,omitempty"`
-	Routes             json.RawMessage `json:"routes,omitempty"`
-	State              string          `json:"state"`
+	SchemaVersion             string          `json:"schema_version"`
+	NodeID                    string          `json:"node_id"`
+	Generation                int64           `json:"generation"`
+	HardeningProfile          string          `json:"hardening_profile,omitempty"`
+	TargetAgentVersion        string          `json:"target_agent_version,omitempty"`
+	TargetControlPlaneVersion string          `json:"target_cp_version,omitempty"`
+	SetupAWG                  *AWGSetupSpec   `json:"setup_awg,omitempty"`
+	HardenSSH                 *SSHHardenSpec  `json:"harden_ssh,omitempty"`
+	MeshPolicy                *MeshPolicy     `json:"mesh_policy,omitempty"`
+	SafeMerge                 bool            `json:"safe_merge,omitempty"`
+	Containers                []ContainerSpec `json:"containers"`
+	Relays                    []RelayRule     `json:"relays,omitempty"`
+	Routes                    json.RawMessage `json:"routes,omitempty"`
+	State                     string          `json:"state"`
 }
 
 // ContainerStatus is one VPN instance's observed status in a report.

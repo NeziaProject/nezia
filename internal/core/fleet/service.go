@@ -18,6 +18,8 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
+const severityInfo = "info"
+
 // DesiredPeer is one AWG peer in the /agent/v1 desired-state payload.
 type DesiredPeer struct {
 	PublicKey    string `json:"public_key"`
@@ -55,18 +57,19 @@ type DesiredRelay struct {
 
 // DesiredState is the ADR-0005 declarative payload delivered to agents.
 type DesiredState struct {
-	SchemaVersion      string             `json:"schema_version"`
-	NodeID             string             `json:"node_id"`
-	Generation         int64              `json:"generation"`
-	HardeningProfile   string             `json:"hardening_profile,omitempty"`
-	TargetAgentVersion string             `json:"target_agent_version,omitempty"`
-	SetupAWG           *AWGSetupSpec      `json:"setup_awg,omitempty"`
-	HardenSSH          *SSHHardenSpec     `json:"harden_ssh,omitempty"`
-	MeshPolicy         *MeshPolicy        `json:"mesh_policy,omitempty"`
-	SafeMerge          bool               `json:"safe_merge,omitempty"`
-	Containers         []DesiredContainer `json:"containers"`
-	Relays             []DesiredRelay     `json:"relays,omitempty"`
-	State              string             `json:"state"`
+	SchemaVersion             string             `json:"schema_version"`
+	NodeID                    string             `json:"node_id"`
+	Generation                int64              `json:"generation"`
+	HardeningProfile          string             `json:"hardening_profile,omitempty"`
+	TargetAgentVersion        string             `json:"target_agent_version,omitempty"`
+	TargetControlPlaneVersion string             `json:"target_cp_version,omitempty"`
+	SetupAWG                  *AWGSetupSpec      `json:"setup_awg,omitempty"`
+	HardenSSH                 *SSHHardenSpec     `json:"harden_ssh,omitempty"`
+	MeshPolicy                *MeshPolicy        `json:"mesh_policy,omitempty"`
+	SafeMerge                 bool               `json:"safe_merge,omitempty"`
+	Containers                []DesiredContainer `json:"containers"`
+	Relays                    []DesiredRelay     `json:"relays,omitempty"`
+	State                     string             `json:"state"`
 }
 
 // Service orchestrates fleet desired-state generation and report ingestion.
@@ -118,22 +121,24 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		state = "draining"
 	}
 	targetAgentVer := s.pendingAgentUpgrade(ctx, node)
+	targetCPVer := s.pendingCPUpgrade(ctx, node)
 	setupAWG := s.pendingAWGSetup(ctx, node)
 	hardenSSH := s.pendingSSHHarden(ctx, node)
 	meshPolicy := s.GetMeshPolicy(ctx, node.ID)
 	ds := &DesiredState{
-		SchemaVersion:      "1.0",
-		NodeID:             node.Name,
-		Generation:         node.DesiredGeneration,
-		HardeningProfile:   node.HardeningProfile,
-		TargetAgentVersion: targetAgentVer,
-		SetupAWG:           setupAWG,
-		HardenSSH:          hardenSSH,
-		MeshPolicy:         meshPolicy,
-		SafeMerge:          node.SafeMerge,
-		Containers:         containers,
-		Relays:             relays,
-		State:              state,
+		SchemaVersion:             "1.0",
+		NodeID:                    node.Name,
+		Generation:                node.DesiredGeneration,
+		HardeningProfile:          node.HardeningProfile,
+		TargetAgentVersion:        targetAgentVer,
+		TargetControlPlaneVersion: targetCPVer,
+		SetupAWG:                  setupAWG,
+		HardenSSH:                 hardenSSH,
+		MeshPolicy:                meshPolicy,
+		SafeMerge:                 node.SafeMerge,
+		Containers:                containers,
+		Relays:                    relays,
+		State:                     state,
 	}
 	etag := strconv.FormatInt(node.DesiredGeneration, 10)
 	if state == "draining" {
@@ -141,6 +146,9 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	}
 	if targetAgentVer != "" {
 		etag += "-upg-" + targetAgentVer
+	}
+	if targetCPVer != "" {
+		etag += "-cp-" + targetCPVer
 	}
 	if setupAWG != nil {
 		etag += "-awg-" + setupAWG.RequestID

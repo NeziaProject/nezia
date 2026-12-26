@@ -309,4 +309,69 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 	if len(updCheckBody.Nodes) != 1 || updCheckBody.Nodes[0].AgentUpgradePending != "" || !strings.Contains(updCheckBody.Nodes[0].AgentUpgradeError, "read-only file system") {
 		t.Fatalf("expected failed OTA cleared and error surfaced, got %+v", updCheckBody.Nodes)
 	}
+
+	// Control Plane 1-click OTA: requires a registered local agent with `cp-ota` capability.
+	noCapRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/system/updates/upgrade-control-plane", map[string]string{
+		"version": "v2.5.0",
+	}, hdr, cookies)
+	_ = noCapRes.Body.Close()
+	if noCapRes.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 before cp-ota agent registers, got %d", noCapRes.StatusCode)
+	}
+
+	regCP := doJSON(t, http.MethodPost, baseURL+"/agent/v1/register", map[string]any{
+		"agent_version": "2.5.0",
+		"capabilities":  []string{"awg-3.1", "ota-self-update", "cp-ota"},
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = regCP.Body.Close()
+	if regCP.StatusCode != http.StatusOK {
+		t.Fatalf("register cp-ota status=%d", regCP.StatusCode)
+	}
+
+	cpUpg := doJSON(t, http.MethodPost, baseURL+"/api/v1/system/updates/upgrade-control-plane", map[string]string{
+		"version": "v2.5.0",
+	}, hdr, cookies)
+	var cpUpgBody struct {
+		TargetVersion string `json:"target_version"`
+		NodeID        string `json:"node_id"`
+	}
+	_ = json.NewDecoder(cpUpg.Body).Decode(&cpUpgBody)
+	_ = cpUpg.Body.Close()
+	if cpUpg.StatusCode != http.StatusOK || cpUpgBody.TargetVersion != "v2.5.0" || cpUpgBody.NodeID != nodeID {
+		t.Fatalf("upgrade-control-plane failed: status=%d body=%+v", cpUpg.StatusCode, cpUpgBody)
+	}
+
+	dsCP := doJSON(t, http.MethodGet, baseURL+"/agent/v1/desired-state", nil, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	var dsCPBody struct {
+		TargetControlPlaneVersion string `json:"target_cp_version"`
+	}
+	_ = json.NewDecoder(dsCP.Body).Decode(&dsCPBody)
+	_ = dsCP.Body.Close()
+	if dsCP.StatusCode != http.StatusOK || dsCPBody.TargetControlPlaneVersion != "v2.5.0" {
+		t.Fatalf("expected target_cp_version=v2.5.0 in desired-state, status=%d body=%+v", dsCP.StatusCode, dsCPBody)
+	}
+
+	// Failed CP OTA report must clear pending flag and surface upgrade_error.
+	cpFailRep := doJSON(t, http.MethodPost, baseURL+"/agent/v1/report", map[string]any{
+		"reconciled_generation": setupBody.DesiredGeneration + 2,
+		"health":                "error",
+		"provisioning_results": []map[string]any{
+			{"generation": setupBody.DesiredGeneration + 2, "ok": false, "detail": "cp self-update: sha256 mismatch"},
+		},
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = cpFailRep.Body.Close()
+
+	updCP := doJSON(t, http.MethodGet, baseURL+"/api/v1/system/updates", nil, hdr, cookies)
+	var updCPBody struct {
+		ControlPlane struct {
+			CanOTA         bool   `json:"can_ota"`
+			UpgradePending string `json:"upgrade_pending"`
+			UpgradeError   string `json:"upgrade_error"`
+		} `json:"control_plane"`
+	}
+	_ = json.NewDecoder(updCP.Body).Decode(&updCPBody)
+	_ = updCP.Body.Close()
+	if !updCPBody.ControlPlane.CanOTA || updCPBody.ControlPlane.UpgradePending != "" || !strings.Contains(updCPBody.ControlPlane.UpgradeError, "sha256 mismatch") {
+		t.Fatalf("unexpected control_plane OTA state after error: %+v", updCPBody.ControlPlane)
+	}
 }

@@ -43,13 +43,13 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	if wasOffline {
 		node.Status = domain.NodeStatusActive
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-			NodeID: node.ID, Severity: "info", Kind: "node_online",
+			NodeID: node.ID, Severity: severityInfo, Kind: "node_online",
 			Message: fmt.Sprintf("Node %s recovered online", node.Name),
 		})
 		s.emit(&plugins.Event{
 			Type:     "node.online",
 			NodeID:   node.ID,
-			Severity: "info",
+			Severity: severityInfo,
 			Message:  fmt.Sprintf("Node %s recovered online", node.Name),
 		})
 	}
@@ -111,6 +111,9 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 			if strings.HasPrefix(detail, "agent self-update:") {
 				s.recordAgentUpgradeFailure(ctx, node, detail)
 			}
+			if strings.HasPrefix(detail, "cp self-update:") {
+				s.recordCPUpgradeFailure(ctx, detail)
+			}
 			if strings.HasPrefix(detail, "ssh-harden:") {
 				s.clearFinishedSSHHarden(ctx, node, true)
 			}
@@ -123,7 +126,7 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 		if detail != "" {
 			lastSummary = detail
 			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-				NodeID: node.ID, Severity: "info", Kind: "node_reconcile",
+				NodeID: node.ID, Severity: severityInfo, Kind: "node_reconcile",
 				Message: fmt.Sprintf("Node %s rev %d applied: %s", node.Name, r.Generation, detail),
 			})
 		}
@@ -234,14 +237,4 @@ func (s *Service) ingestRelayStats(ctx context.Context, node *domain.Node, raw j
 		}
 		_ = s.Store.UpdateRelay(ctx, fwd)
 	}
-}
-
-func monotonicDelta(current, previous int64) int64 {
-	if current < 0 {
-		return 0
-	}
-	if current < previous {
-		return current
-	}
-	return current - previous
 }
