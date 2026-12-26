@@ -44,11 +44,11 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 
 | Method & Path | Purpose |
 | :--- | :--- |
-| `GET /api/v1/client-apps` | Curated VPN client catalog (`#1 DefaultVPN`, `#2 AmneziaVPN`, `#3 AmneziaWG` `.conf`-only notice, `#4 Amnis Router`). |
+| `GET /api/v1/client-apps` | Curated VPN client catalog (`#1 DefaultVPN` iOS App Store, `#2 AmneziaVPN` Play & official GCS mirror, `#3 AmneziaWG` `.conf`-only, `#4 Amnis Router`) — zero GitHub links. |
 | `GET /api/v1/peers` | Lists peers with live online status, handshake age, calendar-month RX/TX, protocol freshness (`stale`), and route metadata. |
-| `POST /api/v1/peers` | Provisions an AmneziaWG 3.1+ Mode A peer (`device_type`: `standard`, `router`, or `infra`) or an Xray VLESS Reality peer. |
+| `POST /api/v1/peers` | Provisions an AmneziaWG 3.1+ Mode A peer (`device_type`: `standard`, `router`, or `infra`) or Xray VLESS Reality peer; optional `notify_telegram` delivers to linked users. |
 | `GET /api/v1/peers/{id}` | Returns full peer details, `.conf`, `vpn://` URI, Multi-QR payloads, and Amnis router commands. |
-| `PATCH /api/v1/peers/{id}` | Updates label, `device_type` (`standard` / `router` / `infra`), pause/resume state, expiry, or router `AMNIS_S2S` CIDRs. |
+| `PATCH /api/v1/peers/{id}` | Updates label, `device_type` (`standard` / `router` / `infra`), pause/resume state, `expires_at` / `extend_days`, or router `AMNIS_S2S` CIDRs. |
 | `POST /api/v1/peers/{id}/reissue` | Rotates client keypair / re-renders config against current node protocol parameters. |
 | `POST /api/v1/peers/{id}/transfer` | Delegates peer ownership to another user (optionally notifying them via Telegram Bot and revoking prior `/sub` token). |
 | `DELETE /api/v1/peers/{id}` | Permanently revokes a peer and increments node desired-state generation. |
@@ -66,7 +66,7 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | `POST /api/v1/nodes/enrol` | Registers a pull-only fleet node and issues/rotates its mTLS agent token. |
 | `POST /api/v1/nodes/ssh/probe` | Read-only TOFU SSH probe capturing host fingerprint, OS/kernel/RAM, and existing VPN containers. |
 | `POST /api/v1/nodes/ssh/bootstrap` | One-shot pinned SSH installation of `nezia-agent` (credentials wiped from RAM immediately after dial). |
-| `PATCH /api/v1/nodes/{id}` | Updates public endpoint, poll interval, or node state. |
+| `PATCH /api/v1/nodes/{id}` | Updates node name (unique), public endpoint, poll interval, `active`/`draining` status, or `safe_merge`. |
 | `PATCH /api/v1/nodes/{id}/protocol` | Updates node AmneziaWG parameters (including forward-compatible `ExtraParams`), flagging outdated peers as `stale`. |
 | `POST /api/v1/nodes/{id}/migrate-configs` | Bulk-migrates `stale` peers (`rerender` or `reissue`) to the updated node protocol profile. |
 | `POST /api/v1/nodes/{id}/awg31-upgrade-script` | Generates a self-contained AWG 3.1+ Mode A parallel interface setup script (with valid CPS `I1` packets & Docker `FORWARD` rules). |
@@ -88,8 +88,9 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 
 | Method & Path | Purpose |
 | :--- | :--- |
-| `GET / POST / DELETE /api/v1/users`, `POST /api/v1/users/{id}/api-key` | Manages users, roles, calendar-month traffic totals, and user API keys. |
-| `GET / PATCH /api/v1/requests`, `GET / POST / PATCH /api/v1/tickets` | Access requests and support ticket inbox (synced with Telegram Bot). |
+| `GET / POST / PATCH / DELETE /api/v1/users`, `POST /api/v1/users/{id}/api-key` | Manages users (username, display name, Telegram ID, `max_configs`, admin role, language), calendar-month traffic totals, and personal API keys. |
+| `GET / POST / DELETE /api/v1/invites`, `GET /api/v1/invites/{id}/redemptions`, `POST /api/v1/invites/{id}/revoke` | Manages shareable VPN onboarding invites (limits, TTL, per-node targeting, redemption logs, revocation) for Telegram deep-links and public `/invite/{code}`. |
+| `GET / PATCH /api/v1/requests`, `GET / POST / PATCH /api/v1/tickets` | Access requests (approving via `PATCH /api/v1/requests/{id}` provisions a real peer and delivers via Telegram) and support ticket inbox. |
 | `GET / PUT /api/v1/settings`, `GET /api/v1/bot/status` | Manages encrypted runtime settings and hot-reloads the in-process Telegram Bot. |
 | `GET /api/v1/settings/domain`, `POST /api/v1/settings/domain/{check,apply}` | Inspects Let's Encrypt certificate & `:443` readiness, validates DNS records, and enables/disables Auto-HTTPS (including `public_sub_only` Zero-Exposure mode) with graceful restart. |
 | `GET /api/v1/system/updates`, `POST /api/v1/system/updates/check` | Tracks Control Plane & fleet agent versions against GitHub Releases. |
@@ -113,3 +114,4 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 - `POST /agent/v1/report` — uploads live WireGuard/AWG peer handshakes, RX/TX counters, host metrics, and D-47/AWG security audit findings.
 - `GET /sub/{token}` — renders the mobile-friendly self-service delivery page; append `?format=json` for **Amnis** JSON v2 (with `ETag` / `If-None-Match` `304` support, `failover_endpoints`, and `s2s_cidrs`).
 - `GET /sub/{token}/conf` — direct `.conf` download (optional `?relay=<id>` route selector).
+- `GET /invite/{code}`, `POST /invite/{code}` — public rate-limited `noindex` invite claim page (also allowed in `public_sub_only` mode); provisions a peer atomically and `303` redirects to `/sub/{token}`.

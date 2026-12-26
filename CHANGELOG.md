@@ -4,6 +4,31 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-12-26
+
+### Added
+
+- **Full Invite System (Telegram Deep-Links & Public `/invite/<code>` Pages):**
+  - Added SQLite schema (`0005_invites.sql`: `invites` & `invite_redemptions`), `store.InviteStore` with atomic `BEGIN IMMEDIATE` slot claiming (`TryClaimInviteSlot` + automatic rollback on provisioning error), and `fleet.Service.{CreateInvite,RedeemInvite}` with idempotent per-user re-redemption.
+  - Added Admin REST API (`/api/v1/invites`, `/api/v1/invites/{id}/redemptions`, `/api/v1/invites/{id}/revoke`, `DELETE /api/v1/invites/{id}`) and public rate-limited `noindex` claim flow (`GET /invite/{code}` & `POST /invite/{code}` redirecting `303` to `/sub/<token>`, also permitted in `public_sub_only` Zero-Exposure mode alongside `/sub/*`).
+  - Added 1-click Telegram deep-link redemption (`/start inv_<code>`) that immediately provisions a peer, issues an initial `/sub` link when a public domain is configured, opens the config delivery card, and notifies admins (`invite.redeemed`), plus an **Invites** management panel in both WebUI (*Users → Invites* tab with quick presets, 1-click copy for Telegram & Web links, and redemption history) and Telegram Bot (`🎟 Invites`).
+- **Explicit `Admin ↔ Client` Mode Switch & Inline Peer Editing in Telegram Bot:**
+  - Redesigned the admin `ReplyKeyboardMarkup` into a clear 3×2 layout (*Peers*, *Users*, *Invites*, *Servers*, *Panel*, *Client Mode*) with an explicit **Client Mode ↔ Admin Mode** toggle button that switches the persistent keyboard cleanly (appending a *Admin Mode* return button to the client keyboard for admins) while preserving all legacy button labels as aliases.
+  - Added inline peer rename (`✏️ Rename`) and role cycling (`standard` / `router` / `infra`) directly from the Telegram Bot peer card.
+- **Complete, Safe WebUI & REST CRUD for Users, Peers, and Nodes:**
+  - Added `PATCH /api/v1/users/{id}` (`username`, `first_name`, `telegram_id`, `max_configs`, `language`, `is_admin`) and `UserDrawer.svelte` displaying a user's peers, 1-click **New Config** for that user, profile/limit/role editor, personal API key rotation, and 2-step delete confirmation showing affected peer count; added optional `Telegram ID` and `Max Configs` fields to user creation.
+  - Enhanced `CreatePeerModal` (owner picker with Telegram IDs, optional **Send via Telegram** delivery via `notify_telegram`, `7d/30d/90d/365d` expiry presets), `PeerDrawer` (unified Save form with `expires_at` date picker, `+30d` extend button, and 2-step delete confirmation), and `DashboardPage` (quick row copy/pause actions and `<7d` expiring badge).
+  - Extended `PATCH /api/v1/nodes/{id}` to support safe node renaming (with uniqueness check) and added `EditNodeModal.svelte` (*Configure* button on `NodesPage` for name, endpoint, poll interval, `active`/`draining`, and `Safe-Merge`), plus inline confirmation before deleting L4 relays.
+
+### Changed
+
+- **Redesigned VPN Client Apps Catalog (Zero GitHub Links, Verified Official Stores & Amnezia Mirror):**
+  - Replaced all `github.com` download links across `internal/core/vpn/clients.go`, WebUI `ClientAppsModal` (reorganized into platform tabs: **iPhone / iPad**, **Android**, **Windows / macOS / Linux**, **Router**), public `/sub/{token}` HTML pages, and Telegram Bot `/apps` with verified store URLs (DefaultVPN iOS App Store `id6744725017`, AmneziaVPN Google Play & official Google Cloud Storage mirror `storage.googleapis.com/amnezia/amnezia.org?m-path=/ru/downloads` / `/en/downloads`, AmneziaWG App Store & Google Play).
+
+### Fixed
+
+- **WebUI Inbox Request Approval Now Provisions Peers:** fixed `PATCH /api/v1/requests/{id}` only updating request status in SQLite without creating a peer; approving a request from WebUI *Inbox* now calls `fleet.ProvisionPeer` (with optional `node_id` picker), persists `peer_id`, delivers the config to Telegram when linked, displays real `@username`/names instead of truncated UUIDs, and supports optional rejection reasons.
+
 ## [1.7.1] - 2026-12-26
 
 ### Fixed
