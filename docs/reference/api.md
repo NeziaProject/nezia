@@ -71,6 +71,11 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | `POST /api/v1/nodes/{id}/awg31-upgrade-script` | Generates a self-contained AWG 3.1+ Mode A parallel interface setup script (with valid CPS `I1` packets & Docker `FORWARD` rules). |
 | `POST /api/v1/nodes/{id}/migrate-legacy` | Clones peers from a legacy AWG `< 3.1` interface into the parallel AWG 3.1+ interface for zero-downtime cutover. |
 | `POST /api/v1/nodes/{id}/harden` | Queues host hardening (`D-47` / `docker-safe`) on the node agent. |
+| `POST /api/v1/nodes/{id}/harden-ssh` | Queues fail-closed Zero-SSH OpenSSH hardening (`sshd -t`, root key check, optional port + Fail2Ban/UFW sync). |
+| `POST /api/v1/nodes/{id}/setup-awg` | Queues zero-SSH pull-only AmneziaWG 3.1+ Mode A interface deployment on a clean fleet node. |
+| `POST /api/v1/nodes/{id}/upgrade-agent` | Queues 1-click SHA-256 verified pull-only OTA upgrade for `nezia-agent` (`>= v1.3.0`). |
+| `PATCH /api/v1/nodes/{id}/interfaces/{name}` | Updates per-interface management mode (`managed` / `safe_merge` / `readonly`) and network role (`vpn` / `home` / `roam` / `infra`). |
+| `GET / PUT /api/v1/nodes/{id}/mesh` | Configures declarative Roam / Home LAN mesh rules (`table inet nezia_mesh`: P2P, CIDR bridges, MSS clamping). |
 | `POST /api/v1/nodes/{id}/reconcile` | Forces an immediate desired-state reconciliation generation bump. |
 | `GET / POST / PATCH / DELETE /api/v1/relays` | Manages L4 `nftables` Relays and Smart Entry routes. |
 | `POST /api/v1/relays/script` | Generates a standalone stateless L4 `nftables` Relay setup script. |
@@ -87,10 +92,13 @@ Nezia 2.0 exposes three strictly separated HTTP surfaces served by `nezia serve`
 | `GET / PUT /api/v1/settings`, `GET /api/v1/bot/status` | Manages encrypted runtime settings and hot-reloads the in-process Telegram Bot. |
 | `GET /api/v1/settings/domain`, `POST /api/v1/settings/domain/{check,apply}` | Inspects Let's Encrypt certificate & `:443` readiness, validates DNS records, and enables/disables Auto-HTTPS (including `public_sub_only` Zero-Exposure mode) with graceful restart. |
 | `GET /api/v1/system/updates`, `POST /api/v1/system/updates/check` | Tracks Control Plane & fleet agent versions against GitHub Releases. |
+| `POST /api/v1/system/updates/upgrade-control-plane` | Queues 1-click SHA-256 verified Control Plane OTA via the local `cp-ota`-capable `nezia-agent`. |
 | `GET /api/v1/maintenance/backups`, `GET / DELETE /api/v1/maintenance/backups/{name}` | Lists, downloads, or deletes local Control Plane backup bundles (`*.tar.gz` / `*.nezia-backup.enc`). |
 | `POST /api/v1/maintenance/backup/export` | Exports a full Control Plane bundle (`VACUUM INTO` SQLite + `master.key` + `pki/*` + SHA-256 manifest, optional Argon2id + AES-256-GCM passphrase). |
 | `POST /api/v1/maintenance/backup/verify` | Verifies an uploaded bundle (decrypts if encrypted, validates SHA-256 manifest + SQLite `PRAGMA integrity_check`) and returns manifest metadata. |
 | `POST /api/v1/maintenance/backup/restore` | Fail-closed restore with automatic `pre-restore-*.tar.gz` safety snapshot and graceful post-restore restart. |
+| `GET / PUT /api/v1/maintenance/s3` | Reads or updates S3-compatible off-site backup target settings (`AES-256-GCM` sealed credentials/passphrase, schedule, retention). |
+| `POST /api/v1/maintenance/s3/test`, `POST /api/v1/maintenance/s3/upload` | Tests bucket connectivity via SigV4 `ListObjectsV2` or immediately uploads an encrypted bundle with retention pruning. |
 | `POST /api/v1/maintenance/backup` | Legacy shortcut triggering a local unencrypted Control Plane backup snapshot. |
 | `GET /api/v1/analytics/history`, `GET /api/v1/audit-logs` | Historical traffic series and immutable admin audit trail. |
 | `GET /api/v1/events` | Server-Sent Events (SSE) stream for live peer status, telemetry, and node reconciliation updates. |

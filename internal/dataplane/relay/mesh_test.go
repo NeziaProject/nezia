@@ -18,7 +18,7 @@ func TestRenderMeshNFTValidRoamAndHomeLAN(t *testing.T) {
 		Bridges: []agentv1.MeshRule{{
 			FromIface: "awg-roam",
 			ToIface:   "awg-home",
-			DestCIDRs: []string{"10.42.0.0/24"},
+			DestCIDRs: []string{"192.168.1.0/24"},
 		}},
 	})
 	if err != nil {
@@ -30,7 +30,7 @@ func TestRenderMeshNFTValidRoamAndHomeLAN(t *testing.T) {
 	for _, want := range []string{
 		"table inet nezia_mesh",
 		`iifname "awg-roam" oifname "awg-roam" accept`,
-		`iifname "awg-roam" oifname "awg-home" ip daddr { 10.42.0.0/24 } accept`,
+		`iifname "awg-roam" oifname "awg-home" ip daddr { 192.168.1.0/24 } accept`,
 		`iifname "awg-home" oifname "awg-roam" ct state established,related accept`,
 		"tcp flags syn tcp option maxseg size set rt mtu",
 	} {

@@ -27,7 +27,7 @@ journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -
 
 - **Fresh single-VDS install:** run `deploy/bootstrap/install.sh` (add `-- --lite` for zero-downtime adoption of existing Amnezia Docker containers, or `-- --domain vpn.example.com` for ACME HTTPS).
 - **Safe OTA upgrade (Control Plane or Agent):**
-  1. Control Plane: dry-run `sudo nezia update --dry-run` (verifies SHA-256 against `checksums.txt`), then apply `sudo nezia update` (auto self-check + rollback), confirm via `nezia status`.
+  1. Control Plane: click **1-Click Upgrade (OTA)** in WebUI *Settings → Updates & Protocol* (`POST /api/v1/system/updates/upgrade-control-plane`, executed by the local `cp-ota`-capable `nezia-agent` with fail-closed SHA-256 verification and `systemctl restart nezia.service`), or over SSH run `sudo nezia update --dry-run` followed by `sudo nezia update` and confirm via `nezia status`.
   2. Remote Agents (`>= v1.3.0`): trigger 1-click pull-only SHA-256 OTA from WebUI *Settings → Updates & Protocol* (`POST /api/v1/nodes/{id}/upgrade-agent`) — agents verify `checksums.txt`, self-check `version`, replace atomically, and restart via systemd (`EX_TEMPFAIL`). Older agents (`< v1.3.0`) upgrade once via `install.sh --agent-only && systemctl restart nezia-agent.service`.
 - **Protocol evolution (AWG 3.1+ -> 3.2+/4.0):**
   - Check node readiness via `GET /api/v1/system/updates` (or WebUI *Settings -> Updates & Protocol*).
@@ -41,7 +41,7 @@ journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -
 - **Peer classification (`standard` / `router` / `infra`):** Adopted backbone, relay, and site-to-site peers are auto-classified as `infra` (owned by an admin user, excluded from client/user monthly traffic totals) and can be reclassified via `PATCH /api/v1/peers/{id}` (`device_type`).
 - **Full Control Plane backup, verify & restore before risky changes:**
   - CLI: `sudo -u nezia nezia backup export -data-dir /var/lib/nezia -passphrase "<secret>" -out backup.nezia-backup.enc`, verify with `nezia backup verify`, and restore with `nezia backup restore` (auto-creates a `pre-restore-*.tar.gz` snapshot).
-  - HTTP API / WebUI / Telegram: `POST /api/v1/maintenance/backup/{export,verify,restore}` and `GET/DELETE /api/v1/maintenance/backups/{name}` (WebUI *Settings → Maintenance*), plus on-demand `/backup` and scheduled (`daily`/`weekly`) encrypted backup delivery to admin Telegram chats (*Settings → Telegram Bot*).
+  - HTTP API / WebUI / Telegram / S3: `POST /api/v1/maintenance/backup/{export,verify,restore}`, `GET/DELETE /api/v1/maintenance/backups/{name}`, and S3-compatible off-site backups (`GET/PUT /api/v1/maintenance/s3`, `POST /api/v1/maintenance/s3/{test,upload}` with pure-Go SigV4, `AES-256-GCM` sealed keys, independent `daily`/`weekly` scheduler, and `keep_last` retention pruning in *Settings → Maintenance*), plus on-demand `/backup` and scheduled encrypted backup delivery to admin Telegram chats (*Settings → Telegram Bot*).
 
 ## 3. Hard Security Guardrails
 

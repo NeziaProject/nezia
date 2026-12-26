@@ -4,6 +4,25 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-26
+
+### Added
+
+- **1-Click Control Plane OTA via Local Privileged Agent (`POST /api/v1/system/updates/upgrade-control-plane`):**
+  - Local `nezia-agent` instances running alongside `nezia.service` automatically advertise the `cp-ota` capability during `/agent/v1/register`.
+  - Admins can now trigger Control Plane upgrades directly from WebUI *Settings → Updates & Protocol* without SSH (`DesiredState.target_cp_version`). The local agent downloads the official GitHub Release archive, validates SHA-256 against `checksums.txt` (fail-closed), runs a `version` self-check, atomically swaps `/usr/local/bin/nezia` with `.bak` rollback, posts its completion report **before** restarting `nezia.service`, and the WebUI automatically reconnects once the upgraded Control Plane is live.
+- **S3-Compatible Off-Site Backup Target (AWS S3 / Cloudflare R2 / MinIO / Backblaze B2 / Yandex Object Storage):**
+  - Added a zero-dependency pure-Go AWS Signature Version 4 (SigV4) S3 client (`internal/platform/backup/s3.go`) supporting `PutObject`, `ListObjectsV2`, `DeleteObject`, `path-style` and virtual-host addressing, and automatic retention pruning (`keep_last`).
+  - Added an autonomous background S3 backup scheduler (`off` / `daily` / `weekly`, independent of Telegram Bot), `AES-256-GCM` sealed storage for `s3_backup_secret_key` and `s3_backup_passphrase`, REST endpoints (`GET/PUT /api/v1/maintenance/s3`, `POST /api/v1/maintenance/s3/{test,upload}`), and a dedicated **S3 Off-Site Backups** card in WebUI *Settings → Maintenance*.
+
+### Changed
+
+- **Svelte 5.62 Zero-Warning Cleanup:** migrated all 86 legacy `class:` directives and `{@const}` template tags across 22 Svelte components to Svelte 5.62 `class={[...]}` and `{const x = $derived(...)}` syntax (`svelte-check`: **0 errors, 0 warnings**).
+
+### Fixed
+
+- **Remote Agent Binary Path Consistency (`install.sh --agent-only`):** `deploy/bootstrap/install.sh` now detects existing `/usr/bin/nezia-agent` package installs (or systemd `ExecStart=/usr/bin/nezia-agent`) and keeps `/usr/bin/nezia-agent` synchronized alongside `/usr/local/bin/nezia-agent` to prevent dual-version drift on legacy hosts.
+
 ## [1.5.1] - 2026-12-25
 
 ### Fixed
@@ -27,7 +46,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
   - Added a single turnkey toggle on Step 2 of the SSH onboarding wizard (`auto_harden`, `auto_setup_awg`, optional `target_exit_node_id` for L4 Relay nodes) so fresh VDS nodes automatically apply D-47 hardening (BBR, CVE, Swap, Fail2Ban) and deploy AmneziaWG 3.1+ Mode A right after agent enrolment, while collapsing prefilled Control Plane URLs into a clean details drawer.
 - **Multi-Interface Management Modes & Native Roam / Home LAN Mesh (`table inet nezia_mesh`):**
   - `nezia-agent` now discovers both `/etc/amnezia/amneziawg/*.conf` and third-party `/etc/wireguard/*.conf` interfaces. Every interface stores full per-interface client parameters plus an explicit management mode (`managed` / `safe_merge` / `readonly`, editable via `PATCH /api/v1/nodes/{id}/interfaces/{name}`) and network role (`vpn` / `home` / `roam` / `infra`). Read-only interfaces (default for `/etc/wireguard/*.conf` and `proxy`/`infra` networks) are monitored without ever modifying their configs.
-  - Added declarative Roam / Home LAN mesh policies (`GET/PUT /api/v1/nodes/{id}/mesh`, `DesiredState.mesh_policy`) reconciled into an isolated `table inet nezia_mesh` (P2P client-to-client forwarding, cross-interface CIDR bridges such as `awg-roam -> awg-home 10.42.0.0/24`, and TCP MSS clamping) without touching Docker or custom firewall tables.
+  - Added declarative Roam / Home LAN mesh policies (`GET/PUT /api/v1/nodes/{id}/mesh`, `DesiredState.mesh_policy`) reconciled into an isolated `table inet nezia_mesh` (P2P client-to-client forwarding, cross-interface CIDR bridges such as `awg-roam -> awg-home 192.168.1.0/24`, and TCP MSS clamping) without touching Docker or custom firewall tables.
   - WebUI `NodeMeshPanel` uses progressive disclosure (visible only on multi-interface or Home LAN nodes with 1-click routed CIDR hints), and `CreatePeerModal` supports interface selection plus **Full Internet VPN** vs **Split Roam / Home LAN** (`tunnel_mode: "split"`).
 - **Telegram Bot Admin Parity, QR Codes, Amnis CLI & Scheduled Encrypted Backups:**
   - Clickable admin fleet cards (`adm:node:view:*`) now display live RAM/Disk/uptime/audit telemetry with safe quick actions (**Sync**, **Harden**, **Upgrade Agent**).

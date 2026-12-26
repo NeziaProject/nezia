@@ -78,7 +78,7 @@ func TestBotAdminFleetPeerOpsQRAndScheduledEncryptedBackup(t *testing.T) {
 		DeviceType:    domain.DeviceRouter,
 		PublicKey:     "PubKeyRouterTest111111111111111111111111111=",
 		AllowedIPs:    "10.8.1.2/32",
-		RoutedCIDRs:   "10.42.0.0/24",
+		RoutedCIDRs:   "192.168.1.0/24",
 		RawConf:       "[Interface]\nPrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nAddress = 10.8.1.2/32\n",
 		VPNURI:        "vpn://test-router-uri",
 	}
@@ -155,7 +155,7 @@ func TestBotAdminFleetPeerOpsQRAndScheduledEncryptedBackup(t *testing.T) {
 			Data: "cfg:show:" + peer.ID,
 		},
 	})
-	waitSubstr("sendMessage", "amnis route add 10.42.0.0/24")
+	waitSubstr("sendMessage", "amnis route add 192.168.1.0/24")
 
 	fake.pushUpdate(&models.Update{
 		ID: 5,

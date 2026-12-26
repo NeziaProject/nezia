@@ -4,7 +4,7 @@ version: 2.0
 type: guide
 context: ci-cd-deployment
 tags: [deployment, systemd, sqlite, github-actions, release]
-last_audit: 2026-12-20
+last_audit: 2026-12-26
 ---
 
 # Deployment Guide (Nezia 2.0)
@@ -100,6 +100,17 @@ sudo systemctl start nezia
 ```
 
 > **WebUI Restore:** Uploading a `.tar.gz` or `.nezia-backup.enc` bundle in *Settings → Maintenance* runs fail-closed verification first, displays the manifest summary (version, timestamp, file count), requires explicit confirmation, writes a `pre-restore` snapshot, and triggers a graceful service restart.
+
+### Off-Site Backups (S3-Compatible & Telegram)
+
+- **S3-Compatible Object Storage (*Settings → Maintenance*):** configure any AWS S3, Cloudflare R2, MinIO, Backblaze B2, or Yandex Object Storage bucket with `AES-256-GCM`-sealed credentials and bundle passphrase, `path-style` or virtual-host addressing, independent `daily`/`weekly` scheduling, and automatic retention pruning (`keep_last`).
+- **Telegram Admin Delivery (*Settings → Telegram Bot*):** trigger `/backup` on demand or schedule `daily`/`weekly` Argon2id + AES-256-GCM encrypted bundles straight to admin chats.
+
+### 1-Click Control Plane & Fleet Agent OTA Updates
+
+In *Settings → Updates & Protocol*:
+- **Control Plane OTA:** when a local privileged `nezia-agent` (`>= v1.6.0`, `cp-ota` capability) runs alongside `nezia.service`, clicking **1-Click Upgrade (OTA)** downloads the official GitHub release archive, verifies SHA-256 against `checksums.txt`, self-checks `nezia version`, atomically replaces `/usr/local/bin/nezia`, posts its report, and restarts `nezia.service` automatically. CLI fallback remains `sudo nezia update`.
+- **Fleet Agent OTA:** agents `>= v1.3.0` upgrade individually (**Upgrade**) or in batch (**Upgrade All**) over pull-only `/agent/v1` with fail-closed SHA-256 verification and automatic rollback.
 
 ### Zero-Downtime Control Plane Migration
 

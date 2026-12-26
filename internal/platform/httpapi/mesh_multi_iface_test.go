@@ -66,7 +66,7 @@ func TestMultiInterfaceModesReadOnlyMeshAndSplitRoamProvision(t *testing.T) {
 				ConfigPath: "/etc/amnezia/amneziawg/awg-home.conf", Tool: "awg", Version: "3.1",
 				ListenPort: 42791, ServerPubKey: "HomePubKey111111111111111111111111111111111=", SubnetPrefix: "10.200.10",
 				Interface: map[string]string{"HeaderProtectionKey": "hpk-home", "S1": "12", "S2": "12", "S3": "12", "S4": "12"},
-				Peers:     []fleet.AdoptedPeerInput{{PublicKey: "RouterPubKey1111111111111111111111111111111=", AllowedIPs: "10.200.10.2/32, 10.42.0.0/24", ClientName: "home-router"}},
+				Peers:     []fleet.AdoptedPeerInput{{PublicKey: "RouterPubKey1111111111111111111111111111111=", AllowedIPs: "10.200.10.2/32, 192.168.1.0/24", ClientName: "home-router"}},
 			},
 			{
 				Container: "host", Protocol: "awg", Engine: "kernel",
@@ -104,7 +104,7 @@ func TestMultiInterfaceModesReadOnlyMeshAndSplitRoamProvision(t *testing.T) {
 		"bridges": []map[string]any{{
 			"from_iface": "awg-roam",
 			"to_iface":   "awg-home",
-			"dest_cidrs": []string{"10.42.0.0/24"},
+			"dest_cidrs": []string{"192.168.1.0/24"},
 		}},
 	}, hdr, cookies)
 	_ = meshRes.Body.Close()
@@ -112,7 +112,7 @@ func TestMultiInterfaceModesReadOnlyMeshAndSplitRoamProvision(t *testing.T) {
 		t.Fatalf("PUT /mesh status = %d, want 200", meshRes.StatusCode)
 	}
 
-	// 3. Provision a Split Roam peer on awg-roam -> inherits awg-roam port 36483 & AllowedIPs 10.200.20.0/24, 10.42.0.0/24
+	// 3. Provision a Split Roam peer on awg-roam -> inherits awg-roam port 36483 & AllowedIPs 10.200.20.0/24, 192.168.1.0/24
 	peerRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/peers", map[string]any{
 		"node_id":        node.ID,
 		"interface_name": "awg-roam",
@@ -138,7 +138,7 @@ func TestMultiInterfaceModesReadOnlyMeshAndSplitRoamProvision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPeerByID: %v", err)
 	}
-	for _, want := range []string{"Endpoint = 198.51.100.10:36483", "AllowedIPs = 10.200.20.0/24, 10.42.0.0/24", "HeaderProtectionKey = hpk-roam"} {
+	for _, want := range []string{"Endpoint = 198.51.100.10:36483", "AllowedIPs = 10.200.20.0/24, 192.168.1.0/24", "HeaderProtectionKey = hpk-roam"} {
 		if !strings.Contains(storedPeer.RawConf, want) {
 			t.Fatalf("split roam conf missing %q:\n%s", want, storedPeer.RawConf)
 		}
