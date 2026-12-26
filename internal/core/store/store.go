@@ -136,6 +136,21 @@ type OpsStore interface {
 	Close() error
 }
 
+// InviteStore manages shareable VPN onboarding invites and redemption logs.
+type InviteStore interface {
+	CreateInvite(ctx context.Context, inv *domain.Invite) error
+	GetInviteByID(ctx context.Context, id string) (*domain.Invite, error)
+	GetInviteByCode(ctx context.Context, code string) (*domain.Invite, error)
+	ListInvites(ctx context.Context, limit int) ([]domain.Invite, error)
+	RevokeInvite(ctx context.Context, id string, at time.Time) error
+	DeleteInvite(ctx context.Context, id string) error
+	FindRedemptionByInviteUser(ctx context.Context, inviteID, userID string) (*domain.InviteRedemption, error)
+	TryClaimInviteSlot(ctx context.Context, inviteID string, now time.Time) error
+	ReleaseInviteSlot(ctx context.Context, inviteID string) error
+	RecordInviteRedemption(ctx context.Context, r *domain.InviteRedemption) error
+	ListInviteRedemptions(ctx context.Context, inviteID string, limit int) ([]domain.InviteRedemption, error)
+}
+
 // Store composes all Nezia 2.0 persistence contracts.
 type Store interface {
 	UserStore
@@ -144,4 +159,5 @@ type Store interface {
 	PeerStore
 	SupportStore
 	OpsStore
+	InviteStore
 }

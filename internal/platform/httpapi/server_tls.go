@@ -96,7 +96,7 @@ func (s *Server) publicSubOnlyMiddleware(next http.Handler) http.Handler {
 }
 
 func isPublicSubAllowedPath(p string) bool {
-	return p == "/health" || p == "/api/v1/health" || strings.HasPrefix(p, "/sub/")
+	return p == "/health" || p == "/api/v1/health" || strings.HasPrefix(p, "/sub/") || strings.HasPrefix(p, "/invite/")
 }
 
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")

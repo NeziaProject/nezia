@@ -8,12 +8,14 @@ import "errors"
 
 // Sentinel errors shared across core services and storage adapters.
 var (
-	ErrNotFound       = errors.New("resource not found")
-	ErrConflict       = errors.New("resource conflict")
-	ErrInvalidInput   = errors.New("invalid input")
-	ErrUnauthorized   = errors.New("unauthorized")
-	ErrForbidden      = errors.New("forbidden")
-	ErrTokenExpired   = errors.New("token expired or already consumed")
-	ErrReplayDetected = errors.New("replay detected")
-	ErrExhaustedIPs   = errors.New("no free tunnel IP addresses in subnet")
+	ErrNotFound        = errors.New("resource not found")
+	ErrConflict        = errors.New("resource conflict")
+	ErrInvalidInput    = errors.New("invalid input")
+	ErrUnauthorized    = errors.New("unauthorized")
+	ErrForbidden       = errors.New("forbidden")
+	ErrTokenExpired    = errors.New("token expired or already consumed")
+	ErrReplayDetected  = errors.New("replay detected")
+	ErrExhaustedIPs    = errors.New("no free tunnel IP addresses in subnet")
+	ErrInviteInvalid   = errors.New("invite link is invalid, expired, or revoked")
+	ErrInviteExhausted = errors.New("invite usage limit reached")
 )

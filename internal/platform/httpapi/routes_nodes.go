@@ -155,6 +155,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Name            *string `json:"name"`
 		Endpoint        *string `json:"endpoint"`
 		Status          *string `json:"status"`
 		PollIntervalSec *int    `json:"poll_interval_sec"`
@@ -163,6 +164,20 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 	if err = decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+	if req.Name != nil {
+		next := strings.TrimSpace(*req.Name)
+		if next == "" {
+			writeError(w, http.StatusBadRequest, "node name cannot be empty")
+			return
+		}
+		if next != node.Name {
+			if existing, gErr := s.store.GetNodeByName(r.Context(), next); gErr == nil && existing.ID != node.ID {
+				writeError(w, http.StatusConflict, "node name already exists")
+				return
+			}
+			node.Name = next
+		}
 	}
 	if req.Endpoint != nil {
 		node.Endpoint = strings.TrimSpace(*req.Endpoint)
@@ -180,6 +195,7 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "update_node", TargetID: node.ID})
 	writeJSON(w, http.StatusOK, node)
 }
 
@@ -209,27 +225,4 @@ func (s *Server) handleHardenNode(w http.ResponseWriter, r *http.Request) {
 	})
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "harden_node", TargetID: node.ID})
 	writeJSON(w, http.StatusOK, map[string]any{"hardening_profile": node.HardeningProfile, keyDesiredGeneration: gen})
-}
-
-func (s *Server) handleForceReconcile(w http.ResponseWriter, r *http.Request) {
-	gen, err := s.store.BumpNodeGeneration(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{keyDesiredGeneration: gen})
-}
-
-func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if cpID := s.cpOTANodeID(r.Context()); cpID != "" && id == cpID {
-		writeError(w, http.StatusConflict, "cannot delete the primary Control Plane node")
-		return
-	}
-	if err := s.store.DeleteNode(r.Context(), id); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "delete_node", TargetID: id})
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

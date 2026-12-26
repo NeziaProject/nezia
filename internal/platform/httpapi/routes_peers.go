@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -83,16 +84,17 @@ func resolveTrafficMonth(raw string) string {
 
 func (s *Server) handleCreatePeer(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		UserID        string `json:"user_id"`
-		NodeID        string `json:"node_id"`
-		InterfaceName string `json:"interface_name"`
-		Protocol      string `json:"protocol"` // awg | xray
-		Name          string `json:"name"`
-		DeviceType    string `json:"device_type"`  // standard | router (Amnis)
-		RoutedCIDRs   string `json:"routed_cidrs"` // Optional LAN CIDRs for Amnis S2S
-		TunnelMode    string `json:"tunnel_mode"`  // full | split (Roam)
-		SplitCIDRs    string `json:"split_cidrs"`  // Optional explicit CIDRs for split mode
-		ExpiryDays    int    `json:"expiry_days"`
+		UserID         string `json:"user_id"`
+		NodeID         string `json:"node_id"`
+		InterfaceName  string `json:"interface_name"`
+		Protocol       string `json:"protocol"` // awg | xray
+		Name           string `json:"name"`
+		DeviceType     string `json:"device_type"`  // standard | router (Amnis)
+		RoutedCIDRs    string `json:"routed_cidrs"` // Optional LAN CIDRs for Amnis S2S
+		TunnelMode     string `json:"tunnel_mode"`  // full | split (Roam)
+		SplitCIDRs     string `json:"split_cidrs"`  // Optional explicit CIDRs for split mode
+		ExpiryDays     int    `json:"expiry_days"`
+		NotifyTelegram bool   `json:"notify_telegram"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -115,11 +117,18 @@ func (s *Server) handleCreatePeer(w http.ResponseWriter, r *http.Request) {
 		SplitCIDRs:    req.SplitCIDRs,
 		ExpiryDays:    req.ExpiryDays,
 		ActorID:       actorFrom(r.Context()).AdminID,
-		Contour:       "web",
+		Contour:       contourWeb,
 	})
 	if err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	notified := false
+	if req.NotifyTelegram && s.onPeerDeliver != nil && res.Peer.UserID != "" {
+		if u, uErr := s.store.GetUserByID(r.Context(), res.Peer.UserID); uErr == nil && u.TelegramID != nil {
+			notified = true
+			go s.onPeerDeliver(context.WithoutCancel(r.Context()), res.Peer, u)
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"peer":            res.Peer,
@@ -127,5 +136,6 @@ func (s *Server) handleCreatePeer(w http.ResponseWriter, r *http.Request) {
 		"has_conf":        res.HasConf,
 		"has_double_dash": res.HasDoubleDash,
 		"qr_allowed":      res.QRAllowed,
+		"notified":        notified,
 	})
 }

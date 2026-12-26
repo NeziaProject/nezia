@@ -17,6 +17,8 @@ import (
 func (s *Server) registerDeliveryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sub/{token}", s.handlePublicSub)
 	mux.HandleFunc("GET /sub/{token}/conf", s.handlePublicSubConf)
+	mux.HandleFunc("GET /invite/{code}", s.handlePublicInvitePage)
+	mux.HandleFunc("POST /invite/{code}", s.handlePublicInviteClaim)
 }
 
 func (s *Server) handleGetPeerShare(w http.ResponseWriter, r *http.Request) {
@@ -174,9 +176,13 @@ func renderSubHTML(p *delivery.Payload, token, lang string) string {
 	apps := vpn.RecommendedClientApps()
 	for i := range apps {
 		app := &apps[i]
+		if len(app.Links) == 0 {
+			continue
+		}
 		fmt.Fprintf(&appsBlock, `<div style="margin-top:8px"><b>%s</b>`, html.EscapeString(app.Name))
 		for _, l := range app.Links {
-			fmt.Fprintf(&appsBlock, ` · <a style="color:var(--accent)" href="%s" target="_blank" rel="noreferrer">%s</a>`, html.EscapeString(l.URL), html.EscapeString(l.Platform))
+			fmt.Fprintf(&appsBlock, ` · <a style="color:var(--accent)" href="%s" target="_blank" rel="noreferrer">%s</a>`,
+				html.EscapeString(l.ResolvedURL(lang)), html.EscapeString(l.ResolvedPlatform(lang)))
 		}
 		appsBlock.WriteString(`</div>`)
 	}

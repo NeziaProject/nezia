@@ -139,7 +139,7 @@ func (s *Server) handleBotOTPExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
-		ActorID: admin.ID, Contour: "web", Action: "bot_otp_login", TargetID: ch.ID,
+		ActorID: admin.ID, Contour: contourWeb, Action: "bot_otp_login", TargetID: ch.ID,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"admin": admin, "csrf_token": csrf})
 }
@@ -167,7 +167,7 @@ func (s *Server) handlePatchAuthMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
-		ActorID: admin.ID, Contour: "web", Action: "update_admin_profile",
+		ActorID: admin.ID, Contour: contourWeb, Action: "update_admin_profile",
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"admin": admin})
 }

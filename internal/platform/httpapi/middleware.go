@@ -31,6 +31,7 @@ type ctxKey string
 const (
 	actorCtxKey ctxKey = "nezia_actor"
 	nodeCtxKey  ctxKey = "nezia_node"
+	contourWeb         = "web"
 )
 
 // Actor identifies an authenticated admin or service caller.
@@ -111,7 +112,7 @@ func (s *Server) requireAdmin(next http.HandlerFunc) http.HandlerFunc {
 		ctx := context.WithValue(r.Context(), actorCtxKey, Actor{
 			AdminID:   sess.AdminID,
 			SessionID: sess.ID,
-			Contour:   "web",
+			Contour:   contourWeb,
 		})
 		next(w, r.WithContext(ctx))
 	}
@@ -166,6 +167,8 @@ func writeDomainError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, err.Error())
 	case errors.Is(err, domain.ErrForbidden), errors.Is(err, domain.ErrReplayDetected):
 		writeError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, domain.ErrInviteInvalid), errors.Is(err, domain.ErrInviteExhausted):
+		writeError(w, http.StatusGone, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, "internal server error")
 	}

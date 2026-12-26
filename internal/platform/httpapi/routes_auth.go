@@ -100,7 +100,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: admin.ID, Contour: "web", Action: "setup_complete"})
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: admin.ID, Contour: contourWeb, Action: "setup_complete"})
 	writeJSON(w, http.StatusCreated, map[string]any{"admin": admin, "csrf_token": csrf})
 }
 
@@ -149,7 +149,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: admin.ID, Contour: "web", Action: "login"})
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: admin.ID, Contour: contourWeb, Action: "login"})
 	writeJSON(w, http.StatusOK, map[string]any{"admin": admin, "csrf_token": csrf})
 }
 

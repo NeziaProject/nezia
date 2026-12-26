@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
@@ -60,6 +61,8 @@ func (s *Server) handlePatchPeer(w http.ResponseWriter, r *http.Request) {
 		Status      *string `json:"status"`
 		DeviceType  *string `json:"device_type"`
 		RoutedCIDRs *string `json:"routed_cidrs"`
+		ExpiresAt   *string `json:"expires_at"`
+		ExtendDays  *int    `json:"extend_days"`
 	}
 	if err = decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -90,6 +93,27 @@ func (s *Server) handlePatchPeer(w http.ResponseWriter, r *http.Request) {
 		peer.RoutedCIDRs = cidrs
 		needReconcile = true
 	}
+	if req.ExpiresAt != nil {
+		raw := strings.TrimSpace(*req.ExpiresAt)
+		if raw == "" {
+			peer.ExpiresAt = nil
+		} else {
+			parsed, pErr := parseExpiryInput(raw)
+			if pErr != nil {
+				writeError(w, http.StatusBadRequest, "expires_at must be RFC3339 or YYYY-MM-DD")
+				return
+			}
+			peer.ExpiresAt = &parsed
+		}
+	}
+	if req.ExtendDays != nil && *req.ExtendDays > 0 {
+		base := time.Now().UTC()
+		if peer.ExpiresAt != nil && peer.ExpiresAt.After(base) {
+			base = *peer.ExpiresAt
+		}
+		next := base.AddDate(0, 0, *req.ExtendDays)
+		peer.ExpiresAt = &next
+	}
 	if err = s.store.UpdatePeer(r.Context(), peer); err != nil {
 		writeDomainError(w, err)
 		return
@@ -98,6 +122,17 @@ func (s *Server) handlePatchPeer(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.store.BumpNodeGeneration(r.Context(), peer.NodeID)
 	}
 	writeJSON(w, http.StatusOK, peer)
+}
+
+func parseExpiryInput(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return t.UTC().Add(23*time.Hour + 59*time.Minute), nil
 }
 
 func (s *Server) handleDeletePeer(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +176,7 @@ func (s *Server) handleReissuePeer(w http.ResponseWriter, r *http.Request) {
 		r.PathValue("id"),
 		vpn.MigrationStrategy(strings.TrimSpace(req.Mode)),
 		actorFrom(r.Context()).AdminID,
-		"web",
+		contourWeb,
 	)
 	if err != nil {
 		writeDomainError(w, err)
@@ -172,7 +207,7 @@ func (s *Server) handleTransferPeer(w http.ResponseWriter, r *http.Request) {
 		req.UserID,
 		req.TelegramID,
 		actorFrom(r.Context()).AdminID,
-		"web",
+		contourWeb,
 	)
 	if err != nil {
 		writeDomainError(w, err)
@@ -200,7 +235,7 @@ func (s *Server) handleMigrateNodeConfigs(w http.ResponseWriter, r *http.Request
 		r.PathValue("id"),
 		vpn.MigrationStrategy(strings.TrimSpace(req.Mode)),
 		actorFrom(r.Context()).AdminID,
-		"web",
+		contourWeb,
 	)
 	if err != nil {
 		writeDomainError(w, err)

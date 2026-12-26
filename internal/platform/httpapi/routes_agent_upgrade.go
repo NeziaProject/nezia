@@ -166,3 +166,26 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		"i1_warning":         plan.I1Warning,
 	})
 }
+
+func (s *Server) handleForceReconcile(w http.ResponseWriter, r *http.Request) {
+	gen, err := s.store.BumpNodeGeneration(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{keyDesiredGeneration: gen})
+}
+
+func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if cpID := s.cpOTANodeID(r.Context()); cpID != "" && id == cpID {
+		writeError(w, http.StatusConflict, "cannot delete the primary Control Plane node")
+		return
+	}
+	if err := s.store.DeleteNode(r.Context(), id); err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "delete_node", TargetID: id})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

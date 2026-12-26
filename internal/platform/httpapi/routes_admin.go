@@ -4,20 +4,28 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/fleet"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 )
 
 func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/users", s.requireAdmin(s.handleListUsers))
 	mux.HandleFunc("POST /api/v1/users", s.requireAdmin(s.handleCreateUser))
+	mux.HandleFunc("PATCH /api/v1/users/{id}", s.requireAdmin(s.handlePatchUser))
 	mux.HandleFunc("DELETE /api/v1/users/{id}", s.requireAdmin(s.handleDeleteUser))
 	mux.HandleFunc("POST /api/v1/users/{id}/api-key", s.requireAdmin(s.handleRotateUserAPIKey))
+
+	mux.HandleFunc("GET /api/v1/invites", s.requireAdmin(s.handleListInvites))
+	mux.HandleFunc("POST /api/v1/invites", s.requireAdmin(s.handleCreateInvite))
+	mux.HandleFunc("GET /api/v1/invites/{id}/redemptions", s.requireAdmin(s.handleListInviteRedemptions))
+	mux.HandleFunc("POST /api/v1/invites/{id}/revoke", s.requireAdmin(s.handleRevokeInvite))
+	mux.HandleFunc("DELETE /api/v1/invites/{id}", s.requireAdmin(s.handleDeleteInvite))
 
 	mux.HandleFunc("GET /api/v1/requests", s.requireAdmin(s.handleListRequests))
 	mux.HandleFunc("PATCH /api/v1/requests/{id}", s.requireAdmin(s.handleUpdateRequest))
@@ -52,68 +60,6 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/system/updates/upgrade-control-plane", s.requireAdmin(s.handleUpgradeControlPlane))
 }
 
-func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	offset, _ := strconv.Atoi(q.Get("offset"))
-	users, total, err := s.store.ListUsers(r.Context(), q.Get("q"), limit, offset)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	month := resolveTrafficMonth(q.Get("month"))
-	if monthly, mErr := s.store.ListUserMonthlyTraffic(r.Context(), month); mErr == nil {
-		for i := range users {
-			if t, ok := monthly[users[i].ID]; ok {
-				users[i].PeerCount = t.PeerCount
-				users[i].MonthRx = t.RxBytes
-				users[i].MonthTx = t.TxBytes
-			}
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": users, "total": total, "month": month})
-}
-
-func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
-	var req domain.User
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-	if err := s.store.CreateUser(r.Context(), &req); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, req)
-}
-
-func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteUser(r.Context(), r.PathValue("id")); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (s *Server) handleRotateUserAPIKey(w http.ResponseWriter, r *http.Request) {
-	u, err := s.store.GetUserByID(r.Context(), r.PathValue("id"))
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	raw, err := auth.RandomToken(32)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	u.APIKeyHash = auth.HashToken(raw)
-	if err = s.store.UpdateUser(r.Context(), u); err != nil {
-		writeDomainError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"api_key": raw})
-}
-
 func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
@@ -135,18 +81,62 @@ func (s *Server) handleUpdateRequest(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Status string `json:"status"`
 		Reason string `json:"reason"`
+		NodeID string `json:"node_id"`
 	}
 	if err = decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	vr.Status = domain.RequestStatus(req.Status)
-	vr.Reason = req.Reason
+	nextStatus := domain.RequestStatus(strings.TrimSpace(req.Status))
+	if nextStatus != domain.RequestApproved && nextStatus != domain.RequestRejected {
+		writeError(w, http.StatusBadRequest, "status must be approved or rejected")
+		return
+	}
 	adm := actorFrom(r.Context()).AdminID
+	var provisioned *domain.Peer
+	if nextStatus == domain.RequestApproved && vr.PeerID == nil {
+		name := strings.TrimSpace(vr.Label)
+		if name == "" {
+			name = "VPN Device"
+		}
+		nodeID := strings.TrimSpace(req.NodeID)
+		if nodeID == "" {
+			nodeID = strings.TrimSpace(vr.NodeID)
+		}
+		res, pErr := s.fleet.ProvisionPeer(r.Context(), &fleet.ProvisionInput{
+			UserID:     vr.UserID,
+			NodeID:     nodeID,
+			Protocol:   vr.Protocol,
+			DeviceType: vr.DeviceType,
+			Name:       name,
+			ActorID:    adm,
+			Contour:    contourWeb,
+		})
+		if pErr != nil {
+			writeDomainError(w, pErr)
+			return
+		}
+		provisioned = res.Peer
+		peerID := res.Peer.ID
+		vr.PeerID = &peerID
+	}
+
+	vr.Status = nextStatus
+	vr.Reason = strings.TrimSpace(req.Reason)
 	vr.ProcessedBy = &adm
 	if err = s.store.UpdateRequest(r.Context(), vr); err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
+		ActorID:  adm,
+		Action:   "update_request",
+		TargetID: vr.ID,
+	})
+	if provisioned != nil && s.onPeerDeliver != nil {
+		if u, uErr := s.store.GetUserByID(r.Context(), vr.UserID); uErr == nil && u.TelegramID != nil {
+			go s.onPeerDeliver(context.WithoutCancel(r.Context()), provisioned, u)
+		}
 	}
 	if s.bus != nil {
 		s.bus.Publish(&plugins.Event{

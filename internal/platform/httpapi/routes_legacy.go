@@ -48,7 +48,7 @@ func (s *Server) handleMigrateLegacy(w http.ResponseWriter, r *http.Request) {
 		strings.TrimSpace(req.LegacyInterface),
 		req.DisableLegacy,
 		actorFrom(r.Context()).AdminID,
-		"web",
+		contourWeb,
 	)
 	if err != nil {
 		writeDomainError(w, err)
