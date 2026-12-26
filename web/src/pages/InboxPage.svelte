@@ -4,19 +4,45 @@
   import { formatRelativeTime, shortId } from '../lib/format';
   import { sseClient } from '../lib/sse';
   import { app } from '../lib/store.svelte';
-  import type { Ticket, VPNRequest } from '../lib/types';
+  import type { NodeItem, Ticket, User, VPNRequest } from '../lib/types';
 
   let tab = $state<'requests' | 'tickets'>('requests');
   let requests = $state<VPNRequest[]>([]);
   let tickets = $state<Ticket[]>([]);
+  let users = $state<User[]>([]);
+  let nodes = $state<NodeItem[]>([]);
   let activeTicket = $state<Ticket | null>(null);
   let replyBody = $state('');
+  let reqNodeChoice = $state<Record<string, string>>({});
+  let rejectingId = $state<string | null>(null);
+  let rejectReason = $state('');
+  let busy = $state(false);
+
+  const isRu = $derived(app.lang === 'ru');
+  const userById = $derived(new Map(users.map((u) => [u.id, u])));
+  const clientNodes = $derived(nodes.filter((n) => n.role !== 'relay'));
+
+  function userLabel(userId: string): string {
+    const u = userById.get(userId);
+    if (!u) return `user ${shortId(userId)}`;
+    if (u.username) return `@${u.username}`;
+    if (u.first_name) return u.first_name;
+    if (u.telegram_id) return `TG ${u.telegram_id}`;
+    return shortId(u.id);
+  }
 
   async function load(): Promise<void> {
     try {
-      const [rRes, tRes] = await Promise.all([api.listRequests(), api.listTickets()]);
+      const [rRes, tRes, uRes, nRes] = await Promise.all([
+        api.listRequests(),
+        api.listTickets(),
+        api.listUsers(),
+        api.listNodes(),
+      ]);
       requests = rRes.requests ?? [];
       tickets = tRes.tickets ?? [];
+      users = uRes.users ?? [];
+      nodes = nRes.nodes ?? [];
       app.inboxCount =
         requests.filter((r) => r.status === 'pending').length +
         tickets.filter((t) => t.status === 'open').length;
@@ -30,13 +56,32 @@
     return sseClient.subscribe(() => void load());
   });
 
-  async function decide(id: string, status: 'approved' | 'rejected'): Promise<void> {
+  async function approveRequest(r: VPNRequest): Promise<void> {
+    busy = true;
     try {
-      await api.updateRequest(id, status);
-      app.toast(app.t('saved'));
-      void load();
+      const nodeId = reqNodeChoice[r.id] || r.node_id || '';
+      await api.updateRequest(r.id, 'approved', '', nodeId);
+      app.toast(isRu ? 'Заявка одобрена — конфиг создан' : 'Request approved — peer provisioned');
+      await load();
     } catch (err) {
-      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+      app.toast(err instanceof ApiError ? err.message : 'Approve failed', 'err');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function confirmReject(id: string): Promise<void> {
+    busy = true;
+    try {
+      await api.updateRequest(id, 'rejected', rejectReason.trim());
+      rejectingId = null;
+      rejectReason = '';
+      app.toast(app.t('saved'));
+      await load();
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Reject failed', 'err');
+    } finally {
+      busy = false;
     }
   }
 
@@ -84,33 +129,80 @@
 
   {#if tab === 'requests'}
     {#if requests.length === 0}
-      <div class="card muted">No VPN requests.</div>
+      <div class="card muted">{isRu ? 'Заявок на VPN пока нет.' : 'No VPN requests.'}</div>
     {:else}
       {#each requests as r (r.id)}
-        <div class="card row-between">
-          <div class="stack" style="gap:4px">
-            <div class="row">
-              <strong>{r.label}</strong>
-              <span class="badge badge-accent">{r.device_type}</span>
-              <span class={['badge', { 'badge-ok': r.status === 'approved', 'badge-warn': r.status === 'pending', 'badge-err': r.status === 'rejected' }]}>
-                {r.status}
+        <div class="card stack" style="gap:10px">
+          <div class="row-between" style="flex-wrap:wrap;gap:10px">
+            <div class="stack" style="gap:4px">
+              <div class="row" style="flex-wrap:wrap">
+                <strong>{r.label}</strong>
+                <span class="badge badge-accent">{r.device_type}</span>
+                <span class={['badge', { 'badge-ok': r.status === 'approved', 'badge-warn': r.status === 'pending', 'badge-err': r.status === 'rejected' }]}>
+                  {r.status}
+                </span>
+              </div>
+              <span class="mono muted" style="font-size:12px">
+                {userLabel(r.user_id)} · {formatRelativeTime(r.created_at, app.lang)}
+                {#if r.reason} · {r.reason}{/if}
               </span>
             </div>
-            <span class="mono muted" style="font-size:12px">
-              user {shortId(r.user_id)} · {formatRelativeTime(r.created_at, app.lang)}
-            </span>
+
+            {#if r.status === 'pending'}
+              <div class="row" style="flex-wrap:wrap">
+                {#if clientNodes.length > 1}
+                  <select
+                    class="select"
+                    style="width:auto;min-width:140px"
+                    aria-label={app.t('col_node')}
+                    value={reqNodeChoice[r.id] ?? r.node_id ?? ''}
+                    onchange={(e) => {
+                      reqNodeChoice = { ...reqNodeChoice, [r.id]: e.currentTarget.value };
+                    }}
+                  >
+                    <option value="">{isRu ? 'Авто-сервер' : 'Auto node'}</option>
+                    {#each clientNodes as n (n.id)}
+                      <option value={n.id}>{n.name}</option>
+                    {/each}
+                  </select>
+                {/if}
+                <button type="button" class="btn btn-sm btn-primary" disabled={busy} onclick={() => approveRequest(r)}>
+                  <Icon name="check" size={13} />
+                  {app.t('approve')}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-sm btn-danger"
+                  disabled={busy}
+                  onclick={() => {
+                    rejectingId = rejectingId === r.id ? null : r.id;
+                    rejectReason = '';
+                  }}
+                >
+                  <Icon name="x" size={13} />
+                  {app.t('reject')}
+                </button>
+              </div>
+            {/if}
           </div>
-          {#if r.status === 'pending'}
-            <div class="row">
-              <button type="button" class="btn btn-sm btn-primary" onclick={() => decide(r.id, 'approved')}>
-                <Icon name="check" size={13} />
-                {app.t('approve')}
-              </button>
-              <button type="button" class="btn btn-sm btn-danger" onclick={() => decide(r.id, 'rejected')}>
-                <Icon name="x" size={13} />
-                {app.t('reject')}
-              </button>
-            </div>
+
+          {#if rejectingId === r.id}
+            <form
+              class="row surface"
+              style="padding:8px 10px"
+              onsubmit={(e) => {
+                e.preventDefault();
+                void confirmReject(r.id);
+              }}
+            >
+              <input
+                class="input"
+                bind:value={rejectReason}
+                placeholder={isRu ? 'Причина отклонения (опционально)...' : 'Rejection reason (optional)...'}
+              />
+              <button type="submit" class="btn btn-sm btn-danger" disabled={busy}>{app.t('reject')}</button>
+              <button type="button" class="btn btn-sm" onclick={() => (rejectingId = null)}>{app.t('cancel')}</button>
+            </form>
           {/if}
         </div>
       {/each}
@@ -124,7 +216,9 @@
               <strong>{tk.subject}</strong>
               <span class={['badge', { 'badge-ok': tk.status === 'open' }]}>{tk.status}</span>
             </div>
-            <span class="mono muted" style="font-size:12px">#{shortId(tk.id)} · {tk.category}</span>
+            <span class="mono muted" style="font-size:12px">
+              {userLabel(tk.user_id)} · #{shortId(tk.id)} · {tk.category}
+            </span>
           </button>
         {/each}
       </div>
@@ -134,7 +228,9 @@
           <div class="row-between">
             <div>
               <strong>{activeTicket.subject}</strong>
-              <div class="mono muted" style="font-size:12px">#{shortId(activeTicket.id)} · {activeTicket.category}</div>
+              <div class="mono muted" style="font-size:12px">
+                {userLabel(activeTicket.user_id)} · #{shortId(activeTicket.id)} · {activeTicket.category}
+              </div>
             </div>
             {#if activeTicket.status === 'open'}
               <button type="button" class="btn btn-sm btn-danger" onclick={() => closeTicket(activeTicket!.id)}>
@@ -154,7 +250,7 @@
 
           {#if activeTicket.status === 'open'}
             <form class="row" onsubmit={sendReply}>
-              <input class="input" bind:value={replyBody} placeholder="Reply (forwarded to Telegram)..." required />
+              <input class="input" bind:value={replyBody} placeholder={isRu ? 'Ответ (уйдёт в Telegram)...' : 'Reply (forwarded to Telegram)...'} required />
               <button type="submit" class="btn btn-primary">{app.t('send_reply')}</button>
             </form>
           {/if}

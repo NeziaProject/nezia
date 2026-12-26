@@ -8,11 +8,12 @@
     open: boolean;
     nodes: NodeItem[];
     users: User[];
+    defaultUserId?: string;
     onclose: () => void;
     oncreated: (detail: PeerDetailResponse) => void;
   }
 
-  let { open, nodes, users, onclose, oncreated }: Props = $props();
+  let { open, nodes, users, defaultUserId = '', onclose, oncreated }: Props = $props();
 
   let name = $state('');
   let nodeId = $state('');
@@ -24,10 +25,13 @@
   let splitCidrs = $state('');
   let routedCidrs = $state('');
   let expiryDays = $state(0);
+  let notifyTelegram = $state(true);
   let busy = $state(false);
   let error = $state('');
 
+  const isRu = $derived(app.lang === 'ru');
   const selectedNode = $derived(nodes.find((n) => n.id === nodeId));
+  const selectedUser = $derived(users.find((u) => u.id === userId) ?? null);
   const awgInterfaces = $derived(
     (selectedNode?.interfaces ?? []).filter(
       (i) => i.protocol === 'awg' && i.client_params?.manage_mode !== 'readonly'
@@ -41,6 +45,11 @@
   );
   const hasXray = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'xray'));
   const hasAWG = $derived((selectedNode?.interfaces ?? []).some((i) => i.protocol === 'awg') || !hasXray);
+
+  function userOptionLabel(u: User): string {
+    const base = u.username ? `@${u.username}` : u.first_name || u.id.slice(0, 8);
+    return u.telegram_id ? `${base} (TG ${u.telegram_id})` : base;
+  }
 
   $effect(() => {
     if (!hasXray && protocol === 'xray') protocol = 'awg';
@@ -56,13 +65,18 @@
   });
 
   $effect(() => {
-    if (open && !nodeId && nodes.length > 0) {
-      const preferred =
-        nodes.find((n) => n.role === 'entry' && n.status === 'active') ??
-        nodes.find((n) => n.role === 'standalone' && n.status === 'active') ??
-        nodes.find((n) => n.role !== 'relay') ??
-        nodes[0];
-      nodeId = preferred?.id ?? '';
+    if (open) {
+      if (defaultUserId) {
+        userId = defaultUserId;
+      }
+      if (!nodeId && nodes.length > 0) {
+        const preferred =
+          nodes.find((n) => n.role === 'entry' && n.status === 'active') ??
+          nodes.find((n) => n.role === 'standalone' && n.status === 'active') ??
+          nodes.find((n) => n.role !== 'relay') ??
+          nodes[0];
+        nodeId = preferred?.id ?? '';
+      }
     }
   });
 
@@ -86,12 +100,13 @@
         tunnel_mode: showSplitOption ? tunnelMode : undefined,
         split_cidrs: showSplitOption && tunnelMode === 'split' && splitCidrs.trim() ? splitCidrs.trim() : undefined,
         expiry_days: expiryDays > 0 ? expiryDays : undefined,
+        notify_telegram: Boolean(selectedUser?.telegram_id && notifyTelegram),
       });
       name = '';
       routedCidrs = '';
       splitCidrs = '';
       tunnelMode = 'full';
-      app.toast(app.t('saved'));
+      app.toast(res.notified ? `${app.t('saved')} (Telegram)` : app.t('saved'));
       oncreated(res);
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'Failed to create peer';
@@ -125,19 +140,30 @@
 
     {#if users.length > 0}
       <div class="field">
-        <label for="peer-user">{app.t('nav_users')}</label>
+        <label for="peer-user">{isRu ? 'Владелец' : 'Owner'}</label>
         <select id="peer-user" class="select" bind:value={userId}>
-          <option value="">Default owner</option>
+          <option value="">{isRu ? 'По умолчанию (владелец панели)' : 'Default owner'}</option>
           {#each users as u (u.id)}
-            <option value={u.id}>{u.username || u.first_name || u.id}</option>
+            <option value={u.id}>{userOptionLabel(u)}</option>
           {/each}
         </select>
       </div>
     {/if}
 
+    {#if selectedUser?.telegram_id}
+      <label class="switch-row">
+        <span class="switch-meta">
+          <span class="switch-title" style="font-size:12.5px">
+            {isRu ? 'Отправить готовый конфиг в Telegram' : 'Send ready config via Telegram'}
+          </span>
+        </span>
+        <input class="switch" type="checkbox" bind:checked={notifyTelegram} />
+      </label>
+    {/if}
+
     {#if hasAWG && hasXray}
       <div class="field">
-        <span>{app.lang === 'ru' ? 'Протокол' : 'Protocol'}</span>
+        <span>{isRu ? 'Протокол' : 'Protocol'}</span>
         <div class="pills">
           <button type="button" class={['pill', { active: protocol === 'awg' }]} onclick={() => (protocol = 'awg')}>
             AmneziaWG 3.1+
@@ -152,7 +178,7 @@
     {#if protocol === 'awg'}
       {#if awgInterfaces.length > 1}
         <div class="field">
-          <label for="peer-iface">{app.lang === 'ru' ? 'Сеть (интерфейс)' : 'Network (interface)'}</label>
+          <label for="peer-iface">{isRu ? 'Сеть (интерфейс)' : 'Network (interface)'}</label>
           <select id="peer-iface" class="select mono" bind:value={interfaceName}>
             {#each awgInterfaces as iface (iface.name)}
               <option value={iface.name}>
@@ -174,13 +200,13 @@
 
       {#if showSplitOption}
         <div class="field">
-          <span>{app.lang === 'ru' ? 'Режим туннеля' : 'Tunnel Routing'}</span>
+          <span>{isRu ? 'Режим туннеля' : 'Tunnel Routing'}</span>
           <div class="pills">
             <button type="button" class={['pill', { active: tunnelMode === 'full' }]} onclick={() => (tunnelMode = 'full')}>
-              {app.lang === 'ru' ? 'Весь интернет (Full VPN)' : 'Full Internet VPN'}
+              {isRu ? 'Весь интернет (Full VPN)' : 'Full Internet VPN'}
             </button>
             <button type="button" class={['pill', { active: tunnelMode === 'split' }]} onclick={() => (tunnelMode = 'split')}>
-              {app.lang === 'ru' ? 'Только дом и Roam (Split)' : 'Home & Roam Only (Split)'}
+              {isRu ? 'Только дом и Roam (Split)' : 'Home & Roam Only (Split)'}
             </button>
           </div>
           {#if tunnelMode === 'split'}
@@ -189,7 +215,7 @@
               class="input mono"
               style="margin-top:6px"
               bind:value={splitCidrs}
-              placeholder={app.lang === 'ru' ? 'Авто из политики Roam (или 10.200.20.0/24, 192.168.1.0/24)' : 'Auto from Roam policy (or 10.200.20.0/24, 192.168.1.0/24)'}
+              placeholder={isRu ? 'Авто из политики Roam (или 10.200.20.0/24, 192.168.1.0/24)' : 'Auto from Roam policy (or 10.200.20.0/24, 192.168.1.0/24)'}
             />
           {/if}
         </div>
@@ -207,9 +233,10 @@
       <label for="peer-exp">{app.t('expiry_days')}</label>
       <select id="peer-exp" class="select" bind:value={expiryDays}>
         <option value={0}>{app.t('expiry_never')}</option>
-        <option value={30}>30d</option>
-        <option value={90}>90d</option>
-        <option value={365}>365d</option>
+        <option value={7}>{isRu ? '7 дней' : '7 days'}</option>
+        <option value={30}>{isRu ? '30 дней' : '30 days'}</option>
+        <option value={90}>{isRu ? '90 дней' : '90 days'}</option>
+        <option value={365}>{isRu ? '365 дней' : '365 days'}</option>
       </select>
     </div>
 

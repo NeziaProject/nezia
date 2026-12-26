@@ -29,10 +29,19 @@
   let editName = $state('');
   let editCidrs = $state('');
   let editDeviceType = $state<'standard' | 'router' | 'infra'>('standard');
+  let editExpiresDate = $state('');
+  let confirmDelete = $state(false);
   let transferUserId = $state('');
   let transferTgId = $state('');
   let transferNotify = $state(true);
   let busy = $state(false);
+
+  const isRu = $derived(app.lang === 'ru');
+
+  function toDateInput(iso?: string): string {
+    if (!iso) return '';
+    return iso.slice(0, 10);
+  }
 
   const isPrivateDelivery = $derived.by(() => {
     if (publicBaseUrl) return false;
@@ -42,15 +51,17 @@
   });
 
   $effect(() => {
-    if (!peerId) { detail = null; shareUrl = ''; drawerTab = 'client'; transferUserId = ''; transferTgId = ''; return; }
+    if (!peerId) { detail = null; shareUrl = ''; drawerTab = 'client'; transferUserId = ''; transferTgId = ''; confirmDelete = false; return; }
     const id = peerId;
     transferUserId = '';
     transferTgId = '';
+    confirmDelete = false;
     if (initialDetail && initialDetail.peer.id === id) {
       detail = initialDetail;
       editName = initialDetail.peer.name;
       editCidrs = initialDetail.peer.routed_cidrs ?? '';
       editDeviceType = initialDetail.peer.device_type ?? 'standard';
+      editExpiresDate = toDateInput(initialDetail.peer.expires_at);
       drawerTab = initialDetail.peer.device_type === 'router' ? 'amnis' : 'client';
     }
     void load(id);
@@ -65,6 +76,7 @@
       editName = d.peer.name;
       editCidrs = d.peer.routed_cidrs ?? '';
       editDeviceType = d.peer.device_type ?? 'standard';
+      editExpiresDate = toDateInput(d.peer.expires_at);
       if (!initialDetail && d.peer.device_type === 'router') {
         drawerTab = 'amnis';
       }
@@ -126,12 +138,30 @@
         name: editName.trim(),
         device_type: editDeviceType,
         routed_cidrs: editCidrs.trim(),
+        expires_at: editExpiresDate.trim(),
       });
       detail = { ...detail, peer: updated };
+      editExpiresDate = toDateInput(updated.expires_at);
       onchanged();
       app.toast(app.t('saved'));
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Invalid input', 'err');
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function extendExpiry(days: number): Promise<void> {
+    if (!detail) return;
+    busy = true;
+    try {
+      const updated = await api.patchPeer(detail.peer.id, { extend_days: days });
+      detail = { ...detail, peer: updated };
+      editExpiresDate = toDateInput(updated.expires_at);
+      onchanged();
+      app.toast(isRu ? `Продлено на +${days}д` : `Extended by +${days}d`);
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Extend failed', 'err');
     } finally {
       busy = false;
     }
@@ -382,36 +412,73 @@
           </div>
         </form>
 
-      <div class="card stack">
+      <form
+        class="card stack"
+        style="gap:10px"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void saveMeta();
+        }}
+      >
         <div class="field">
           <label for="drawer-name">{app.t('col_name')}</label>
-          <div class="row">
-            <input id="drawer-name" class="input" bind:value={editName} />
-            <button type="button" class="btn" disabled={busy} onclick={saveMeta}>{app.t('save')}</button>
-          </div>
+          <input id="drawer-name" class="input" bind:value={editName} required />
         </div>
         <div class="field">
-          <label for="drawer-dtype">{app.lang === 'ru' ? 'Тип пира' : 'Peer Role'}</label>
-          <div class="row">
-            <select id="drawer-dtype" class="select" bind:value={editDeviceType}>
-              <option value="standard">{app.lang === 'ru' ? 'Клиент (телефон / ПК)' : 'Client (Phone / PC)'}</option>
-              <option value="router">{app.lang === 'ru' ? 'Роутер Amnis' : 'Amnis Router'}</option>
-              <option value="infra">{app.lang === 'ru' ? 'Инфраструктура / Бэкбон' : 'Infrastructure / Backbone'}</option>
-            </select>
-            <button type="button" class="btn" disabled={busy} onclick={saveMeta}>{app.t('save')}</button>
+          <label for="drawer-dtype">{isRu ? 'Тип пира' : 'Peer Role'}</label>
+          <select id="drawer-dtype" class="select" bind:value={editDeviceType}>
+            <option value="standard">{isRu ? 'Клиент (телефон / ПК)' : 'Client (Phone / PC)'}</option>
+            <option value="router">{isRu ? 'Роутер Amnis' : 'Amnis Router'}</option>
+            <option value="infra">{isRu ? 'Инфраструктура / Бэкбон' : 'Infrastructure / Backbone'}</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="drawer-exp">{app.t('expiry_days')}</label>
+          <div class="row" style="flex-wrap:wrap">
+            <input id="drawer-exp" type="date" class="input mono" style="flex:1;min-width:140px" bind:value={editExpiresDate} />
+            <button type="button" class="btn btn-sm" disabled={busy} onclick={() => extendExpiry(30)}>+30d</button>
+            {#if editExpiresDate}
+              <button type="button" class="btn btn-sm" disabled={busy} onclick={() => (editExpiresDate = '')}>
+                {app.t('expiry_never')}
+              </button>
+            {/if}
           </div>
         </div>
-        <div class="muted" style="font-size:12px">
-          {app.t('col_handshake')}: <span class="mono">{formatRelativeTime(detail.peer.last_handshake_at, app.lang)}</span>
-        </div>
         <div class="row-between">
-          <button type="button" class="btn" disabled={busy} onclick={toggleStatus}>
-            {detail.peer.status === 'disabled' ? app.t('resume_peer') : app.t('pause_peer')}
-          </button>
-          <button type="button" class="btn btn-danger" disabled={busy} onclick={removePeer}>
-            {app.t('delete')}
-          </button>
+          <span class="muted" style="font-size:12px">
+            {app.t('col_handshake')}: <span class="mono">{formatRelativeTime(detail.peer.last_handshake_at, app.lang)}</span>
+          </span>
+          <button type="submit" class="btn btn-primary btn-sm" disabled={busy}>{app.t('save')}</button>
         </div>
+      </form>
+
+      <div class="card stack" style="gap:10px">
+        {#if !confirmDelete}
+          <div class="row-between">
+            <button type="button" class="btn" disabled={busy} onclick={toggleStatus}>
+              <Icon name={detail.peer.status === 'disabled' ? 'play' : 'pause'} size={13} />
+              {detail.peer.status === 'disabled' ? app.t('resume_peer') : app.t('pause_peer')}
+            </button>
+            <button type="button" class="btn btn-danger" disabled={busy} onclick={() => (confirmDelete = true)}>
+              <Icon name="trash" size={13} />
+              {app.t('delete')}
+            </button>
+          </div>
+        {:else}
+          <p style="margin:0;font-size:12.5px;color:var(--err)">
+            {isRu
+              ? `Удалить пир «${detail.peer.name}» (${detail.peer.allowed_ips || '—'})? Конфиг перестанет работать.`
+              : `Delete peer "${detail.peer.name}" (${detail.peer.allowed_ips || '—'})? This cannot be undone.`}
+          </p>
+          <div class="row" style="justify-content:flex-end">
+            <button type="button" class="btn btn-sm" disabled={busy} onclick={() => (confirmDelete = false)}>
+              {app.t('cancel')}
+            </button>
+            <button type="button" class="btn btn-sm btn-danger" disabled={busy} onclick={removePeer}>
+              {isRu ? 'Да, удалить пир' : 'Yes, Delete Peer'}
+            </button>
+          </div>
+        {/if}
       </div>
     </div>
   {/if}

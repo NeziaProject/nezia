@@ -9,6 +9,9 @@ import type {
   DomainCheckResult,
   DomainSettings,
   FleetEvent,
+  Invite,
+  InviteRedemption,
+  InvitesResponse,
   MeshPolicy,
   MeshRoutedHint,
   MigrateLegacySummary,
@@ -148,8 +151,10 @@ export const api = {
     awg_port?: number;
     target_exit_node_id?: string;
   }) => request<{ node: NodeItem; turnkey?: Record<string, unknown> }>('/api/v1/nodes/ssh/bootstrap', { method: 'POST', body }),
-  patchNode: (id: string, body: { endpoint?: string; status?: string; poll_interval_sec?: number; safe_merge?: boolean }) =>
-    request<NodeItem>(`/api/v1/nodes/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  patchNode: (
+    id: string,
+    body: { name?: string; endpoint?: string; status?: string; poll_interval_sec?: number; safe_merge?: boolean }
+  ) => request<NodeItem>(`/api/v1/nodes/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   patchNodeProtocol: (id: string, body: { mtu?: number; extra_params: Record<string, string> }) =>
     request<{ ok: boolean; node_id: string; extra_params?: Record<string, string>; mtu?: number }>(
       `/api/v1/nodes/${encodeURIComponent(id)}/protocol`,
@@ -255,10 +260,20 @@ export const api = {
     tunnel_mode?: 'full' | 'split';
     split_cidrs?: string;
     expiry_days?: number;
-  }) => request<PeerDetailResponse>('/api/v1/peers', { method: 'POST', body }),
+    notify_telegram?: boolean;
+  }) => request<PeerDetailResponse & { notified?: boolean }>('/api/v1/peers', { method: 'POST', body }),
   getPeer: (id: string) => request<PeerDetailResponse>(`/api/v1/peers/${encodeURIComponent(id)}`),
-  patchPeer: (id: string, body: { name?: string; status?: string; device_type?: 'standard' | 'router' | 'infra'; routed_cidrs?: string }) =>
-    request<Peer>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  patchPeer: (
+    id: string,
+    body: {
+      name?: string;
+      status?: string;
+      device_type?: 'standard' | 'router' | 'infra';
+      routed_cidrs?: string;
+      expires_at?: string;
+      extend_days?: number;
+    }
+  ) => request<Peer>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deletePeer: (id: string) =>
     request<{ ok: boolean }>(`/api/v1/peers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   getPeerShare: (id: string) => request<PeerShareInfo>(`/api/v1/peers/${encodeURIComponent(id)}/share`),
@@ -283,17 +298,61 @@ export const api = {
 
   listUsers: (q = '') =>
     request<{ users: User[]; total: number; month?: string }>(`/api/v1/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  createUser: (body: { username: string; first_name: string; language?: string; is_admin?: boolean }) =>
-    request<User>('/api/v1/users', { method: 'POST', body }),
+  createUser: (body: {
+    username: string;
+    first_name: string;
+    telegram_id?: number;
+    max_configs?: number;
+    language?: string;
+    is_admin?: boolean;
+  }) => request<User>('/api/v1/users', { method: 'POST', body }),
+  patchUser: (
+    id: string,
+    body: {
+      username?: string;
+      first_name?: string;
+      language?: string;
+      telegram_id?: number;
+      clear_telegram_id?: boolean;
+      max_configs?: number;
+      clear_max_configs?: boolean;
+      is_admin?: boolean;
+    }
+  ) => request<User>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
   deleteUser: (id: string) =>
     request<{ ok: boolean }>(`/api/v1/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   rotateUserApiKey: (id: string) =>
     request<{ api_key: string }>(`/api/v1/users/${encodeURIComponent(id)}/api-key`, { method: 'POST' }),
 
+  listInvites: () => request<InvitesResponse>('/api/v1/invites'),
+  createInvite: (body: {
+    label?: string;
+    node_id?: string;
+    device_type?: 'standard' | 'router';
+    tunnel_mode?: 'full' | 'split';
+    peer_expiry_days?: number;
+    max_uses?: number;
+    max_configs_per_user?: number;
+    expires_in_hours?: number;
+  }) =>
+    request<{ invite: Invite; bot_username?: string; public_base_url?: string }>('/api/v1/invites', {
+      method: 'POST',
+      body,
+    }),
+  listInviteRedemptions: (id: string) =>
+    request<{ redemptions: InviteRedemption[] }>(`/api/v1/invites/${encodeURIComponent(id)}/redemptions`),
+  revokeInvite: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/invites/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+  deleteInvite: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/invites/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
   listRequests: (status = '') =>
     request<{ requests: VPNRequest[] }>(`/api/v1/requests${status ? `?status=${encodeURIComponent(status)}` : ''}`),
-  updateRequest: (id: string, status: 'approved' | 'rejected', reason = '') =>
-    request<VPNRequest>(`/api/v1/requests/${encodeURIComponent(id)}`, { method: 'PATCH', body: { status, reason } }),
+  updateRequest: (id: string, status: 'approved' | 'rejected', reason = '', node_id = '') =>
+    request<VPNRequest>(`/api/v1/requests/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: { status, reason, node_id: node_id || undefined },
+    }),
 
   listTickets: (status = '') =>
     request<{ tickets: Ticket[] }>(`/api/v1/tickets${status ? `?status=${encodeURIComponent(status)}` : ''}`),

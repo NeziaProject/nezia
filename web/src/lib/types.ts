@@ -226,6 +226,40 @@ export interface User {
   created_at: string;
 }
 
+export interface Invite {
+  id: string;
+  code: string;
+  label: string;
+  node_id?: string;
+  interface_name?: string;
+  device_type: 'standard' | 'router' | 'infra';
+  tunnel_mode: 'full' | 'split';
+  peer_expiry_days: number;
+  max_uses: number;
+  used_count: number;
+  max_configs_per_user?: number;
+  expires_at?: string;
+  revoked_at?: string;
+  created_by?: string;
+  created_at: string;
+}
+
+export interface InviteRedemption {
+  id: string;
+  invite_id: string;
+  user_id: string;
+  peer_id: string;
+  user_label?: string;
+  peer_name?: string;
+  redeemed_at: string;
+}
+
+export interface InvitesResponse {
+  invites: Invite[];
+  bot_username?: string;
+  public_base_url?: string;
+}
+
 export interface VPNRequest {
   id: string;
   user_id: string;
@@ -378,8 +412,11 @@ export interface ProtocolProfileSpec {
 }
 
 export interface ClientAppLink {
+  os?: 'ios' | 'android' | 'desktop' | 'router';
   platform: string;
+  platform_ru?: string;
   url: string;
+  url_ru?: string;
 }
 
 export interface ClientApp {
@@ -387,6 +424,7 @@ export interface ClientApp {
   name: string;
   priority: number;
   recommended?: boolean;
+  platforms?: Array<'ios' | 'android' | 'desktop' | 'router'>;
   tag_en: string;
   tag_ru: string;
   note_en: string;

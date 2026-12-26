@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EditNodeModal from '../components/EditNodeModal.svelte';
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
   import HardenSSHModal from '../components/HardenSSHModal.svelte';
   import Icon from '../components/Icon.svelte';
@@ -26,6 +27,8 @@
   let liteModalOpen = $state(false);
   let setupAWGOpen = $state(false);
   let hardenSSHOpen = $state(false);
+  let editNodeOpen = $state(false);
+  let confirmRelayDeleteId = $state<string | null>(null);
   let deleteTarget = $state<NodeItem | null>(null);
   let deleteConfirmText = $state('');
   let deletingNode = $state(false);
@@ -299,6 +302,8 @@
 
   async function removeRelay(id: string): Promise<void> {
     await api.deleteRelay(id);
+    confirmRelayDeleteId = null;
+    app.toast(app.t('delete'));
     void load();
   }
 </script>
@@ -448,6 +453,10 @@
               {app.t('reconcile')}
             {/if}
           </button>
+          <button type="button" class="btn btn-sm" onclick={() => (editNodeOpen = true)}>
+            <Icon name="settings" size={13} />
+            {app.lang === 'ru' ? 'Настроить' : 'Configure'}
+          </button>
           <button type="button" class="btn btn-sm" onclick={() => toggleSafeMerge(n)}>
             Safe-Merge: {n.safe_merge ? 'ON' : 'OFF'}
           </button>
@@ -519,9 +528,18 @@
                   <button type="button" class="btn btn-sm" onclick={() => toggleRelay(r)}>
                     {r.enabled ? 'Disable' : 'Enable'}
                   </button>
-                  <button type="button" class="btn btn-sm btn-danger" onclick={() => removeRelay(r.id)}>
-                    <Icon name="x" size={12} />
-                  </button>
+                  {#if confirmRelayDeleteId === r.id}
+                    <button type="button" class="btn btn-sm btn-danger" onclick={() => removeRelay(r.id)}>
+                      {app.lang === 'ru' ? 'Да, удалить' : 'Confirm'}
+                    </button>
+                    <button type="button" class="btn btn-sm" onclick={() => (confirmRelayDeleteId = null)}>
+                      {app.t('cancel')}
+                    </button>
+                  {:else}
+                    <button type="button" class="btn btn-sm btn-danger" onclick={() => (confirmRelayDeleteId = r.id)}>
+                      <Icon name="x" size={12} />
+                    </button>
+                  {/if}
                 </td>
               </tr>
             {/each}
@@ -563,6 +581,12 @@
   existingNodes={nodes}
   onclose={() => (enrolOpen = false)}
   oncreated={() => void load()}
+/>
+<EditNodeModal
+  node={selectedNode}
+  open={editNodeOpen}
+  onclose={() => (editNodeOpen = false)}
+  onsaved={() => void load()}
 />
 <RelayModal open={relayOpen} {nodes} onclose={() => (relayOpen = false)} oncreated={() => void load()} />
 <LiteMigrateModal open={liteModalOpen} node={selectedNode} onclose={() => (liteModalOpen = false)} />

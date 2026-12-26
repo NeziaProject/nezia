@@ -6,7 +6,7 @@
   import TopologySvg from '../components/TopologySvg.svelte';
   import TrafficChart from '../components/TrafficChart.svelte';
   import { api, ApiError } from '../lib/api';
-  import { formatBytes, formatMonthLabel, formatRelativeTime, shortId } from '../lib/format';
+  import { copyText, formatBytes, formatMonthLabel, formatRelativeTime, shortId } from '../lib/format';
   import { sseClient } from '../lib/sse';
   import { app } from '../lib/store.svelte';
   import type { NodeItem, Peer, PeerDetailResponse, RelayForward, TrafficSnapshot, User } from '../lib/types';
@@ -34,6 +34,39 @@
     if (!p.last_handshake_at) return false;
     const diff = Date.now() - new Date(p.last_handshake_at).getTime();
     return Number.isFinite(diff) && diff >= 0 && diff <= 3 * 60 * 1000;
+  }
+
+  function daysUntilExpiry(p: Peer): number | null {
+    if (!p.expires_at) return null;
+    const diff = new Date(p.expires_at).getTime() - Date.now();
+    if (!Number.isFinite(diff)) return null;
+    return Math.ceil(diff / (24 * 60 * 60 * 1000));
+  }
+
+  async function quickTogglePeer(e: MouseEvent, p: Peer): Promise<void> {
+    e.stopPropagation();
+    const next = p.status === 'disabled' ? 'active' : 'disabled';
+    try {
+      await api.patchPeer(p.id, { status: next });
+      app.toast(app.t('saved'));
+      void loadAll();
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
+  }
+
+  async function quickCopyPeerKey(e: MouseEvent, p: Peer): Promise<void> {
+    e.stopPropagation();
+    try {
+      const detail = await api.getPeer(p.id);
+      if (detail.vpn_uri && (await copyText(detail.vpn_uri))) {
+        app.toast(app.t('copied'));
+      } else {
+        openPeer(p.id);
+      }
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
   }
 
   function ipOrder(cidr: string | undefined): number {
@@ -494,11 +527,13 @@
               <th><button type="button" class="th-sort" onclick={() => toggleSort('status')}>{app.t('col_status')}{sortIndicator('status')}</button></th>
               <th><button type="button" class="th-sort" onclick={() => toggleSort('traffic')}>{app.t('col_traffic')}{sortIndicator('traffic')}</button></th>
               <th><button type="button" class="th-sort" onclick={() => toggleSort('handshake')}>{app.t('col_handshake')}{sortIndicator('handshake')}</button></th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {#each filteredPeers as p (p.id)}
               {const online = $derived(isPeerOnline(p))}
+              {const expDays = $derived(daysUntilExpiry(p))}
               <tr class="clickable" onclick={() => openPeer(p.id)}>
                 <td>
                   <div class="row" style="gap:8px">
@@ -529,6 +564,11 @@
                     >
                       {p.status}
                     </span>
+                    {#if expDays !== null && expDays <= 7}
+                      <span class={['badge mono', { 'badge-err': expDays <= 0, 'badge-warn': expDays > 0 }]}>
+                        {expDays <= 0 ? (app.lang === 'ru' ? 'истёк' : 'exp') : `${expDays}d`}
+                      </span>
+                    {/if}
                     {#if p.config_stale}
                       <span class="badge badge-warn" title={app.t('stale_config_banner')}>
                         {app.t('stale_config_badge')}
@@ -545,6 +585,28 @@
                   <span class="tone-tx">↑{formatBytes(p.month_tx ?? 0)}</span>
                 </td>
                 <td class="mono muted">{formatRelativeTime(p.last_handshake_at, app.lang)}</td>
+                <td>
+                  <div class="row" style="justify-content:flex-end;gap:4px">
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      title={app.t('copy_uri')}
+                      aria-label={app.t('copy_uri')}
+                      onclick={(e) => quickCopyPeerKey(e, p)}
+                    >
+                      <Icon name="copy" size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-sm"
+                      title={p.status === 'disabled' ? app.t('resume_peer') : app.t('pause_peer')}
+                      aria-label={p.status === 'disabled' ? app.t('resume_peer') : app.t('pause_peer')}
+                      onclick={(e) => quickTogglePeer(e, p)}
+                    >
+                      <Icon name={p.status === 'disabled' ? 'play' : 'pause'} size={13} />
+                    </button>
+                  </div>
+                </td>
               </tr>
             {/each}
           </tbody>
