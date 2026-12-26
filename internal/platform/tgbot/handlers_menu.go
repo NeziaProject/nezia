@@ -22,6 +22,14 @@ func (m *Manager) dispatchReplyAction(ctx context.Context, b *bot.Bot, chatID in
 		m.showClientApps(ctx, b, chatID, 0, user)
 	case actSupport:
 		m.showUserTickets(ctx, b, chatID, 0, user)
+	case actSwitchClient:
+		m.switchToClientMode(ctx, b, chatID, user, isAdmin)
+	case actSwitchAdmin:
+		if !isAdmin {
+			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
+			return
+		}
+		m.switchToAdminMode(ctx, b, chatID, user)
 	case actAdminPeers:
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
@@ -40,6 +48,12 @@ func (m *Manager) dispatchReplyAction(ctx context.Context, b *bot.Bot, chatID in
 			return
 		}
 		m.showAdminUsersPage(ctx, b, chatID, 0, user, 0)
+	case actAdminInvites:
+		if !isAdmin {
+			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
+			return
+		}
+		m.showAdminInvites(ctx, b, chatID, 0, user)
 	case actAdminInbox:
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
@@ -53,6 +67,34 @@ func (m *Manager) dispatchReplyAction(ctx context.Context, b *bot.Bot, chatID in
 		}
 		m.showAdminMenu(ctx, b, chatID, 0, user)
 	}
+}
+
+func (m *Manager) replyMarkupFor(user *domain.User, isAdmin bool) *models.ReplyKeyboardMarkup {
+	clientMode := false
+	if isAdmin && user != nil && user.TelegramID != nil {
+		clientMode = m.states.IsClientMode(*user.TelegramID)
+	}
+	lang := langEN
+	if user != nil {
+		lang = user.Language
+	}
+	return ReplyMenuMarkupForMode(lang, isAdmin, clientMode)
+}
+
+func (m *Manager) switchToClientMode(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, isAdmin bool) {
+	if isAdmin && user.TelegramID != nil {
+		m.states.SetClientMode(*user.TelegramID, true)
+	}
+	m.sendHTML(ctx, b, chatID, tr(user.Language, "mode_client_switched"), m.replyMarkupFor(user, isAdmin))
+	m.sendMainMenu(ctx, b, chatID, 0, user, isAdmin)
+}
+
+func (m *Manager) switchToAdminMode(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User) {
+	if user.TelegramID != nil {
+		m.states.SetClientMode(*user.TelegramID, false)
+	}
+	m.sendHTML(ctx, b, chatID, tr(user.Language, "mode_admin_switched"), ReplyMenuMarkupForMode(user.Language, true, false))
+	m.showAdminMenu(ctx, b, chatID, 0, user)
 }
 
 func (m *Manager) ensureUser(ctx context.Context, from *models.User) (*domain.User, bool, error) {
@@ -90,12 +132,14 @@ func (m *Manager) isTelegramAdmin(ctx context.Context, tgID int64, u *domain.Use
 // sendStartAnchor implements the "Anchor + Card" pattern (bot-identity § 5.1):
 // message 1 refreshes the persistent ReplyKeyboard, message 2 shows the active card.
 func (m *Manager) sendStartAnchor(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, isAdmin bool) {
+	clientMode := isAdmin && user.TelegramID != nil && m.states.IsClientMode(*user.TelegramID)
+	inAdminView := isAdmin && !clientMode
 	anchorKey := "anchor_user"
-	if isAdmin {
+	if inAdminView {
 		anchorKey = "anchor_admin"
 	}
-	m.sendHTML(ctx, b, chatID, tr(user.Language, anchorKey), ReplyMenuMarkup(user.Language, isAdmin))
-	if isAdmin {
+	m.sendHTML(ctx, b, chatID, tr(user.Language, anchorKey), m.replyMarkupFor(user, isAdmin))
+	if inAdminView {
 		m.showAdminMenu(ctx, b, chatID, 0, user)
 		return
 	}
@@ -113,9 +157,10 @@ func (m *Manager) toggleLanguage(ctx context.Context, b *bot.Bot, chatID int64, 
 		user.Language = langRU
 	}
 	_ = m.store.UpdateUser(ctx, user)
-	m.sendHTML(ctx, b, chatID, tr(user.Language, "lang_switched"), ReplyMenuMarkup(user.Language, isAdmin))
+	m.sendHTML(ctx, b, chatID, tr(user.Language, "lang_switched"), m.replyMarkupFor(user, isAdmin))
 	if msgID > 0 {
-		if isAdmin {
+		clientMode := isAdmin && user.TelegramID != nil && m.states.IsClientMode(*user.TelegramID)
+		if isAdmin && !clientMode {
 			m.showAdminMenu(ctx, b, chatID, msgID, user)
 		} else {
 			m.sendMainMenu(ctx, b, chatID, msgID, user, isAdmin)
@@ -130,7 +175,7 @@ func (m *Manager) mainMenuMarkup(lang string, isAdmin bool) *models.InlineKeyboa
 		{btnDefault(tr(lang, "btn_lang"), "menu:lang")},
 	}
 	if isAdmin {
-		rows = append(rows, []models.InlineKeyboardButton{btnDefault(tr(lang, "btn_admin"), cbAdmMenu)})
+		rows = append(rows, []models.InlineKeyboardButton{btnDefault(tr(lang, "btn_switch_admin"), "adm:switch_admin")})
 	}
 	return inlineKB(rows...)
 }

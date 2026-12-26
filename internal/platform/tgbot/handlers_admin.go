@@ -27,6 +27,12 @@ func (m *Manager) handleAdminCallback(ctx context.Context, b *bot.Bot, cb *cbCtx
 	switch {
 	case data == cbAdmMenu:
 		m.showAdminMenu(ctx, b, cb.chatID, cb.msgID, user)
+	case data == "adm:switch_admin":
+		m.switchToAdminMode(ctx, b, cb.chatID, user)
+	case data == "adm:switch_client":
+		m.switchToClientMode(ctx, b, cb.chatID, user, isAdmin)
+	case data == cbAdmInvites || strings.HasPrefix(data, "adm:inv"):
+		m.handleAdminInviteCallback(ctx, b, cb, user, data)
 	case data == cbAdmInbox:
 		m.showAdminInbox(ctx, b, cb.chatID, cb.msgID, user)
 	case data == "adm:fleet":
@@ -111,14 +117,18 @@ func (m *Manager) showAdminMenu(ctx context.Context, b *bot.Bot, chatID int64, m
 		},
 		[]models.InlineKeyboardButton{
 			btnDefault(tr(user.Language, "btn_admin_users"), cbAdmUsers),
+			btnDefault(tr(user.Language, "btn_admin_invites"), cbAdmInvites),
+		},
+		[]models.InlineKeyboardButton{
 			btnDefault(tr(user.Language, "btn_admin_inbox", inboxCount), cbAdmInbox),
-		},
-		[]models.InlineKeyboardButton{
 			btnDefault(tr(user.Language, "btn_admin_updates"), "adm:updates"),
-			btnDefault(tr(user.Language, "btn_admin_backups"), "adm:backups"),
 		},
 		[]models.InlineKeyboardButton{
+			btnDefault(tr(user.Language, "btn_admin_backups"), "adm:backups"),
 			btnDefault(tr(user.Language, "btn_lang"), "menu:lang"),
+		},
+		[]models.InlineKeyboardButton{
+			btnDefault(tr(user.Language, "btn_switch_client"), "adm:switch_client"),
 			btnDefault(tr(user.Language, "btn_apps"), "menu:apps"),
 		},
 	)

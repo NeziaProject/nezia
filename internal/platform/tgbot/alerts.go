@@ -78,6 +78,14 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 		if vr, err := m.store.GetRequestByID(ctx, ev.TargetID); err == nil {
 			m.notifyRequestDecision(ctx, b, vr)
 		}
+	case "invite.redeemed":
+		for _, chatID := range m.collectAdminChatIDs(ctx, &cfg) {
+			lang := m.langForTelegramID(ctx, chatID)
+			kb := inlineKB([]models.InlineKeyboardButton{
+				btnDefault(tr(lang, "btn_open_peer"), "adm:peer:"+ev.TargetID),
+			})
+			m.sendHTML(ctx, b, chatID, tr(lang, "alert_invite_redeemed", esc(ev.Message)), kb)
+		}
 	}
 }
 

@@ -14,7 +14,9 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/fleet"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
+	"github.com/NeziaProject/nezia/internal/core/vpn"
 	"github.com/NeziaProject/nezia/internal/platform/tgbot"
 )
 
@@ -23,38 +25,20 @@ import (
 func TestBotIdentityContract(t *testing.T) {
 	t.Parallel()
 
-	// 1. ReplyKeyboard contract for both roles and locales.
+	// 1. ReplyKeyboard contract for both roles, modes, and locales.
 	for _, lang := range []string{"ru", "en"} {
 		for _, isAdmin := range []bool{false, true} {
-			kb := tgbot.ReplyMenuMarkup(lang, isAdmin)
-			if kb == nil || !kb.ResizeKeyboard || !kb.IsPersistent {
-				t.Fatalf("lang=%s admin=%v: ResizeKeyboard and IsPersistent must be true", lang, isAdmin)
+			for _, clientMode := range []bool{false, true} {
+				assertReplyKeyboardContract(t, lang, isAdmin, clientMode)
 			}
-			if strings.TrimSpace(kb.InputFieldPlaceholder) == "" {
-				t.Fatalf("lang=%s admin=%v: InputFieldPlaceholder must be set", lang, isAdmin)
-			}
-			primaryCount := 0
-			for rIdx, row := range kb.Keyboard {
-				if len(row) == 0 || len(row) > 2 {
-					t.Fatalf("lang=%s admin=%v row=%d: expected 1..2 buttons, got %d", lang, isAdmin, rIdx, len(row))
-				}
-				for _, btn := range row {
-					if btn.Style == "danger" {
-						t.Fatalf("lang=%s admin=%v btn=%q: danger style forbidden on ReplyKeyboard", lang, isAdmin, btn.Text)
-					}
-					if btn.Style == "primary" {
-						primaryCount++
-					}
-					if strings.ContainsAny(btn.Text, "0123456789()") {
-						t.Fatalf("lang=%s admin=%v btn=%q: dynamic counters forbidden on ReplyKeyboard", lang, isAdmin, btn.Text)
-					}
-					if n := utf8.RuneCountInString(btn.Text); n > 18 {
-						t.Fatalf("lang=%s admin=%v btn=%q: label exceeds 18 runes (%d)", lang, isAdmin, btn.Text, n)
-					}
-				}
-			}
-			if primaryCount != 1 {
-				t.Fatalf("lang=%s admin=%v: expected exactly 1 primary button on ReplyKeyboard, got %d", lang, isAdmin, primaryCount)
+		}
+	}
+
+	// 1b. Client Apps catalog MUST NOT contain any github.com download links.
+	for _, app := range vpn.RecommendedClientApps() {
+		for _, l := range app.Links {
+			if strings.Contains(strings.ToLower(l.URL), "github.com") || strings.Contains(strings.ToLower(l.URLRU), "github.com") {
+				t.Fatalf("client app %q link %q must not point to github.com", app.Name, l.Platform)
 			}
 		}
 	}
@@ -68,6 +52,45 @@ func TestBotIdentityContract(t *testing.T) {
 	}
 
 	// 3. Canonical emoji dictionary § 3 & RU/EN key parity.
+	assertMessageMapsContract(t)
+}
+
+func assertReplyKeyboardContract(t *testing.T, lang string, isAdmin, clientMode bool) {
+	t.Helper()
+	kb := tgbot.ReplyMenuMarkupForMode(lang, isAdmin, clientMode)
+	if kb == nil || !kb.ResizeKeyboard || !kb.IsPersistent {
+		t.Fatalf("lang=%s admin=%v clientMode=%v: ResizeKeyboard and IsPersistent must be true", lang, isAdmin, clientMode)
+	}
+	if strings.TrimSpace(kb.InputFieldPlaceholder) == "" {
+		t.Fatalf("lang=%s admin=%v clientMode=%v: InputFieldPlaceholder must be set", lang, isAdmin, clientMode)
+	}
+	primaryCount := 0
+	for rIdx, row := range kb.Keyboard {
+		if len(row) == 0 || len(row) > 2 {
+			t.Fatalf("lang=%s admin=%v clientMode=%v row=%d: expected 1..2 buttons, got %d", lang, isAdmin, clientMode, rIdx, len(row))
+		}
+		for _, btn := range row {
+			if btn.Style == "danger" {
+				t.Fatalf("lang=%s admin=%v btn=%q: danger style forbidden on ReplyKeyboard", lang, isAdmin, btn.Text)
+			}
+			if btn.Style == "primary" {
+				primaryCount++
+			}
+			if strings.ContainsAny(btn.Text, "0123456789()") {
+				t.Fatalf("lang=%s admin=%v btn=%q: dynamic counters forbidden on ReplyKeyboard", lang, isAdmin, btn.Text)
+			}
+			if n := utf8.RuneCountInString(btn.Text); n > 18 {
+				t.Fatalf("lang=%s admin=%v btn=%q: label exceeds 18 runes (%d)", lang, isAdmin, btn.Text, n)
+			}
+		}
+	}
+	if primaryCount != 1 {
+		t.Fatalf("lang=%s admin=%v clientMode=%v: expected exactly 1 primary button on ReplyKeyboard, got %d", lang, isAdmin, clientMode, primaryCount)
+	}
+}
+
+func assertMessageMapsContract(t *testing.T) {
+	t.Helper()
 	allMsgs := tgbot.AllMessageMaps()
 	enMap, ruMap := allMsgs["en"], allMsgs["ru"]
 	for k := range enMap {
@@ -267,5 +290,57 @@ func TestBot20UXSubNonRotationEmergencyExitAndAdminParity(t *testing.T) {
 	})
 	tg.waitCall(t, func(c recordedCall) bool {
 		return c.ChatID == "1001" && strings.Contains(c.Text, "Users") && strings.Contains(c.ReplyMarkup, "@alice")
+	})
+
+	// 5. Admin toggles Client Mode <-> Admin Mode cleanly.
+	tg.pushUpdate(&models.Update{
+		ID: 7,
+		Message: &models.Message{
+			Chat: models.Chat{ID: adminTG},
+			From: &models.User{ID: adminTG, Username: "boss"},
+			Text: "👤 Client Mode",
+		},
+	})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" && strings.Contains(c.Text, "Client Mode") && strings.Contains(c.ReplyMarkup, "Admin Mode")
+	})
+
+	tg.pushUpdate(&models.Update{
+		ID: 8,
+		Message: &models.Message{
+			Chat: models.Chat{ID: adminTG},
+			From: &models.User{ID: adminTG, Username: "boss"},
+			Text: "🛡 Admin Mode",
+		},
+	})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" && strings.Contains(c.Text, "Admin Mode") && strings.Contains(c.ReplyMarkup, "Client Mode")
+	})
+
+	// 6. Invite 1-click redemption via /start inv_<code> provisions peer and notifies admin.
+	fl := &fleet.Service{Store: db, Bus: bus}
+	inv, err := fl.CreateInvite(ctx, &fleet.CreateInviteInput{
+		Label:   "VIP",
+		NodeID:  node.ID,
+		MaxUses: 2,
+		ActorID: admin.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateInvite: %v", err)
+	}
+	bobTG := int64(4004)
+	tg.pushUpdate(&models.Update{
+		ID: 9,
+		Message: &models.Message{
+			Chat: models.Chat{ID: bobTG},
+			From: &models.User{ID: bobTG, Username: "bob", FirstName: "Bob", LanguageCode: "en"},
+			Text: "/start inv_" + inv.Code,
+		},
+	})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "4004" && strings.Contains(c.Text, "Invite redeemed")
+	})
+	tg.waitCall(t, func(c recordedCall) bool {
+		return c.ChatID == "1001" && strings.Contains(c.Text, "Invite Redeemed") && strings.Contains(c.Text, "@bob")
 	})
 }

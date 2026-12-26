@@ -23,14 +23,16 @@ const (
 	stepAdminCreatePeer stepKind = "admin_create_peer"
 	stepAdminPeerSearch stepKind = "admin_peer_search"
 	stepUserMaxConfigs  stepKind = "user_max_configs"
+	stepPeerRename      stepKind = "peer_rename"
 )
 
 const (
-	contourBot = "bot"
-	cbAdmMenu  = "adm:menu"
-	cbAdmPeers = "adm:peers"
-	cbAdmUsers = "adm:users"
-	cbAdmInbox = "adm:inbox"
+	contourBot   = "bot"
+	cbAdmMenu    = "adm:menu"
+	cbAdmPeers   = "adm:peers"
+	cbAdmUsers   = "adm:users"
+	cbAdmInbox   = "adm:inbox"
+	cbAdmInvites = "adm:invites"
 )
 
 const (
@@ -52,18 +54,36 @@ type userStep struct {
 }
 
 type stateStore struct {
-	mu        sync.Mutex
-	steps     map[int64]userStep
-	cooldowns map[string]time.Time
-	ttl       time.Duration
+	mu         sync.Mutex
+	steps      map[int64]userStep
+	cooldowns  map[string]time.Time
+	clientMode map[int64]bool
+	ttl        time.Duration
 }
 
 func newStateStore() *stateStore {
 	return &stateStore{
-		steps:     make(map[int64]userStep),
-		cooldowns: make(map[string]time.Time),
-		ttl:       defaultStateTTL,
+		steps:      make(map[int64]userStep),
+		cooldowns:  make(map[string]time.Time),
+		clientMode: make(map[int64]bool),
+		ttl:        defaultStateTTL,
 	}
+}
+
+func (s *stateStore) IsClientMode(tgID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clientMode[tgID]
+}
+
+func (s *stateStore) SetClientMode(tgID int64, enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if enabled {
+		s.clientMode[tgID] = true
+		return
+	}
+	delete(s.clientMode, tgID)
 }
 
 func (s *stateStore) Set(tgID int64, st *userStep) {

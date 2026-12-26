@@ -42,6 +42,10 @@ func (m *Manager) handleAdminPeerCallback(ctx context.Context, b *bot.Bot, cb *c
 		m.toggleAdminPeerStatus(ctx, b, cb, user, strings.TrimPrefix(data, "adm:peer:toggle:"))
 	case strings.HasPrefix(data, "adm:peer:reissue:"):
 		m.reissueAdminPeer(ctx, b, cb, user, strings.TrimPrefix(data, "adm:peer:reissue:"))
+	case strings.HasPrefix(data, "adm:peer:rename:"):
+		m.startRenameAdminPeer(ctx, b, cb.chatID, cb.msgID, user, strings.TrimPrefix(data, "adm:peer:rename:"))
+	case strings.HasPrefix(data, "adm:peer:role:"):
+		m.cycleAdminPeerRole(ctx, b, cb, user, strings.TrimPrefix(data, "adm:peer:role:"))
 	case strings.HasPrefix(data, "adm:peer:del:"):
 		m.confirmDeleteAdminPeer(ctx, b, cb.chatID, cb.msgID, user, strings.TrimPrefix(data, "adm:peer:del:"))
 	case strings.HasPrefix(data, "adm:peer:delok:"):
@@ -196,6 +200,10 @@ func (m *Manager) showAdminPeerDetail(ctx context.Context, b *bot.Bot, chatID in
 		{btnPrimary(tr(user.Language, "btn_configs"), "cfg:show:"+p.ID)},
 		{toggleBtn, btnDefault(tr(user.Language, "btn_rotate_keys"), "adm:peer:reissue:"+p.ID)},
 		{
+			btnDefault(tr(user.Language, "btn_rename"), "adm:peer:rename:"+p.ID),
+			btnDefault(tr(user.Language, "btn_cycle_role"), "adm:peer:role:"+p.ID),
+		},
+		{
 			btnDefault(tr(user.Language, "btn_transfer_peer"), "adm:xfer:"+p.ID),
 			btnDanger(tr(user.Language, "btn_delete"), "adm:peer:del:"+p.ID),
 		},
@@ -221,7 +229,7 @@ func (m *Manager) showClientApps(ctx context.Context, b *bot.Bot, chatID int64, 
 		}
 		fmt.Fprintf(&sb, "\n\n<b>%d. %s</b>%s\n%s", app.Priority, esc(app.Name), badge, esc(note))
 		for _, l := range app.Links {
-			fmt.Fprintf(&sb, "\n• <a href=\"%s\">%s</a>", esc(l.URL), esc(l.Platform))
+			fmt.Fprintf(&sb, "\n• <a href=\"%s\">%s</a>", esc(l.ResolvedURL(user.Language)), esc(l.ResolvedPlatform(user.Language)))
 		}
 	}
 	kb := inlineKB([]models.InlineKeyboardButton{btnDefault(tr(user.Language, "btn_back"), "menu:main")})

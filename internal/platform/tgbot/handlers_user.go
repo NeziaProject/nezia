@@ -81,9 +81,13 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 			m.handleWebLoginCode(ctx, b, chatID, user, after)
 			return
 		}
+		if after, ok := strings.CutPrefix(arg, "inv_"); ok {
+			m.handleInviteDeepLink(ctx, b, chatID, user, isAdmin, after)
+			return
+		}
 		m.sendStartAnchor(ctx, b, chatID, user, isAdmin)
 	case "/help":
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "help"), ReplyMenuMarkup(user.Language, isAdmin))
+		m.sendHTML(ctx, b, chatID, tr(user.Language, "help"), m.replyMarkupFor(user, isAdmin))
 	case "/lang":
 		m.toggleLanguage(ctx, b, chatID, 0, user, isAdmin)
 	case "/configs":
@@ -99,7 +103,7 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
 			return
 		}
-		m.showAdminMenu(ctx, b, chatID, 0, user)
+		m.switchToAdminMode(ctx, b, chatID, user)
 	case "/backup":
 		if !isAdmin {
 			m.sendHTML(ctx, b, chatID, tr(user.Language, "admin_denied"), nil)
@@ -113,7 +117,7 @@ func (m *Manager) handleCommand(ctx context.Context, b *bot.Bot, chatID int64, u
 		}
 		m.handleWebLoginCode(ctx, b, chatID, user, arg)
 	case "/cancel":
-		m.sendHTML(ctx, b, chatID, tr(user.Language, "cancelled"), ReplyMenuMarkup(user.Language, isAdmin))
+		m.sendHTML(ctx, b, chatID, tr(user.Language, "cancelled"), m.replyMarkupFor(user, isAdmin))
 	default:
 		m.sendStartAnchor(ctx, b, chatID, user, isAdmin)
 	}
@@ -190,6 +194,10 @@ func (m *Manager) handleFSMInput(ctx context.Context, b *bot.Bot, chatID int64, 
 	case stepUserMaxConfigs:
 		if isAdmin {
 			m.finalizeUserMaxConfigs(ctx, b, chatID, user, st.TargetID, text)
+		}
+	case stepPeerRename:
+		if isAdmin {
+			m.finalizeRenameAdminPeer(ctx, b, chatID, user, st.TargetID, text)
 		}
 	}
 }
