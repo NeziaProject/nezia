@@ -131,6 +131,8 @@ export interface NodeItem {
   last_audit?: NodeAudit;
   last_seen_at?: string;
   interfaces?: NodeInterface[];
+  is_control_plane?: boolean;
+  peer_count?: number;
 }
 
 export interface SSHProbeResult {

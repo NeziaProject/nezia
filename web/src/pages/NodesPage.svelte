@@ -3,6 +3,7 @@
   import HardenSSHModal from '../components/HardenSSHModal.svelte';
   import Icon from '../components/Icon.svelte';
   import LiteMigrateModal from '../components/LiteMigrateModal.svelte';
+  import ModalSheet from '../components/ModalSheet.svelte';
   import NodeActionBanner, { type NodeOpResult, type PendingNodeOp } from '../components/NodeActionBanner.svelte';
   import NodeMeshPanel from '../components/NodeMeshPanel.svelte';
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
@@ -25,6 +26,9 @@
   let liteModalOpen = $state(false);
   let setupAWGOpen = $state(false);
   let hardenSSHOpen = $state(false);
+  let deleteTarget = $state<NodeItem | null>(null);
+  let deleteConfirmText = $state('');
+  let deletingNode = $state(false);
   let pendingOps = $state<Record<string, PendingNodeOp>>({});
   let opResults = $state<Record<string, NodeOpResult>>({});
   let nowMs = $state(Date.now());
@@ -257,11 +261,35 @@
     void load();
   }
 
-  async function removeNode(id: string): Promise<void> {
-    await api.deleteNode(id);
-    selectedId = '';
-    app.toast(app.t('delete'));
-    void load();
+  function openDeleteNodeModal(n: NodeItem): void {
+    if (n.is_control_plane) return;
+    deleteTarget = n;
+    deleteConfirmText = '';
+  }
+
+  function closeDeleteNodeModal(): void {
+    if (deletingNode) return;
+    deleteTarget = null;
+    deleteConfirmText = '';
+  }
+
+  async function confirmRemoveNode(): Promise<void> {
+    if (!deleteTarget || deleteConfirmText.trim() !== deleteTarget.name) return;
+    deletingNode = true;
+    try {
+      await api.deleteNode(deleteTarget.id);
+      if (selectedId === deleteTarget.id) {
+        selectedId = '';
+      }
+      deleteTarget = null;
+      deleteConfirmText = '';
+      app.toast(app.t('node_deleted'));
+      void load();
+    } catch (err) {
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    } finally {
+      deletingNode = false;
+    }
   }
 
   async function toggleRelay(r: RelayForward): Promise<void> {
@@ -327,6 +355,9 @@
         <div class="row" style="flex-wrap:wrap;gap:8px">
           <span class={['status-dot', { ok: n.status === 'active', err: n.status === 'offline', warn: n.status === 'draining' }]}></span>
           <strong style="font-size:16px">{n.name}</strong>
+          {#if n.is_control_plane}
+            <span class="badge badge-ok">{app.t('node_cp_badge')}</span>
+          {/if}
           <span class="badge badge-accent">{roleLabel(n.role)}</span>
           {#if n.engine === 'docker'}
             <span class="badge badge-warn">Nezia Lite · Docker</span>
@@ -421,8 +452,14 @@
             Safe-Merge: {n.safe_merge ? 'ON' : 'OFF'}
           </button>
         </div>
-        <button type="button" class="btn btn-sm btn-danger" onclick={() => removeNode(n.id)}>
-          <Icon name="trash" size={13} />
+        <button
+          type="button"
+          class="btn btn-sm btn-danger"
+          disabled={Boolean(n.is_control_plane)}
+          title={n.is_control_plane ? app.t('node_cp_delete_protected') : app.t('node_delete_title')}
+          onclick={() => openDeleteNodeModal(n)}
+        >
+          <Icon name={n.is_control_plane ? 'shield' : 'trash'} size={13} />
           {app.t('delete')}
         </button>
       </div>
@@ -545,6 +582,61 @@
     if (selectedNode) handleSSHHardenStarted(selectedNode.id, info);
   }}
 />
+
+<ModalSheet
+  open={Boolean(deleteTarget)}
+  title={deleteTarget ? `${app.t('node_delete_title')}: ${deleteTarget.name}` : app.t('node_delete_title')}
+  onclose={closeDeleteNodeModal}
+>
+  {#if deleteTarget}
+    {const attachedRelays = $derived(relays.filter((r) => r.relay_node_id === deleteTarget?.id || r.target_node_id === deleteTarget?.id).length)}
+    <div class="stack" style="gap:12px">
+      <p class="muted" style="margin:0;font-size:13px;line-height:1.45">
+        {app.t('node_delete_warn')}
+      </p>
+      <div class="surface" style="padding:10px 12px;font-size:12.5px">
+        <div class="row-between">
+          <span class="muted">{app.t('col_node')}</span>
+          <strong class="mono">{deleteTarget.name}</strong>
+        </div>
+        <div class="row-between" style="margin-top:6px">
+          <span class="muted">{app.t('kpi_active_peers')}</span>
+          <strong class="mono">{deleteTarget.peer_count ?? 0}</strong>
+        </div>
+        <div class="row-between" style="margin-top:6px">
+          <span class="muted">{app.t('relays_title')}</span>
+          <strong class="mono">{attachedRelays}</strong>
+        </div>
+      </div>
+      <label class="stack" style="gap:6px">
+        <span class="muted" style="font-size:12.5px">
+          {app.t('node_delete_type_label')}: <strong class="mono">{deleteTarget.name}</strong>
+        </span>
+        <input
+          type="text"
+          class="input mono"
+          placeholder={deleteTarget.name}
+          autocomplete="off"
+          bind:value={deleteConfirmText}
+        />
+      </label>
+      <div class="row" style="justify-content:flex-end;gap:8px">
+        <button type="button" class="btn" disabled={deletingNode} onclick={closeDeleteNodeModal}>
+          {app.t('cancel')}
+        </button>
+        <button
+          type="button"
+          class="btn btn-danger"
+          disabled={deletingNode || deleteConfirmText.trim() !== deleteTarget.name}
+          onclick={() => void confirmRemoveNode()}
+        >
+          <Icon name="trash" size={13} />
+          {app.t('node_delete_confirm')}
+        </button>
+      </div>
+    </div>
+  {/if}
+</ModalSheet>
 
 <style>
   .gold-ico {

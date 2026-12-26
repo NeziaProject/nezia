@@ -5,12 +5,12 @@ package httpapi
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
 const (
@@ -53,37 +53,28 @@ func (s *Server) handleListNodes(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
+	cpNodeID := s.cpOTANodeID(r.Context())
 	type nodeItem struct {
 		domain.Node
-		Interfaces []domain.NodeInterface `json:"interfaces,omitempty"`
+		Interfaces     []domain.NodeInterface `json:"interfaces,omitempty"`
+		IsControlPlane bool                   `json:"is_control_plane"`
+		PeerCount      int                    `json:"peer_count"`
 	}
 	out := make([]nodeItem, 0, len(nodes))
 	for i := range nodes {
 		ifaces, _ := s.store.ListNodeInterfaces(r.Context(), nodes[i].ID)
-		out = append(out, nodeItem{Node: nodes[i], Interfaces: ifaces})
+		_, pCount, _ := s.store.ListPeers(r.Context(), &store.PeerFilter{NodeID: nodes[i].ID, Limit: 1})
+		out = append(out, nodeItem{
+			Node:           nodes[i],
+			Interfaces:     ifaces,
+			IsControlPlane: cpNodeID != "" && nodes[i].ID == cpNodeID,
+			PeerCount:      pCount,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"nodes":             out,
 		"default_agent_url": s.defaultAgentControlPlaneURL(),
 	})
-}
-
-func (s *Server) defaultAgentControlPlaneURL() string {
-	if mtls := strings.TrimSpace(s.cfg.MTLSAddr); mtls != "" {
-		host, port, err := net.SplitHostPort(mtls)
-		if err == nil && port != "" {
-			if host != "" && host != "0.0.0.0" && host != "::" {
-				return "https://" + net.JoinHostPort(host, port)
-			}
-			if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" {
-				return "https://" + net.JoinHostPort(pub, port)
-			}
-		}
-	}
-	if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" && !s.cfg.PublicSubOnly {
-		return "https://" + pub
-	}
-	return ""
 }
 
 func (s *Server) handleEnrolNode(w http.ResponseWriter, r *http.Request) {
@@ -230,9 +221,15 @@ func (s *Server) handleForceReconcile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteNode(r.Context(), r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if cpID := s.cpOTANodeID(r.Context()); cpID != "" && id == cpID {
+		writeError(w, http.StatusConflict, "cannot delete the primary Control Plane node")
+		return
+	}
+	if err := s.store.DeleteNode(r.Context(), id); err != nil {
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "delete_node", TargetID: id})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

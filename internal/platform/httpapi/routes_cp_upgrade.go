@@ -6,6 +6,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -147,6 +148,31 @@ func isStaleOTAErrForVersion(errText, curVersion string) bool {
 		return false
 	}
 	return vpn.CompareSemVer(cur, "v"+m[1]) >= 0
+}
+
+func (s *Server) cpOTANodeID(ctx context.Context) string {
+	if st, err := s.store.GetSetting(ctx, fleet.SettingCPOTANodeID); err == nil && st != nil {
+		return strings.TrimSpace(st.Value)
+	}
+	return ""
+}
+
+func (s *Server) defaultAgentControlPlaneURL() string {
+	if mtls := strings.TrimSpace(s.cfg.MTLSAddr); mtls != "" {
+		host, port, err := net.SplitHostPort(mtls)
+		if err == nil && port != "" {
+			if host != "" && host != "0.0.0.0" && host != "::" {
+				return "https://" + net.JoinHostPort(host, port)
+			}
+			if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" {
+				return "https://" + net.JoinHostPort(pub, port)
+			}
+		}
+	}
+	if pub := strings.TrimSpace(s.cfg.PublicDomain); pub != "" && !s.cfg.PublicSubOnly {
+		return "https://" + pub
+	}
+	return ""
 }
 
 func (s *Server) publishCPInstanceID() func() {

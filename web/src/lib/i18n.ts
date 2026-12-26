@@ -258,6 +258,13 @@ export const dict = {
     stale_count_label: 'stale',
     protocol_profiles_title: 'Supported Protocol Mechanics & Migration Paths',
     protocol_profiles_desc: 'Declarative protocol catalog defining how existing client configs adapt when parameters evolve.',
+    node_cp_badge: 'Control Plane',
+    node_cp_delete_protected: 'Primary Control Plane node cannot be deleted from the Web UI.',
+    node_delete_title: 'Delete Node',
+    node_delete_warn: 'This removes the node from Nezia Control Plane along with its peers and attached relay records. Existing configs for this node will stop syncing.',
+    node_delete_type_label: 'Type the node name to confirm deletion',
+    node_delete_confirm: 'Delete Node Permanently',
+    node_deleted: 'Node deleted',
   },
   ru: {
     brand: 'Nezia',
@@ -516,6 +523,13 @@ export const dict = {
     stale_count_label: 'устар.',
     protocol_profiles_title: 'Поддерживаемые механики протокола и пути миграции',
     protocol_profiles_desc: 'Декларативный реестр протоколов: как существующие клиентские конфиги адаптируются при обновлении параметров.',
+    node_cp_badge: 'Control Plane',
+    node_cp_delete_protected: 'Главный узел Control Plane защищён от удаления через Web-панель.',
+    node_delete_title: 'Удалить узел',
+    node_delete_warn: 'Узел будет удалён из Control Plane вместе со связанными пирами и записями релеев. Конфиги этого узла перестанут синхронизироваться.',
+    node_delete_type_label: 'Введите точное имя узла для подтверждения',
+    node_delete_confirm: 'Удалить узел навсегда',
+    node_deleted: 'Узел удалён',
   },
 } as const;
 
