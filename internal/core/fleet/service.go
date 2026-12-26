@@ -74,8 +74,9 @@ type DesiredState struct {
 
 // Service orchestrates fleet desired-state generation and report ingestion.
 type Service struct {
-	Store store.Store
-	Bus   *plugins.Bus
+	Store        store.Store
+	Bus          *plugins.Bus
+	CPInstanceID string
 
 	snapMu      sync.Mutex
 	lastSnap    map[string]time.Time

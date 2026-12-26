@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
+	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
@@ -24,13 +25,33 @@ const (
 	CapabilityCPOTA = "cp-ota"
 )
 
-func (s *Service) recordCPOTACapability(ctx context.Context, node *domain.Node, capabilities []string) {
-	hasCP := slices.Contains(capabilities, CapabilityCPOTA)
+func (s *Service) recordCPOTACapability(ctx context.Context, node *domain.Node, capabilities []string, cpInstanceID string) {
+	// Require an exact constant-time match against this Control Plane's runtime /run/nezia/cp.id
+	// so a remote host with a stale or separate nezia.service can NEVER claim cp-ota.
+	hasCP := slices.Contains(capabilities, CapabilityCPOTA) &&
+		s.CPInstanceID != "" &&
+		strings.TrimSpace(cpInstanceID) != "" &&
+		auth.EqualConstantTime(strings.TrimSpace(cpInstanceID), s.CPInstanceID)
 	curNodeID := s.settingValue(ctx, SettingCPOTANodeID)
 	switch {
 	case hasCP && curNodeID != node.ID:
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPOTANodeID, Value: node.ID})
 	case !hasCP && curNodeID == node.ID:
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPOTANodeID, Value: ""})
+	}
+}
+
+func (s *Service) syncCPOTAFromReport(ctx context.Context, node *domain.Node, cpInstanceID string) {
+	if s.CPInstanceID == "" {
+		return
+	}
+	curNodeID := s.settingValue(ctx, SettingCPOTANodeID)
+	matched := strings.TrimSpace(cpInstanceID) != "" &&
+		auth.EqualConstantTime(strings.TrimSpace(cpInstanceID), s.CPInstanceID)
+	switch {
+	case matched && curNodeID != node.ID:
+		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPOTANodeID, Value: node.ID})
+	case !matched && curNodeID == node.ID:
 		_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPOTANodeID, Value: ""})
 	}
 }

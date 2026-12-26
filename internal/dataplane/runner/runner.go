@@ -53,6 +53,7 @@ type Config struct {
 	OnRestart    func()
 	OnRestartCP  func(ctx context.Context) error
 	Capabilities func() []string
+	CPInstanceID func() string
 }
 
 // Runner coordinates register, poll, reconcile, and report cycles.
@@ -110,6 +111,9 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg *Config) *Runn
 	if c.Capabilities == nil {
 		c.Capabilities = defaultCapabilities
 	}
+	if c.CPInstanceID == nil {
+		c.CPInstanceID = defaultCPInstanceID
+	}
 	return &Runner{client: client, applier: applier, log: log, cfg: c}
 }
 
@@ -127,6 +131,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		AgentVersion:   buildinfo.Version,
 		SchemaVersions: []string{"1"},
 		Capabilities:   r.cfg.Capabilities(),
+		CPInstanceID:   r.cfg.CPInstanceID(),
 		Adopted:        adopted,
 	})
 	if err != nil {
@@ -213,6 +218,9 @@ func (r *Runner) Step(ctx context.Context) {
 
 	rep.Traffic, rep.RelayStats = r.cfg.CollectStats(ctx)
 	rep.Audit = r.cfg.CollectAudit(ctx)
+	if r.cfg.CPInstanceID != nil {
+		rep.CPInstanceID = r.cfg.CPInstanceID()
+	}
 	if postErr := r.client.PostReport(ctx, rep); postErr != nil && r.log != nil {
 		r.log.Warn("post report failed", "error", postErr)
 	}

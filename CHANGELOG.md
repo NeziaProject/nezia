@@ -4,6 +4,17 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] - 2026-12-26
+
+### Fixed
+
+- **Strict Local Host Verification for 1-Click Control Plane OTA (`cp_instance_id`):** `nezia serve` now writes an ephemeral 128-bit runtime instance token to `/run/nezia/cp.id`, which the local `nezia-agent` presents in `/agent/v1/register` and `/agent/v1/report` (only while `nezia.service` is active). The Control Plane accepts `cp-ota` strictly on constant-time token match, preventing any remote node with an old or separate `nezia.service` file from ever claiming Control Plane OTA.
+- **Agent Systemd Capabilities (`CapabilityBoundingSet=~`):** fixed `nezia-ota.conf` drop-in syntax (`CapabilityBoundingSet=` followed by `CapabilityBoundingSet=~`) so systemd grants full dataplane capabilities instead of clearing them to empty, fixing `swapon: Operation not permitted` and `apt-get install fail2ban` permission errors on upgraded legacy agents.
+
+### Changed
+
+- **Clean Human-Readable Release Notes in WebUI & GitHub Releases:** GoReleaser now publishes curated `CHANGELOG.md` sections instead of raw commit hashes, and the Control Plane update checker strips leading git SHA hashes and `Merge pull request` noise for older releases.
+
 ## [1.6.1] - 2026-12-26
 
 ### Fixed

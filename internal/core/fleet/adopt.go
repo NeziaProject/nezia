@@ -46,6 +46,7 @@ type RegisterInput struct {
 	AgentVersion   string                 `json:"agent_version"`
 	SchemaVersions []string               `json:"schema_versions"`
 	Capabilities   []string               `json:"capabilities"`
+	CPInstanceID   string                 `json:"cp_instance_id,omitempty"`
 	Adopted        []AdoptedInstanceInput `json:"adopted,omitempty"`
 }
 
@@ -53,6 +54,7 @@ type RegisterInput struct {
 type ReportInput struct {
 	ReconciledGeneration int64              `json:"reconciled_generation"`
 	Health               string             `json:"health"`
+	CPInstanceID         string             `json:"cp_instance_id,omitempty"`
 	Containers           json.RawMessage    `json:"containers,omitempty"`
 	ProvisioningResults  json.RawMessage    `json:"provisioning_results,omitempty"`
 	Traffic              []TrafficInput     `json:"traffic,omitempty"`
@@ -85,7 +87,7 @@ func (s *Service) HandleRegister(ctx context.Context, node *domain.Node, req *Re
 	if err := s.Store.UpdateNode(ctx, node); err != nil {
 		return imported, err
 	}
-	s.recordCPOTACapability(ctx, node, req.Capabilities)
+	s.recordCPOTACapability(ctx, node, req.Capabilities, req.CPInstanceID)
 	s.clearCompletedAgentUpgrade(ctx, node, prevVersion)
 	s.emit(&plugins.Event{
 		Type:    "node.registered",

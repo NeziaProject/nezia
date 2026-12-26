@@ -19,7 +19,7 @@ import (
 const (
 	agentUnitPath      = "/etc/systemd/system/nezia-agent.service"
 	agentOTADropInPath = "/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf"
-	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\n"
+	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\n"
 )
 
 func defaultHardenSSH(ctx context.Context, spec *agentv1.SSHHardenSpec) (string, error) {

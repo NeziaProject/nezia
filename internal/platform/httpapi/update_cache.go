@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,11 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/core/vpn"
+)
+
+var (
+	reLeadingCommitHash = regexp.MustCompile(`^[0-9a-f]{7,40}\s+`)
+	reMarkdownBold      = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 )
 
 const (
@@ -91,18 +97,55 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, apiURL string)
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || strings.TrimSpace(body.TagName) == "" {
 		return out
 	}
-	notes := strings.TrimSpace(body.Body)
-	if len(notes) > 600 {
-		notes = notes[:600] + "…"
-	}
 	return cachedRelease{
 		TagName:     strings.TrimSpace(body.TagName),
 		HTMLURL:     strings.TrimSpace(body.HTMLURL),
 		PublishedAt: strings.TrimSpace(body.PublishedAt),
-		Notes:       notes,
+		Notes:       sanitizeReleaseNotes(body.Body),
 		Status:      "ok",
 		CheckedAt:   now,
 	}
+}
+
+func sanitizeReleaseNotes(raw string) string {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		s := strings.TrimSpace(line)
+		if s == "" {
+			continue
+		}
+		low := strings.ToLower(s)
+		if low == "## changelog" || low == "# changelog" || strings.HasPrefix(low, "full changelog:") {
+			continue
+		}
+		if strings.HasPrefix(s, "### ") {
+			out = append(out, strings.TrimPrefix(s, "### ")+":")
+			continue
+		}
+		if strings.HasPrefix(s, "## ") {
+			continue
+		}
+		bullet := strings.HasPrefix(s, "* ") || strings.HasPrefix(s, "- ")
+		if bullet {
+			s = strings.TrimSpace(s[2:])
+		}
+		s = reLeadingCommitHash.ReplaceAllString(s, "")
+		if strings.HasPrefix(strings.ToLower(s), "merge pull request #") {
+			continue
+		}
+		s = reMarkdownBold.ReplaceAllString(s, "$1")
+		if bullet {
+			s = "• " + s
+		}
+		out = append(out, s)
+	}
+	res := strings.Join(out, "\n")
+	runes := []rune(res)
+	if len(runes) > 680 {
+		res = strings.TrimSpace(string(runes[:680])) + "…"
+	}
+	return res
 }
 
 func (s *Server) runReleaseNotifier(ctx context.Context) {

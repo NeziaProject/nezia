@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
@@ -145,4 +147,26 @@ func isStaleOTAErrForVersion(errText, curVersion string) bool {
 		return false
 	}
 	return vpn.CompareSemVer(cur, "v"+m[1]) >= 0
+}
+
+func (s *Server) publishCPInstanceID() func() {
+	if s.fleet == nil || s.fleet.CPInstanceID == "" {
+		return func() {}
+	}
+	payload := []byte(s.fleet.CPInstanceID + "\n")
+	var written []string
+	candidates := []string{"/run/nezia/cp.id"}
+	if dir := strings.TrimSpace(s.cfg.DataDir); dir != "" {
+		candidates = append(candidates, filepath.Join(dir, "cp.id"))
+	}
+	for _, p := range candidates {
+		if err := os.WriteFile(p, payload, 0o640); err == nil {
+			written = append(written, p)
+		}
+	}
+	return func() {
+		for _, p := range written {
+			_ = os.Remove(p)
+		}
+	}
 }

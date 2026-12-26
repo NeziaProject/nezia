@@ -56,6 +56,7 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	if err := s.Store.UpdateNode(ctx, node); err != nil {
 		return err
 	}
+	s.syncCPOTAFromReport(ctx, node, rep.CPInstanceID)
 
 	totalRx, totalTx, activePeers := s.ingestPeerTraffic(ctx, node, rep.Traffic, now)
 	s.activateProvisionedPeers(ctx, node)

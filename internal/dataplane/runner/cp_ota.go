@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	cpUnitPath   = "/etc/systemd/system/nezia.service"
-	cpBinaryPath = "/usr/local/bin/nezia"
+	cpUnitPath               = "/etc/systemd/system/nezia.service"
+	cpBinaryPath             = "/usr/local/bin/nezia"
+	cpInstanceIDPath         = "/run/nezia/cp.id"
+	cpInstanceIDFallbackPath = "/var/lib/nezia/cp.id"
 )
 
 var reNeziaVersion = regexp.MustCompile(`\b(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)\b`)
@@ -48,10 +50,22 @@ func detectControlPlaneBinary() string {
 	return ""
 }
 
+func defaultCPInstanceID() string {
+	for _, p := range []string{cpInstanceIDPath, cpInstanceIDFallbackPath} {
+		if raw, err := os.ReadFile(p); err == nil { //nolint:gosec // fixed local runtime identity paths
+			if s := strings.TrimSpace(string(raw)); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
 func defaultCapabilities() []string {
 	caps := make([]string, len(agentCapabilities), len(agentCapabilities)+1)
 	copy(caps, agentCapabilities)
-	if detectControlPlaneBinary() != "" {
+	if detectControlPlaneBinary() != "" && defaultCPInstanceID() != "" &&
+		exec.CommandContext(context.Background(), "systemctl", "is-active", "--quiet", "nezia.service").Run() == nil {
 		caps = append(caps, "cp-ota")
 	}
 	return caps

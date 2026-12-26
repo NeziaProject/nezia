@@ -187,10 +187,10 @@ func TestSystemUpdatesAndNodeProtocolAdaptation(t *testing.T) {
 		t.Fatalf("transfer failed: status=%d body=%+v", xferRes.StatusCode, xferBody)
 	}
 
-	assertAgentUpgradeOTARoundtrip(t, ts.URL, node.ID, hdr, cookies)
+	assertAgentUpgradeOTARoundtrip(t, ts.URL, node.ID, srv.fleet.CPInstanceID, hdr, cookies)
 }
 
-func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr map[string]string, cookies []*http.Cookie) {
+func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID, cpInstanceID string, hdr map[string]string, cookies []*http.Cookie) {
 	t.Helper()
 	upgRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/nodes/"+nodeID+"/upgrade-agent", map[string]string{
 		"version": "v2.5.0",
@@ -330,6 +330,11 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 		t.Fatalf("expected stale agent_upgrade_error cleared after newer agent registered, got %+v", updClearedBody.Nodes)
 	}
 
+	assertCPUpgradeOTARoundtrip(t, baseURL, nodeID, cpInstanceID, setupBody.DesiredGeneration+2, hdr, cookies)
+}
+
+func assertCPUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID, cpInstanceID string, failGen int64, hdr map[string]string, cookies []*http.Cookie) {
+	t.Helper()
 	// Control Plane 1-click OTA: requires a registered local agent with `cp-ota` capability.
 	noCapRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/system/updates/upgrade-control-plane", map[string]string{
 		"version": "v2.5.0",
@@ -339,9 +344,26 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 		t.Fatalf("expected 409 before cp-ota agent registers, got %d", noCapRes.StatusCode)
 	}
 
+	// Remote node advertising cp-ota with wrong or empty cp_instance_id MUST be rejected!
+	regSpoof := doJSON(t, http.MethodPost, baseURL+"/agent/v1/register", map[string]any{
+		"agent_version":  "2.5.0",
+		"capabilities":   []string{"awg-3.1", "ota-self-update", "cp-ota"},
+		"cp_instance_id": "wrong-remote-host-token",
+	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
+	_ = regSpoof.Body.Close()
+
+	spoofRes := doJSON(t, http.MethodPost, baseURL+"/api/v1/system/updates/upgrade-control-plane", map[string]string{
+		"version": "v2.5.0",
+	}, hdr, cookies)
+	_ = spoofRes.Body.Close()
+	if spoofRes.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 when remote agent sent mismatched cp_instance_id, got %d", spoofRes.StatusCode)
+	}
+
 	regCP := doJSON(t, http.MethodPost, baseURL+"/agent/v1/register", map[string]any{
-		"agent_version": "2.5.0",
-		"capabilities":  []string{"awg-3.1", "ota-self-update", "cp-ota"},
+		"agent_version":  "2.5.0",
+		"capabilities":   []string{"awg-3.1", "ota-self-update", "cp-ota"},
+		"cp_instance_id": cpInstanceID,
 	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
 	_ = regCP.Body.Close()
 	if regCP.StatusCode != http.StatusOK {
@@ -373,10 +395,11 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 
 	// Failed CP OTA report must clear pending flag and surface upgrade_error.
 	cpFailRep := doJSON(t, http.MethodPost, baseURL+"/agent/v1/report", map[string]any{
-		"reconciled_generation": setupBody.DesiredGeneration + 2,
+		"reconciled_generation": failGen,
 		"health":                "error",
+		"cp_instance_id":        cpInstanceID,
 		"provisioning_results": []map[string]any{
-			{"generation": setupBody.DesiredGeneration + 2, "ok": false, "detail": "cp self-update: sha256 mismatch"},
+			{"generation": failGen, "ok": false, "detail": "cp self-update: sha256 mismatch"},
 		},
 	}, map[string]string{"X-Node-Token": "edge-tok-1"}, nil)
 	_ = cpFailRep.Body.Close()
@@ -393,5 +416,17 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID string, hdr ma
 	_ = updCP.Body.Close()
 	if !updCPBody.ControlPlane.CanOTA || updCPBody.ControlPlane.UpgradePending != "" || !strings.Contains(updCPBody.ControlPlane.UpgradeError, "sha256 mismatch") {
 		t.Fatalf("unexpected control_plane OTA state after error: %+v", updCPBody.ControlPlane)
+	}
+}
+
+func TestSanitizeReleaseNotesStripsCommitHashesAndMergeLines(t *testing.T) {
+	t.Parallel()
+	raw := "## Changelog\n* 4a4aedb fix(ota): auto-clear stale errors\n* 81e93b4 Merge pull request #9 from dependabot\n### Fixed\n- **Cleaner UI**: strips commit hashes"
+	got := sanitizeReleaseNotes(raw)
+	if strings.Contains(got, "4a4aedb") || strings.Contains(got, "Merge pull request") || strings.Contains(got, "## Changelog") {
+		t.Fatalf("unexpected raw git noise in sanitized release notes: %q", got)
+	}
+	if !strings.Contains(got, "• fix(ota): auto-clear stale errors") || !strings.Contains(got, "• Cleaner UI: strips commit hashes") {
+		t.Fatalf("expected clean bullet points, got: %q", got)
 	}
 }

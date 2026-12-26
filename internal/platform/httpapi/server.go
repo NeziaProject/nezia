@@ -87,11 +87,12 @@ func New(cfg *Config, st store.Store, sealer *auth.Sealer, bus *plugins.Bus, log
 	if bus == nil {
 		bus = plugins.NewBus()
 	}
+	cpID, _ := auth.RandomToken(16)
 	return &Server{
 		cfg:      c,
 		store:    st,
 		sealer:   sealer,
-		fleet:    &fleet.Service{Store: st, Bus: bus},
+		fleet:    &fleet.Service{Store: st, Bus: bus, CPInstanceID: cpID},
 		delivery: &delivery.Service{Store: st},
 		bus:      bus,
 		pki:      &pki.Manager{Dir: c.PKIDir},
@@ -188,6 +189,8 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 
+	cleanupCPID := s.publishCPInstanceID()
+	defer cleanupCPID()
 	s.fleet.ReconcileCompletedCPUpgrade(ctx)
 	go s.fleet.RunWatchdog(ctx, 30*time.Second)
 	go s.runReleaseNotifier(ctx)

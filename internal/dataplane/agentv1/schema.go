@@ -4,10 +4,7 @@
 // Package agentv1 implements the pull-only /agent/v1 wire protocol (ADR-0005).
 package agentv1
 
-import (
-	"encoding/json"
-	"time"
-)
+import "encoding/json"
 
 // Supported reported agent health states (ADR-0005).
 const (
@@ -222,29 +219,11 @@ type AdoptedInstance struct {
 type Report struct {
 	ReconciledGeneration int64                `json:"reconciled_generation"`
 	Health               string               `json:"health"`
+	CPInstanceID         string               `json:"cp_instance_id,omitempty"`
 	Containers           []ContainerStatus    `json:"containers,omitempty"`
 	ProvisioningResults  []ProvisioningResult `json:"provisioning_results,omitempty"`
 	Traffic              []TrafficSample      `json:"traffic,omitempty"`
 	RelayStats           []RelayStat          `json:"relay_stats,omitempty"`
 	ExternalPeers        []AdoptedPeer        `json:"external_peers,omitempty"`
 	Audit                *AuditReport         `json:"audit,omitempty"`
-}
-
-// RegisterRequest announces the agent and any discovered instances for adopt-v1.
-type RegisterRequest struct {
-	AgentVersion   string            `json:"agent_version"`
-	SchemaVersions []string          `json:"schema_versions"`
-	Capabilities   []string          `json:"capabilities"`
-	Adopted        []AdoptedInstance `json:"adopted,omitempty"`
-}
-
-// RegisterResponse is returned by the Management Plane on agent registration.
-type RegisterResponse struct {
-	NodeID              string `json:"node_id"`
-	PollIntervalSeconds int64  `json:"poll_interval"`
-}
-
-// PollInterval converts PollIntervalSeconds to a time.Duration.
-func (r *RegisterResponse) PollInterval() time.Duration {
-	return time.Duration(r.PollIntervalSeconds) * time.Second
 }
