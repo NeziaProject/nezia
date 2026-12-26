@@ -3,6 +3,7 @@
   import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { AWG31UpgradePlan, MigrateLegacySummary, NodeUpdateStatus } from '../lib/types';
+  import CpsGeneratorBar from './CpsGeneratorBar.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
@@ -14,9 +15,15 @@
 
   let { node, onclose, onchanged }: Props = $props();
 
+  function pickRandomPort(): number {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return 30000 + (buf[0]! % 30001);
+  }
+
   let mode = $state<'parallel' | 'inplace'>('parallel');
   let ifaceName = $state('awg-31');
-  let listenPort = $state(44820);
+  let listenPort = $state(pickRandomPort());
   let subnetPrefix = $state('10.9.31');
   let i1 = $state('');
   let plan = $state<AWG31UpgradePlan | null>(null);
@@ -38,6 +45,7 @@
     }
     mode = 'parallel';
     ifaceName = 'awg-31';
+    listenPort = pickRandomPort();
     plan = null;
     migration = null;
     error = '';
@@ -249,7 +257,17 @@
           </div>
           <div class="field">
             <label for="u31-port">UDP Port</label>
-            <input id="u31-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+            <div class="row" style="gap:6px">
+              <input id="u31-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+              <button
+                type="button"
+                class="btn btn-sm"
+                title={ru ? 'Случайный порт (30000–60000)' : 'Random port (30000–60000)'}
+                onclick={() => (listenPort = pickRandomPort())}
+              >
+                🎲
+              </button>
+            </div>
           </div>
           <div class="field">
             <label for="u31-sub">{ru ? 'Подсеть (10.x.y)' : 'Subnet (10.x.y)'}</label>
@@ -257,30 +275,20 @@
           </div>
         </div>
 
-        <!-- I1 CPS Guide -->
-        <div class="surface stack" style="gap:6px;padding:10px 12px">
-          <div class="row-between" style="flex-wrap:wrap;gap:6px">
-            <strong style="font-size:12.5px">
-              {ru ? 'Как правильно задать I1 (CPS-пакет мимикрии)' : 'How to Set I1 (CPS Protocol Mimicry)'}
-            </strong>
-            <a
-              class="btn btn-sm"
-              href="https://github.com/amnezia-vpn/amneziawg-tools#custom-protocol-signature-cps"
-              target="_blank"
-              rel="noreferrer"
-            >
-              <Icon name="link" size={12} />
-              {ru ? 'Спецификация / генератор CPS' : 'CPS Spec & Generator'}
-            </a>
-          </div>
+        <!-- I1 CPS Built-In RFC Generator -->
+        <div class="surface stack" style="gap:8px;padding:10px 12px">
+          <strong style="font-size:12.5px">
+            {ru ? 'I1 (CPS-пакет мимикрии — встроенный RFC-генератор)' : 'I1 (CPS Protocol Mimicry — Built-In RFC Generator)'}
+          </strong>
+          <CpsGeneratorBar ongenerated={(val) => (i1 = val)} />
           <p class="muted" style="margin:0;font-size:12px;line-height:1.45">
             {ru
-              ? 'I1 маскирует первый UDP-пакет под реальный QUIC Initial / DNS. НЕ используйте одинокий <r N> (случайный мусор легко режется ТСПУ) — вставьте реальный hex-захват вида <b 0x...><r 32> из генератора Amnezia CPS или Wireshark (либо оставьте пустым на время теста).'
-              : 'I1 disguises the first UDP packet as a real QUIC Initial / DNS capture. NEVER use a lone <r N> random blob (easily flagged by DPI) — paste a real capture like <b 0x...><r 32> from the Amnezia CPS generator or Wireshark (or leave empty for now).'}
+              ? 'I1 маскирует первый UDP-пакет под реальный QUIC Initial / DTLS / DNS / STUN. НЕ используйте одинокий <r N> (режется ТСПУ) — нажмите кнопку генерации выше или оставьте пустым.'
+              : 'I1 disguises the first UDP packet as a genuine QUIC Initial / DTLS / DNS / STUN packet. NEVER use a lone <r N> random blob — use the generator above or leave empty.'}
           </p>
           <div class="field">
             <label for="u31-i1">I1 (optional CPS signature)</label>
-            <input id="u31-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...><r 32>" />
+            <input id="u31-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...>" />
           </div>
         </div>
 

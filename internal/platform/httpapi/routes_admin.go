@@ -58,6 +58,7 @@ func (s *Server) registerAdminRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/system/updates", s.requireAdmin(s.handleSystemUpdates))
 	mux.HandleFunc("POST /api/v1/system/updates/check", s.requireAdmin(s.handleSystemUpdatesCheck))
 	mux.HandleFunc("POST /api/v1/system/updates/upgrade-control-plane", s.requireAdmin(s.handleUpgradeControlPlane))
+	mux.HandleFunc("POST /api/v1/tools/cps-generate", s.requireAdmin(s.handleGenerateCPS))
 }
 
 func (s *Server) handleListRequests(w http.ResponseWriter, r *http.Request) {
