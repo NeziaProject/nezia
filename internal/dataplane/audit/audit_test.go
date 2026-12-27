@@ -153,4 +153,22 @@ table inet filter {
 	if len(saMesh.Issues) == 0 || !strings.Contains(saMesh.Issues[0], "meta mark 0x4e5a accept") {
 		t.Fatalf("expected mesh/filter drop conflict warning, got %v", saMesh.Issues)
 	}
+
+	// P1-2: Smart Entry doctor conflict inspection (external input policy drop & dnat :53).
+	seRuleset := `table inet filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		tcp dport 22 accept
+	}
+}
+table ip nat {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		udp dport 53 dnat to 127.0.0.1:5354
+	}
+}`
+	inDrop, natConf := InspectSmartEntryConflicts(seRuleset, 5353)
+	if len(inDrop) != 1 || len(natConf) != 1 {
+		t.Fatalf("InspectSmartEntryConflicts = (in=%v, nat=%v), want 1 each", inDrop, natConf)
+	}
 }

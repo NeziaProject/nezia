@@ -89,9 +89,13 @@ func RenderBrainBaseNFT(cfg *BrainNFTConfig) (string, error) {
 	fmt.Fprintf(&b, "add rule inet brain prerouting_mark iifname { %s } ip daddr @vpn_cidr meta mark set %s\n", clientSet, mark)
 	fmt.Fprintf(&b, "add rule inet brain prerouting_mark iifname { %s } ip daddr @vpn_dst meta mark set %s\n", clientSet, mark)
 
-	// Allow redirected DNS from client_ifaces into embedded Go DNS + optionally reject DoT/DoQ :853.
+	// Allow redirected DNS strictly from loopback & client_ifaces, and drop WAN/foreign traffic to dnsPort (P1-3).
+	fmt.Fprintf(&b, "add rule inet brain input_dns iifname \"lo\" udp dport %d accept\n", dnsPort)
+	fmt.Fprintf(&b, "add rule inet brain input_dns iifname \"lo\" tcp dport %d accept\n", dnsPort)
 	fmt.Fprintf(&b, "add rule inet brain input_dns iifname { %s } udp dport %d accept\n", clientSet, dnsPort)
 	fmt.Fprintf(&b, "add rule inet brain input_dns iifname { %s } tcp dport %d accept\n", clientSet, dnsPort)
+	fmt.Fprintf(&b, "add rule inet brain input_dns udp dport %d drop\n", dnsPort)
+	fmt.Fprintf(&b, "add rule inet brain input_dns tcp dport %d drop\n", dnsPort)
 	if cfg.BlockDoT {
 		fmt.Fprintf(&b, "add rule inet brain input_dns iifname { %s } tcp dport 853 reject with tcp reset\n", clientSet)
 		fmt.Fprintf(&b, "add rule inet brain input_dns iifname { %s } udp dport 853 drop\n", clientSet)
@@ -126,23 +130,40 @@ func RenderCIDRSetUpdate(vpnCIDRs, bypassCIDRs []string) string {
 }
 
 // ApplyBrainNFT applies both base rules and CIDR sets atomically and persists /etc/nftables.d/nezia-brain.nft.
+// On legacy hosts whose `table inet brain` lacks `flags dynamic` on `vpn_dst`, it snapshots live IPs,
+// recreates the table atomically, and restores them without losing active VPN streams (P0-6).
 func ApplyBrainNFT(ctx context.Context, cfg *BrainNFTConfig, vpnCIDRs, bypassCIDRs []string, log *slog.Logger) error {
 	baseDoc, err := RenderBrainBaseNFT(cfg)
 	if err != nil {
 		return err
 	}
+	dnsPort := cfg.DNSPort
+	if dnsPort <= 0 || dnsPort > 65535 {
+		dnsPort = 5353
+	}
+	if compatErr := ensureBrainExternalCompatibility(ctx, dnsPort, log); compatErr != nil {
+		return compatErr
+	}
+
 	cidrDoc := RenderCIDRSetUpdate(vpnCIDRs, bypassCIDRs)
-	fullDoc := baseDoc + cidrDoc
-	if err := execNFTScript(ctx, fullDoc); err != nil {
+	persistDoc := baseDoc + cidrDoc
+	applyDoc := persistDoc
+	if recreate, savedIPs := needsLegacyBrainMigration(ctx); recreate {
+		if log != nil {
+			log.Info("migrating legacy table inet brain to flags dynamic, timeout", "preserved_ips", len(savedIPs))
+		}
+		applyDoc = "delete table inet brain\n" + persistDoc + RenderVPNDstRestore(savedIPs, 7200)
+	}
+	if err := execNFTScript(ctx, applyDoc); err != nil {
 		if log != nil {
 			log.Warn("table inet brain nft apply failed", "error", err)
 		}
 		return err
 	}
 	if os.MkdirAll(filepath.Dir(brainNFTPath), 0o750) == nil {
-		_ = os.WriteFile(brainNFTPath, []byte(fullDoc), 0o644)
+		_ = os.WriteFile(brainNFTPath, []byte(persistDoc), 0o644)
 	}
-	// Safe Adoption: if legacy smartdns.service was running on :53, disable it cleanly once native Go DNS owns traffic.
+	// Safe Adoption: disable legacy smartdns.service ONLY after native Go DNS & table inet brain succeed.
 	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "smartdns").Run() == nil {
 		_ = exec.CommandContext(ctx, "systemctl", "disable", "--now", "smartdns").Run()
 	}

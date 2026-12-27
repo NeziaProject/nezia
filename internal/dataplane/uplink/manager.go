@@ -33,9 +33,10 @@ func (osCommandRunner) Run(ctx context.Context, name string, args ...string) (st
 
 // Manager reconciles backbone AWG interfaces (Table = off) and Linux policy routing (table 100 + kill-switch).
 type Manager struct {
-	ConfDir string
-	Runner  CommandRunner
-	Log     *slog.Logger
+	ConfDir  string
+	Runner   CommandRunner
+	NFTApply func(ctx context.Context, script string) error
+	Log      *slog.Logger
 }
 
 // NewManager creates a Manager backed by host ip/awg-quick tools.
@@ -48,20 +49,22 @@ func NewManager(log *slog.Logger) *Manager {
 }
 
 // EnsureInterfaces provisions on-host configs/keys and brings up enabled uplinks.
-// Returns a map of uplink name -> derived public key (for Zero-Trust CP registration).
-func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPolicy) (map[string]string, error) {
-	pubKeys := make(map[string]string, len(pol.Uplinks))
+// Returns uplink -> derived public key and uplink -> last config/bring-up error (P0-4).
+func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPolicy) (pubKeys, configErrs map[string]string, err error) {
+	pubKeys = make(map[string]string, len(pol.Uplinks))
+	configErrs = make(map[string]string)
 	for i := range pol.Uplinks {
 		u := &pol.Uplinks[i]
-		pub, changed, err := EnsureOnHostConfig(m.ConfDir, u)
-		if err != nil {
-			if m.Log != nil {
-				m.Log.Warn("uplink config sync failed", "uplink", u.Name, "error", err)
-			}
-			continue
-		}
+		pub, changed, cfgErr := EnsureOnHostConfig(m.ConfDir, u)
 		if pub != "" {
 			pubKeys[u.Name] = pub
+		}
+		if cfgErr != nil {
+			configErrs[u.Name] = cfgErr.Error()
+			if m.Log != nil {
+				m.Log.Warn("uplink config sync failed", "uplink", u.Name, "error", cfgErr)
+			}
+			continue
 		}
 		if !u.Managed {
 			continue
@@ -71,18 +74,24 @@ func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPoli
 			continue
 		}
 		if !m.interfaceExists(ctx, u.Name) {
-			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil && m.Log != nil {
-				m.Log.Warn("awg-quick up failed", "uplink", u.Name, "error", upErr, "output", out)
+			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil {
+				configErrs[u.Name] = fmt.Sprintf("awg-quick up: %v (%s)", upErr, out)
+				if m.Log != nil {
+					m.Log.Warn("awg-quick up failed", "uplink", u.Name, "error", upErr, "output", out)
+				}
 			}
 		} else if changed {
 			// Restart interface cleanly so updated AWG 3.1+ obfuscation/endpoint takes effect.
 			_, _ = m.Runner.Run(ctx, "awg-quick", "down", u.Name)
-			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil && m.Log != nil {
-				m.Log.Warn("awg-quick reload failed", "uplink", u.Name, "error", upErr, "output", out)
+			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil {
+				configErrs[u.Name] = fmt.Sprintf("awg-quick reload: %v (%s)", upErr, out)
+				if m.Log != nil {
+					m.Log.Warn("awg-quick reload failed", "uplink", u.Name, "error", upErr, "output", out)
+				}
 			}
 		}
 	}
-	return pubKeys, nil
+	return pubKeys, configErrs, nil
 }
 
 // EnsurePolicyRouting configures `ip rule fwmark <mark> lookup <table>` and the fail-closed
@@ -101,6 +110,7 @@ func (m *Manager) EnsurePolicyRouting(ctx context.Context, pol *agentv1.UplinksP
 	if !pol.Enabled {
 		_, _ = m.Runner.Run(ctx, "ip", "rule", "del", "fwmark", mark+"/"+mark, "lookup", tableStr, "pref", "100")
 		_, _ = m.Runner.Run(ctx, "ip", "route", "flush", "table", tableStr)
+		_ = m.SyncUplinkNFT(ctx, pol)
 		return nil
 	}
 
@@ -116,6 +126,9 @@ func (m *Manager) EnsurePolicyRouting(ctx context.Context, pol *agentv1.UplinksP
 		}
 	} else {
 		_, _ = m.Runner.Run(ctx, "ip", "route", "del", "blackhole", "default", "table", tableStr, "metric", "100")
+	}
+	if err := m.SyncUplinkNFT(ctx, pol); err != nil && m.Log != nil {
+		m.Log.Warn("uplink nftables sync failed", "error", err)
 	}
 	return nil
 }

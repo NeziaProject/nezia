@@ -19,6 +19,7 @@ type uplinkState struct {
 	rttMs         int
 	lastHandshake int64
 	publicKey     string
+	configErr     string
 	lastErr       string
 	initialized   bool
 }
@@ -68,7 +69,7 @@ func (w *Watchdog) Apply(ctx context.Context, pol *agentv1.UplinksPolicy) error 
 		return nil
 	}
 
-	pubKeys, err := w.mgr.EnsureInterfaces(ctx, pol)
+	pubKeys, configErrs, err := w.mgr.EnsureInterfaces(ctx, pol)
 	if err != nil {
 		return err
 	}
@@ -87,6 +88,10 @@ func (w *Watchdog) Apply(ctx context.Context, pol *agentv1.UplinksPolicy) error 
 		}
 		if pk := pubKeys[u.Name]; pk != "" {
 			st.publicKey = pk
+		}
+		st.configErr = configErrs[u.Name]
+		if st.configErr != "" {
+			st.lastErr = st.configErr
 		}
 	}
 	if w.cancelLoop != nil {
@@ -167,9 +172,10 @@ func (w *Watchdog) CheckOnce(ctx context.Context) {
 			continue
 		}
 		res := results[u.Name]
-		st.rttMs = res.RTTMs
-		st.lastHandshake = res.LastHandshakeSec
-		st.lastErr = res.Err
+		st.rttMs, st.lastHandshake, st.lastErr = res.RTTMs, res.LastHandshakeSec, res.Err
+		if st.configErr != "" {
+			st.lastErr = st.configErr
+		}
 		if !st.initialized {
 			st.initialized = true
 			st.healthy = res.OK

@@ -88,7 +88,7 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		}
 	}
 
-	addonDetails, err := a.applyFleetAddons(ctx, st)
+	addonDetails, err := a.applyFleetAddons(ctx, st, hasDocker)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 	return out, nil
 }
 
-func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredState) ([]string, error) {
+func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredState, hasDocker bool) ([]string, error) {
 	var details []string
 	if st.Relays != nil {
 		count, err := relay.Sync(ctx, st.Relays, st.State == agentv1.StateDraining, a.Log)
@@ -120,6 +120,13 @@ func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredS
 			return nil, fmt.Errorf("reconcile mtls firewall: %w", err)
 		}
 		details = append(details, fmt.Sprintf("mtls:%d", allowed))
+		// P0-2: immediately sync table inet nezia_input if present so meta mark 0x4e5a4d54 accept matches MTLSFirewall.
+		dockerSafe := hasDocker || st.HardeningProfile == "docker-safe"
+		if refreshed, rErr := audit.RefreshInputNFTIfPresent(ctx, collectD47Options(st, dockerSafe), a.Log); rErr != nil {
+			return nil, fmt.Errorf("refresh nezia_input for mtls: %w", rErr)
+		} else if refreshed {
+			details = append(details, "input-nft:refreshed")
+		}
 	}
 	if st.Uplinks != nil {
 		if a.Uplinks == nil {

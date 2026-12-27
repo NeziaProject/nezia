@@ -31,6 +31,11 @@ var orderedServerAWGParamKeys = []string{
 	"I1", "I2", "I3", "I4", "I5",
 }
 
+// OrderedServerAWGParamKeys returns the canonical INI rendering order for AWG 3.1+ [Interface] keys.
+func OrderedServerAWGParamKeys() []string {
+	return append([]string(nil), orderedServerAWGParamKeys...)
+}
+
 // generateAWG31Params builds a unique per-node CSPRNG-randomized AWG 3.1+ Mode A parameter set (H-02).
 func generateAWG31Params(hpk, i1 string) map[string]string {
 	jc := randIntRange(4, 8)

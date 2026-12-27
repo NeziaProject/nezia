@@ -5,6 +5,7 @@ package ulm
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -80,5 +81,32 @@ func TestCompileRadixPriorityAndBypassPrecedence(t *testing.T) {
 	}
 	if len(BuiltinCatalog()) != 17 || len(DefaultEnabledCatalogIDs()) != 9 {
 		t.Fatalf("unexpected builtin catalog counts: total=%d default=%d", len(BuiltinCatalog()), len(DefaultEnabledCatalogIDs()))
+	}
+
+	// P0-5: verify all 13 builtin Amnis lists point to real builtin/<cat>/<file>.list layout and legacy aliases resolve.
+	builtinCount := 0
+	for _, item := range BuiltinCatalog() {
+		if item.Tier == tierBuiltin {
+			builtinCount++
+			if !strings.HasPrefix(item.URL, amnisRawBase+"builtin/") || !strings.HasSuffix(item.URL, ".list") {
+				t.Fatalf("builtin item %q has non-canonical URL %q", item.ID, item.URL)
+			}
+		}
+	}
+	if builtinCount != 13 {
+		t.Fatalf("expected 13 builtin lists, got %d", builtinCount)
+	}
+	for legacy, want := range map[string]string{
+		"ai":            "amnis-ai-dev",
+		"instagram":     "amnis-meta",
+		"facebook":      "amnis-meta",
+		"ru-gov-bypass": "amnis-ru-bypass",
+		"spotify":       "amnis-music",
+		"social-x":      "amnis-x",
+	} {
+		got, ok := LookupCatalogItem(legacy)
+		if !ok || got.ID != want {
+			t.Fatalf("LookupCatalogItem(%q) = (%q, %v), want %q", legacy, got.ID, ok, want)
+		}
 	}
 }

@@ -84,9 +84,9 @@ func NormalizeSmartEntryPolicy(in *SmartEntryPolicy) (*SmartEntryPolicy, error) 
 	cleanLists := make([]string, 0, len(out.EnabledLists))
 	for _, id := range out.EnabledLists {
 		id = strings.TrimSpace(id)
-		if _, ok := ulm.LookupCatalogItem(id); ok && !seenLists[id] {
-			seenLists[id] = true
-			cleanLists = append(cleanLists, id)
+		if item, ok := ulm.LookupCatalogItem(id); ok && !seenLists[item.ID] {
+			seenLists[item.ID] = true
+			cleanLists = append(cleanLists, item.ID)
 		}
 	}
 	out.EnabledLists = cleanLists

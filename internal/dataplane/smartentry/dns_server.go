@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	defaultDNSListenAddr = ":5353"
+	defaultDNSListenAddr = "127.0.0.1:5353"
 	dnsWorkers           = 24
 	recentQueriesCap     = 40
 )
@@ -37,14 +37,15 @@ type DNSServer struct {
 	vpn       UpstreamExchanger
 	blockAAAA atomic.Bool
 
-	mu      sync.Mutex
-	listen  string
-	running bool
-	udpConn *net.UDPConn
-	tcpLn   *net.TCPListener
-	stopCh  chan struct{}
-	wg      sync.WaitGroup
-	recent  []agentv1.DNSQueryEvent
+	mu          sync.Mutex
+	listen      string
+	listenAddrs []string
+	running     bool
+	udpConns    []*net.UDPConn
+	tcpLns      []*net.TCPListener
+	stopCh      chan struct{}
+	wg          sync.WaitGroup
+	recent      []agentv1.DNSQueryEvent
 
 	queriesTotal atomic.Int64
 	cacheHits    atomic.Int64
@@ -78,59 +79,7 @@ func (s *DNSServer) SwapEngine(eng *ulm.RadixEngine) {
 // SetBlockVPNAAAA toggles synthetic empty NOERROR replies for AAAA queries on VPN-routed domains.
 func (s *DNSServer) SetBlockVPNAAAA(enabled bool) { s.blockAAAA.Store(enabled) }
 
-// Start binds UDP and TCP listeners on listenAddr (default :5353) and launches workers.
-func (s *DNSServer) Start(listenAddr string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running {
-		return nil
-	}
-	if strings.TrimSpace(listenAddr) != "" {
-		s.listen = strings.TrimSpace(listenAddr)
-	}
-	udpAddr, err := net.ResolveUDPAddr("udp", s.listen)
-	if err != nil {
-		return fmt.Errorf("resolve dns listen %s: %w", s.listen, err)
-	}
-	uc, err := net.ListenUDP("udp", udpAddr)
-	if err != nil {
-		return fmt.Errorf("listen udp %s: %w", s.listen, err)
-	}
-	bound := uc.LocalAddr().(*net.UDPAddr)
-	tl, err := net.ListenTCP("tcp", &net.TCPAddr{IP: bound.IP, Port: bound.Port})
-	if err != nil {
-		_ = uc.Close()
-		return fmt.Errorf("listen tcp %s: %w", bound.String(), err)
-	}
-	s.udpConn, s.tcpLn = uc, tl
-	s.listen = bound.String()
-	s.stopCh = make(chan struct{})
-	s.running = true
-
-	stopCh := s.stopCh
-	for range dnsWorkers {
-		s.wg.Go(func() { s.udpLoop(uc, stopCh) })
-	}
-	s.wg.Go(func() { s.tcpLoop(tl, stopCh) })
-	return nil
-}
-
-// Stop shuts down UDP/TCP listeners cleanly.
-func (s *DNSServer) Stop() {
-	s.mu.Lock()
-	if !s.running {
-		s.mu.Unlock()
-		return
-	}
-	s.running = false
-	close(s.stopCh)
-	_ = s.udpConn.Close()
-	_ = s.tcpLn.Close()
-	s.mu.Unlock()
-	s.wg.Wait()
-}
-
-// ListenAddr returns the active bound address.
+// ListenAddr returns the active bound address(es).
 func (s *DNSServer) ListenAddr() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

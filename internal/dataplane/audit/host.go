@@ -53,6 +53,9 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 	if !sa.CVE202698432Protected {
 		sa.Issues = append(sa.Issues, "nftables CVE-2026-98432 ip hdrlength != 5 drop rule missing")
 	}
+	if !sa.SSHPasswordAuthOff {
+		sa.Issues = append(sa.Issues, "SSH password authentication is enabled (run Zero-SSH hardening to enforce key-only login)")
+	}
 	if sa.RAMTotalMB > 0 && sa.RAMTotalMB <= 1024 && sa.SwapTotalMB == 0 {
 		sa.Issues = append(sa.Issues, "low-RAM host has no swap configured")
 	}

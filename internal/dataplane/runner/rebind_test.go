@@ -92,3 +92,44 @@ func TestApplyRebindCPSucceedsWithBackupAndAtomicUpdate(t *testing.T) {
 		t.Fatalf("unexpected agent.env.bak:\n%s", string(bak))
 	}
 }
+
+func TestApplyRebindCPLegacyEnvFallbackAndUnitPathDetect(t *testing.T) {
+	dir := t.TempDir()
+	legacyEnv := filepath.Join(dir, "legacy-agent.env")
+	unitPath := filepath.Join(dir, "nezia-agent.service")
+	if err := os.WriteFile(unitPath, []byte("[Service]\nEnvironmentFile=-"+legacyEnv+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyEnv, []byte("NEZIA_AGENT_MP_ENDPOINT=https://198.51.100.1:8443\nNEZIA_AGENT_TOKEN=tok-legacy\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := detectActiveAgentEnvPath(unitPath, filepath.Join(dir, "missing.env"), legacyEnv); got != legacyEnv {
+		t.Fatalf("detectActiveAgentEnvPath = %q, want %q", got, legacyEnv)
+	}
+
+	t.Setenv("NEZIA_CA_CERT", "/etc/nezia-agent/pki/ca.crt")
+	t.Setenv("NEZIA_CLIENT_CERT", "/etc/nezia-agent/pki/agent.crt")
+	t.Setenv("NEZIA_CLIENT_KEY", "/etc/nezia-agent/pki/agent.key")
+
+	var gotCfg *agentv1.ClientConfig
+	_, err := ApplyRebindCP(context.Background(), &agentv1.RebindCPSpec{
+		RequestID: "req-legacy",
+		NewURL:    "https://203.0.113.5:8443",
+	}, legacyEnv, filepath.Join(dir, "pki"), func(_ context.Context, cfg *agentv1.ClientConfig) error {
+		gotCfg = cfg
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("ApplyRebindCP legacy fallback failed: %v", err)
+	}
+	if gotCfg == nil || gotCfg.CACertPath != "/etc/nezia-agent/pki/ca.crt" ||
+		gotCfg.CertPath != "/etc/nezia-agent/pki/agent.crt" ||
+		gotCfg.KeyPath != "/etc/nezia-agent/pki/agent.key" {
+		t.Fatalf("expected os.Getenv fallback for mTLS paths, got %+v", gotCfg)
+	}
+	raw, _ := os.ReadFile(legacyEnv)
+	if !strings.Contains(string(raw), "NEZIA_AGENT_MP_ENDPOINT=https://203.0.113.5:8443") ||
+		!strings.Contains(string(raw), "NEZIA_ENDPOINT=https://203.0.113.5:8443") {
+		t.Fatalf("expected both NEZIA_ENDPOINT and legacy NEZIA_AGENT_MP_ENDPOINT updated:\n%s", string(raw))
+	}
+}

@@ -170,6 +170,7 @@ func (r *Runner) Step(ctx context.Context) {
 	needRestart := false
 	needCPRestart := false
 	needReboot := false
+	restartReason := ""
 	prevGen := r.generation
 	switch {
 	case errors.Is(err, agentv1.ErrNotModified):
@@ -192,7 +193,7 @@ func (r *Runner) Step(ctx context.Context) {
 			rep.ReconciledGeneration = st.Generation
 			rep.Containers = outcome.Containers
 			rep.ExternalPeers = outcome.ExternalPeers
-			needCPRestart, needRestart, needReboot = r.runPostApplyOps(ctx, st, rep, outcome.Detail, prevGen)
+			needCPRestart, needRestart, needReboot, restartReason = r.runPostApplyOps(ctx, st, rep, outcome.Detail, prevGen)
 		}
 	}
 
@@ -222,7 +223,11 @@ func (r *Runner) Step(ctx context.Context) {
 	}
 	if needRestart && r.cfg.OnRestart != nil {
 		if r.log != nil {
-			r.log.Info("agent upgraded, triggering systemd restart", "target", st.TargetAgentVersion)
+			if restartReason == "rebind_cp" {
+				r.log.Info("control plane rebind complete, triggering systemd restart")
+			} else {
+				r.log.Info("agent upgraded, triggering systemd restart", "target", st.TargetAgentVersion)
+			}
 		}
 		r.cfg.OnRestart()
 	}

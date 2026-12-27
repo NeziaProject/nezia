@@ -193,6 +193,10 @@ func TestHardenedPlanClientConfAndQRSize(t *testing.T) {
 	if len(dtlsURI) > MaxSingleQRBytes {
 		t.Fatalf("vpn:// URI with DTLS I1 exceeds single QR limit: %d > %d", len(dtlsURI), MaxSingleQRBytes)
 	}
+	// P2-1: DTLS I1 must contain a >= 100-byte (200 hex chars) static block so `nezia doctor` stays optimal.
+	if parts := strings.Split(dtlsPlan.I1, "<b 0x"); len(parts) < 3 || len(strings.TrimSuffix(parts[2], ">")) < 200 {
+		t.Fatalf("DTLS I1 static tail < 100 bytes (would trigger nezia doctor warning): %s", dtlsPlan.I1)
+	}
 }
 
 func TestRandomAWGPortAndHardenedPlanDefaults(t *testing.T) {

@@ -161,6 +161,12 @@ func TestBrainNFTNonDestructiveAndSafeHTTPClientBlocksLoopback(t *testing.T) {
 	if !strings.Contains(base, "redirect to :5353") || !strings.Contains(base, "meta mark set 0x10") || !strings.Contains(base, "tcp dport 853 reject") {
 		t.Fatalf("missing expected rules in table inet brain:\n%s", base)
 	}
+	// P1-3: WAN traffic to :5353 must be explicitly dropped after lo & client_ifaces accepts.
+	if !strings.Contains(base, `iifname "lo" udp dport 5353 accept`) ||
+		!strings.Contains(base, `udp dport 5353 drop`) ||
+		!strings.Contains(base, `tcp dport 5353 drop`) {
+		t.Fatalf("missing WAN drop rules for embedded DNS in input_dns:\n%s", base)
+	}
 
 	cidrs := RenderCIDRSetUpdate([]string{"198.51.100.0/24"}, []string{"203.0.113.0/24"})
 	if strings.Contains(cidrs, "vpn_dst") {
@@ -176,5 +182,53 @@ func TestBrainNFTNonDestructiveAndSafeHTTPClientBlocksLoopback(t *testing.T) {
 	}
 	if err == nil {
 		t.Fatal("expected anti-SSRF dialer to block loopback IP")
+	}
+}
+
+func TestLegacyBrainSafeAdoptionConflictsAndNonWildcardDNSBind(t *testing.T) {
+	t.Parallel()
+
+	// P0-6: parse legacy `set vpn_dst` without flags dynamic + restore live IPv4 elements.
+	if setHasDynamicFlag("table inet brain {\n\tset vpn_dst {\n\t\ttype ipv4_addr\n\t\ttimeout 2h\n\t}\n}") {
+		t.Fatal("expected legacy vpn_dst without flags dynamic to be detected")
+	}
+	if !setHasDynamicFlag("table inet brain {\n\tset vpn_dst {\n\t\ttype ipv4_addr\n\t\tflags dynamic,timeout\n\t}\n}") {
+		t.Fatal("expected modern vpn_dst with flags dynamic to pass")
+	}
+	nftJSON := []byte(`{"nftables":[{"set":{"name":"vpn_dst","elem":["198.51.100.10",{"elem":{"val":"203.0.113.20","expires":3600}}]}}]}`)
+	ips := parseNFTSetIPv4Elements(nftJSON)
+	if len(ips) != 2 || ips[0] != "198.51.100.10" || ips[1] != "203.0.113.20" {
+		t.Fatalf("parseNFTSetIPv4Elements = %v", ips)
+	}
+	restoreDoc := RenderVPNDstRestore(ips, 7200)
+	if !strings.Contains(restoreDoc, "198.51.100.10 timeout 7200s") || !strings.Contains(restoreDoc, "203.0.113.20 timeout 7200s") {
+		t.Fatalf("unexpected restore script:\n%s", restoreDoc)
+	}
+
+	// P1-2: external input policy drop without :5353 and external dnat :53 detection.
+	ruleset := `table inet filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		tcp dport 22 accept
+	}
+}
+table ip nat {
+	chain prerouting {
+		type nat hook prerouting priority dstnat; policy accept;
+		udp dport 53 dnat to 127.0.0.1:5354
+	}
+}`
+	inDrops, dnat53 := FindExternalSmartEntryConflicts(ruleset, 5353)
+	if len(inDrops) != 1 || inDrops[0].table != "filter" {
+		t.Fatalf("expected 1 external input drop conflict, got %+v", inDrops)
+	}
+	if len(dnat53) != 1 || !strings.Contains(dnat53[0], "ip nat/prerouting") {
+		t.Fatalf("expected 1 external dnat :53 conflict, got %+v", dnat53)
+	}
+
+	// P1-3: resolveClientDNSListenAddrs binds 127.0.0.1:<port> (never wildcard ":5353").
+	addrs := resolveClientDNSListenAddrs([]string{"nonexistent-awg0"}, 5353)
+	if len(addrs) != 1 || addrs[0] != "127.0.0.1:5353" {
+		t.Fatalf("resolveClientDNSListenAddrs = %v, want [127.0.0.1:5353]", addrs)
 	}
 }

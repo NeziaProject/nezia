@@ -7,6 +7,7 @@
 package uplink
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -19,32 +20,11 @@ import (
 
 	"golang.org/x/crypto/curve25519"
 
+	"github.com/NeziaProject/nezia/internal/core/vpn"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
 const defaultAWGConfDir = "/etc/amnezia/amneziawg"
-
-type awgClientParams struct {
-	Jc                     int    `json:"jc"`
-	Jmin                   int    `json:"jmin"`
-	Jmax                   int    `json:"jmax"`
-	S1                     int    `json:"s1"`
-	S2                     int    `json:"s2"`
-	S3                     int    `json:"s3"`
-	S4                     int    `json:"s4"`
-	H1                     string `json:"h1"`
-	H2                     string `json:"h2"`
-	H3                     string `json:"h3"`
-	H4                     string `json:"h4"`
-	I1                     string `json:"i1"`
-	I2                     string `json:"i2"`
-	I3                     string `json:"i3"`
-	I4                     string `json:"i4"`
-	I5                     string `json:"i5"`
-	HeaderProtectionKey    string `json:"header_protection_key"`
-	ContentPaddingAddition int    `json:"content_padding_addition"`
-	MTU                    int    `json:"mtu"`
-}
 
 // EnsureOnHostConfig writes/updates /etc/amnezia/amneziawg/<name>.conf (chmod 600, Table = off)
 // using an existing local PrivateKey or generating a fresh Curve25519 keypair on-host (Zero-Trust).
@@ -91,7 +71,10 @@ func EnsureOnHostConfig(confDir string, spec *agentv1.UplinkSpec) (pubKey string
 		}
 	}
 
-	rendered := renderUplinkAWGConf(spec, privKey)
+	rendered, err := renderUplinkAWGConf(spec, privKey)
+	if err != nil {
+		return pubKey, false, err
+	}
 	if readErr == nil && string(existingRaw) == rendered {
 		return pubKey, false, nil
 	}
@@ -109,14 +92,13 @@ func EnsureOnHostConfig(confDir string, spec *agentv1.UplinkSpec) (pubKey string
 	return pubKey, true, nil
 }
 
-func renderUplinkAWGConf(spec *agentv1.UplinkSpec, privKey string) string {
-	var p awgClientParams
-	if len(spec.AWGParams) > 0 {
-		_ = json.Unmarshal(spec.AWGParams, &p)
+func renderUplinkAWGConf(spec *agentv1.UplinkSpec, privKey string) (string, error) {
+	params, mtu, err := parseUplinkAWGParams(spec.AWGParams)
+	if err != nil {
+		return "", fmt.Errorf("parse awg_params for %s: %w", spec.Name, err)
 	}
-	mtu := p.MTU
 	if mtu <= 0 {
-		mtu = 1340
+		mtu = vpn.DefaultServerMTU
 	}
 	var b strings.Builder
 	b.WriteString("[Interface]\n")
@@ -124,24 +106,11 @@ func renderUplinkAWGConf(spec *agentv1.UplinkSpec, privKey string) string {
 	fmt.Fprintf(&b, "Address = %s\n", strings.TrimSpace(spec.AssignedIP))
 	fmt.Fprintf(&b, "MTU = %d\n", mtu)
 	b.WriteString("Table = off\n")
-	writeOptInt(&b, "Jc", p.Jc)
-	writeOptInt(&b, "Jmin", p.Jmin)
-	writeOptInt(&b, "Jmax", p.Jmax)
-	writeOptInt(&b, "S1", p.S1)
-	writeOptInt(&b, "S2", p.S2)
-	writeOptInt(&b, "S3", p.S3)
-	writeOptInt(&b, "S4", p.S4)
-	writeOptStr(&b, "H1", p.H1)
-	writeOptStr(&b, "H2", p.H2)
-	writeOptStr(&b, "H3", p.H3)
-	writeOptStr(&b, "H4", p.H4)
-	writeOptStr(&b, "I1", p.I1)
-	writeOptStr(&b, "I2", p.I2)
-	writeOptStr(&b, "I3", p.I3)
-	writeOptStr(&b, "I4", p.I4)
-	writeOptStr(&b, "I5", p.I5)
-	writeOptStr(&b, "HeaderProtectionKey", p.HeaderProtectionKey)
-	writeOptInt(&b, "ContentPaddingAddition", p.ContentPaddingAddition)
+	for _, k := range vpn.OrderedServerAWGParamKeys() {
+		if v := strings.TrimSpace(params[k]); v != "" {
+			fmt.Fprintf(&b, "%s = %s\n", k, v)
+		}
+	}
 	b.WriteString("\n[Peer]\n")
 	fmt.Fprintf(&b, "PublicKey = %s\n", strings.TrimSpace(spec.ExitPublicKey))
 	if psk := strings.TrimSpace(spec.PresharedKey); psk != "" {
@@ -150,18 +119,65 @@ func renderUplinkAWGConf(spec *agentv1.UplinkSpec, privKey string) string {
 	fmt.Fprintf(&b, "Endpoint = %s\n", strings.TrimSpace(spec.ExitEndpoint))
 	b.WriteString("AllowedIPs = 0.0.0.0/0, ::/0\n")
 	b.WriteString("PersistentKeepalive = 25\n")
-	return b.String()
+	return b.String(), nil
 }
 
-func writeOptInt(b *strings.Builder, k string, v int) {
-	if v > 0 {
-		fmt.Fprintf(b, "%s = %s\n", k, strconv.Itoa(v))
+// parseUplinkAWGParams parses node_interfaces.client_params JSON where numeric/range fields
+// may be JSON strings ("7", "0-63", "107-126") or numbers, using canonical AWG 3.1+ INI keys (P0-4).
+func parseUplinkAWGParams(raw json.RawMessage) (params map[string]string, mtu int, err error) {
+	params = make(map[string]string)
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return params, 0, nil
 	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	var m map[string]any
+	if decErr := dec.Decode(&m); decErr != nil {
+		return nil, 0, decErr
+	}
+	canonicalByNorm := make(map[string]string, 26)
+	for _, k := range vpn.OrderedServerAWGParamKeys() {
+		canonicalByNorm[normalizeParamKey(k)] = k
+	}
+	for k, val := range m {
+		s := stringifyJSONValue(val)
+		if s == "" {
+			continue
+		}
+		norm := normalizeParamKey(k)
+		if norm == "mtu" {
+			if n, convErr := strconv.Atoi(s); convErr == nil && n > 0 {
+				mtu = n
+			}
+			continue
+		}
+		if canon, ok := canonicalByNorm[norm]; ok {
+			params[canon] = s
+		}
+	}
+	return params, mtu, nil
 }
 
-func writeOptStr(b *strings.Builder, k, v string) {
-	if s := strings.TrimSpace(v); s != "" {
-		fmt.Fprintf(b, "%s = %s\n", k, s)
+func normalizeParamKey(k string) string {
+	return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(k), "_", ""))
+}
+
+func stringifyJSONValue(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return strings.TrimSpace(x)
+	case json.Number:
+		return strings.TrimSpace(x.String())
+	case bool:
+		if x {
+			return "on"
+		}
+		return ""
+	default:
+		return strings.TrimSpace(fmt.Sprint(x))
 	}
 }
 

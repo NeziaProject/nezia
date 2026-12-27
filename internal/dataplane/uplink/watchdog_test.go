@@ -78,6 +78,104 @@ func TestOnHostKeygenPreservesPrivateKeyAndTableOff(t *testing.T) {
 	}
 }
 
+func TestRenderUplinkAWGConfStringClientParamsAndErrorSurface(t *testing.T) {
+	t.Parallel()
+
+	// Real node_interfaces.client_params JSON has stringified numbers & ranges (P0-4).
+	realClientParams := []byte(`{
+		"Jc": "7",
+		"Jmin": "38",
+		"Jmax": "412",
+		"S1": "54",
+		"S2": "54",
+		"S3": "54",
+		"S4": "54",
+		"H1": "1",
+		"H2": "2",
+		"H3": "3",
+		"H4": "4",
+		"HeaderProtectionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"ContentPaddingAddition": "0-63",
+		"RekeyAfterTime": "107-126",
+		"RekeyTimeout": "4-7",
+		"RejectAfterTime": "155-182",
+		"KeepaliveTimeout": "7-16",
+		"MaxHandshakeAttempts": "16-22",
+		"RandomTrailers": "on",
+		"DisableCookies": "on",
+		"I1": "<b 0xc300000001aabb>",
+		"I2": "<r 48>",
+		"I3": "<t><r 16>",
+		"I4": "<rc 20>",
+		"I5": "<rd 12>"
+	}`)
+
+	dir := t.TempDir()
+	spec := &agentv1.UplinkSpec{
+		Name:          "awg-nl-bak",
+		Managed:       true,
+		Enabled:       true,
+		AssignedIP:    "10.8.1.251/32",
+		ExitEndpoint:  "198.51.100.21:443",
+		ExitPublicKey: "exitPubKeyBase64==",
+		AWGParams:     realClientParams,
+	}
+	if _, _, err := EnsureOnHostConfig(dir, spec); err != nil {
+		t.Fatalf("EnsureOnHostConfig real client_params: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "awg-nl-bak.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(raw)
+	for _, want := range []string{
+		"Jc = 7",
+		"Jmin = 38",
+		"Jmax = 412",
+		"S1 = 54",
+		"S4 = 54",
+		"HeaderProtectionKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"ContentPaddingAddition = 0-63",
+		"RekeyAfterTime = 107-126",
+		"RekeyTimeout = 4-7",
+		"RejectAfterTime = 155-182",
+		"KeepaliveTimeout = 7-16",
+		"MaxHandshakeAttempts = 16-22",
+		"RandomTrailers = on",
+		"DisableCookies = on",
+		"I1 = <b 0xc300000001aabb>",
+		"I5 = <rd 12>",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Fatalf("rendered uplink conf missing %q:\n%s", want, conf)
+		}
+	}
+
+	// Malformed JSON must fail loudly instead of writing a stripped config.
+	badSpec := *spec
+	badSpec.Name = "awg-bad"
+	badSpec.AWGParams = []byte(`{"Jc": invalid}`)
+	if _, _, badErr := EnsureOnHostConfig(dir, &badSpec); badErr == nil {
+		t.Fatal("expected error for invalid awg_params JSON")
+	}
+
+	// Standalone table inet nezia_uplink (P1-2).
+	nftDoc, err := RenderUplinkNFT([]string{"awg-nl", "awg-nl-bak"})
+	if err != nil {
+		t.Fatalf("RenderUplinkNFT: %v", err)
+	}
+	for _, want := range []string{
+		"table inet nezia_uplink",
+		`oifname { "awg-nl", "awg-nl-bak" } meta mark set 0x4e5a accept`,
+		`oifname { "awg-nl", "awg-nl-bak" } masquerade`,
+		`tcp option maxseg size set rt mtu`,
+	} {
+		if !strings.Contains(nftDoc, want) {
+			t.Fatalf("RenderUplinkNFT missing %q:\n%s", want, nftDoc)
+		}
+	}
+}
+
 func TestWatchdogHysteresisFailoverAndBlackholeKillSwitch(t *testing.T) {
 	t.Parallel()
 
@@ -87,7 +185,7 @@ func TestWatchdogHysteresisFailoverAndBlackholeKillSwitch(t *testing.T) {
 		"awg-nl": {OK: true, RTTMs: 25},
 		"awg-fi": {OK: true, RTTMs: 40},
 	}}
-	mgr := &Manager{ConfDir: t.TempDir(), Runner: cmd}
+	mgr := &Manager{ConfDir: t.TempDir(), Runner: cmd, NFTApply: func(context.Context, string) error { return nil }}
 	wd := NewWatchdog(mgr, prober, nil)
 	defer wd.Stop()
 

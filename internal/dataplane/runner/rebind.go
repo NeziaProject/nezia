@@ -24,7 +24,8 @@ const (
 type RebindProbeFunc func(ctx context.Context, cfg *agentv1.ClientConfig) error
 
 func defaultRebindCP(ctx context.Context, spec *agentv1.RebindCPSpec) (string, error) {
-	return ApplyRebindCP(ctx, spec, defaultAgentEnvPath, defaultAgentPKIDir, defaultProbeRebindTarget)
+	envPath, pkiDir := resolveActiveRebindPaths()
+	return ApplyRebindCP(ctx, spec, envPath, pkiDir, defaultProbeRebindTarget)
 }
 
 func defaultProbeRebindTarget(ctx context.Context, cfg *agentv1.ClientConfig) error {
@@ -56,10 +57,7 @@ func ApplyRebindCP(ctx context.Context, spec *agentv1.RebindCPSpec, envPath, pki
 
 	targetToken := strings.TrimSpace(spec.NewToken)
 	if targetToken == "" {
-		targetToken = strings.TrimSpace(curEnv["NEZIA_AGENT_TOKEN"])
-	}
-	if targetToken == "" {
-		targetToken = strings.TrimSpace(os.Getenv("NEZIA_AGENT_TOKEN"))
+		targetToken = firstEnvOrMap(curEnv, "NEZIA_AGENT_TOKEN")
 	}
 	if targetToken == "" {
 		return "", errors.New("cannot determine agent token for target Control Plane probe")
@@ -68,9 +66,9 @@ func ApplyRebindCP(ctx context.Context, spec *agentv1.RebindCPSpec, envPath, pki
 	probeCfg := &agentv1.ClientConfig{
 		Endpoint:   strings.TrimSpace(spec.NewURL),
 		NodeToken:  targetToken,
-		CACertPath: curEnv["NEZIA_CA_CERT"],
-		CertPath:   curEnv["NEZIA_CLIENT_CERT"],
-		KeyPath:    curEnv["NEZIA_CLIENT_KEY"],
+		CACertPath: firstEnvOrMap(curEnv, "NEZIA_CA_CERT", "NEZIA_AGENT_CA_CERT"),
+		CertPath:   firstEnvOrMap(curEnv, "NEZIA_CLIENT_CERT", "NEZIA_AGENT_CLIENT_CERT"),
+		KeyPath:    firstEnvOrMap(curEnv, "NEZIA_CLIENT_KEY", "NEZIA_AGENT_CLIENT_KEY"),
 		Timeout:    10 * time.Second,
 	}
 
@@ -116,6 +114,9 @@ func ApplyRebindCP(ctx context.Context, spec *agentv1.RebindCPSpec, envPath, pki
 	}
 	curEnv["NEZIA_ENDPOINT"] = probeCfg.Endpoint
 	curEnv["NEZIA_AGENT_TOKEN"] = targetToken
+	if _, hasLegacyEP := curEnv["NEZIA_AGENT_MP_ENDPOINT"]; hasLegacyEP {
+		curEnv["NEZIA_AGENT_MP_ENDPOINT"] = probeCfg.Endpoint
+	}
 
 	if err := writeEnvAtomicWithBackup(envPath, curEnv, envOrder); err != nil {
 		return "", fmt.Errorf("write updated agent.env: %w", err)

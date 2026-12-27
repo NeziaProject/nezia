@@ -65,7 +65,11 @@ func NewCoordinator(log *slog.Logger) *Coordinator {
 func (c *Coordinator) Apply(ctx context.Context, pol *agentv1.SmartEntryPolicy, uplinkIfaces []string) error {
 	if pol == nil || !pol.Enabled {
 		c.Stop()
-		if pol != nil {
+		c.mu.RLock()
+		wasActive := c.brainActive
+		c.mu.RUnlock()
+		// P0-6: NEVER delete a foreign legacy `table inet brain` unless Nezia owns it.
+		if pol != nil && (wasActive || ownsBrainNFT()) {
 			DeleteBrainNFT(ctx)
 		}
 		c.mu.Lock()
@@ -91,10 +95,13 @@ func (c *Coordinator) Apply(ctx context.Context, pol *agentv1.SmartEntryPolicy, 
 	if dnsPort <= 0 || dnsPort > 65535 {
 		dnsPort = 5353
 	}
-	if !c.dns.Running() {
-		if err := c.dns.Start(fmt.Sprintf(":%d", dnsPort)); err != nil {
-			return fmt.Errorf("start embedded Go DNS on :%d: %w", dnsPort, err)
-		}
+	clientIfaces := pol.ClientIfaces
+	if len(clientIfaces) == 0 {
+		clientIfaces = []string{"awg0"}
+	}
+	listenAddrs := resolveClientDNSListenAddrs(clientIfaces, dnsPort)
+	if err := c.dns.EnsureListening(listenAddrs); err != nil {
+		return fmt.Errorf("start embedded Go DNS on %v: %w", listenAddrs, err)
 	}
 
 	c.mu.Lock()

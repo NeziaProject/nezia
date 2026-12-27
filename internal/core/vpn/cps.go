@@ -130,12 +130,45 @@ func GenerateCPS(presetRaw, sniRaw string) (*CPSResult, error) {
 }
 
 func generateDTLSClientHelloCPS(sni string) *CPSResult {
-	sniExt := appendTLSExt(nil, 0x0000, buildSNIExt(sni))
-	tail := make([]byte, 0, 12+len(sniExt))
-	// session_id=0, cookie=0, ECDHE-RSA/ECDSA-AES128-GCM, null compression.
-	tail = append(tail, 0x00, 0x00, 0x00, 0x04, 0xc0, 0x2f, 0xc0, 0x2b, 0x01, 0x00)
-	tail = binary.BigEndian.AppendUint16(tail, uint16(len(sniExt))) //nolint:gosec // SNI extension < 512 bytes
-	tail = append(tail, sniExt...)
+	// Build realistic RFC 6347 DTLS 1.2 ClientHello extensions so the static hex payload
+	// is always >= 104 bytes (passing audit.LintAWGInterface >= 100 B check while fitting 1 QR, P2-1).
+	var exts []byte
+	exts = appendTLSExt(exts, 0x0000, buildSNIExt(sni))                                                   // server_name
+	exts = appendTLSExt(exts, 0x000a, []byte{0x00, 0x08, 0x00, 0x1d, 0x00, 0x17, 0x00, 0x18, 0x00, 0x19}) // supported_groups
+	exts = appendTLSExt(exts, 0x000b, []byte{0x01, 0x00})                                                 // ec_point_formats (uncompressed)
+	exts = appendTLSExt(exts, 0x000d, []byte{                                                             // signature_algorithms
+		0x00, 0x10,
+		0x04, 0x03, 0x05, 0x03, 0x06, 0x03,
+		0x08, 0x04, 0x08, 0x05, 0x08, 0x06,
+		0x04, 0x01, 0x05, 0x01,
+	})
+	exts = appendTLSExt(exts, 0x0017, nil)          // extended_master_secret
+	exts = appendTLSExt(exts, 0x0023, nil)          // session_ticket
+	exts = appendTLSExt(exts, 0xff01, []byte{0x00}) // renegotiation_info
+
+	ciphers := []byte{
+		0xc0, 0x2b, // TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+		0xc0, 0x2f, // TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+		0xcc, 0xa9, // TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+		0xcc, 0xa8, // TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+		0xc0, 0x2c, // TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+		0xc0, 0x30, // TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+	}
+	// Pad via RFC 7685 TLS padding extension (0x0015) if a very short SNI keeps tail < 108 bytes.
+	baseTailLen := 2 + 2 + len(ciphers) + 2 + 2 + len(exts)
+	if baseTailLen < 108 {
+		padLen := max(108-baseTailLen-4, 4)
+		exts = appendTLSExt(exts, 0x0015, make([]byte, padLen))
+	}
+
+	tail := make([]byte, 0, 8+len(ciphers)+len(exts))
+	// session_id=0, cookie=0, cipher_suites, null compression, extensions.
+	tail = append(tail, 0x00, 0x00)
+	tail = binary.BigEndian.AppendUint16(tail, uint16(len(ciphers))) //nolint:gosec // fixed 12-byte cipher suite list
+	tail = append(tail, ciphers...)
+	tail = append(tail, 0x01, 0x00)
+	tail = binary.BigEndian.AppendUint16(tail, uint16(len(exts))) //nolint:gosec // DTLS ClientHello extensions < 512 bytes
+	tail = append(tail, exts...)
 
 	chLen := 2 + 32 + len(tail)
 	hsLen := 12 + chLen

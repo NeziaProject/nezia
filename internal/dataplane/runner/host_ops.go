@@ -21,7 +21,7 @@ import (
 const (
 	agentUnitPath      = "/etc/systemd/system/nezia-agent.service"
 	agentOTADropInPath = "/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf"
-	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\n"
+	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent\n"
 )
 
 func defaultSelfUpdater(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error) {
@@ -64,7 +64,7 @@ func (r *Runner) runPostApplyOps(
 	rep *agentv1.Report,
 	detail string,
 	prevGen int64,
-) (needCPRestart, needRestart, needReboot bool) {
+) (needCPRestart, needRestart, needReboot bool, restartReason string) {
 	if st.SetupAWG != nil {
 		setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep)
 		if errors.Is(setupErr, errAWGSetupRebootRequired) {
@@ -88,6 +88,7 @@ func (r *Runner) runPostApplyOps(
 			}
 			if rebindRestart {
 				needRestart = true
+				restartReason = "rebind_cp"
 			}
 		}
 	}
@@ -95,6 +96,9 @@ func (r *Runner) runPostApplyOps(
 		cpRestart, agentRestart, otaDetail := r.applyOTAUpdates(ctx, st, rep)
 		needCPRestart = cpRestart
 		needRestart = agentRestart
+		if agentRestart {
+			restartReason = "agent_ota"
+		}
 		if otaDetail != "" {
 			detail = appendDetail(detail, otaDetail)
 		}
@@ -104,14 +108,21 @@ func (r *Runner) runPostApplyOps(
 			Generation: st.Generation, OK: true, Detail: strings.TrimSpace(detail),
 		}}
 	}
-	return needCPRestart, needRestart, needReboot
+	return needCPRestart, needRestart, needReboot, restartReason
 }
 
 // ensureAgentUnitDropIn refreshes the systemd override drop-in on legacy agent installs
 // so future OTA updates, swapfile setup, fail2ban install, and SSH key checks work seamlessly.
 // Returns true only when the drop-in was updated and `systemctl daemon-reload` succeeded.
 func ensureAgentUnitDropIn(ctx context.Context) bool {
-	if _, err := os.Stat(agentUnitPath); err != nil {
+	unitRaw, err := os.ReadFile(agentUnitPath)
+	if err != nil {
+		return false
+	}
+	unitStr := string(unitRaw)
+	if strings.Contains(unitStr, "ProtectSystem=no") &&
+		strings.Contains(unitStr, "CapabilityBoundingSet=~") &&
+		strings.Contains(unitStr, "ReadWritePaths=") {
 		return false
 	}
 	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o750); err != nil {
@@ -124,6 +135,20 @@ func ensureAgentUnitDropIn(ctx context.Context) bool {
 		return false
 	}
 	return exec.CommandContext(ctx, "systemctl", "daemon-reload").Run() == nil
+}
+
+// cleanupLegacyAgentDuplicate removes a stale /usr/local/bin/nezia-agent copy after OTA
+// upgrades /usr/bin/nezia-agent so PATH lookups never hit an older binary (P2-6).
+func cleanupLegacyAgentDuplicate(targetPath string) {
+	if filepath.Clean(targetPath) != "/usr/bin/nezia-agent" {
+		return
+	}
+	const dup = "/usr/local/bin/nezia-agent"
+	info, err := os.Lstat(dup)
+	if err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	_ = os.Remove(dup)
 }
 
 func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {

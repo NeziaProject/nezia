@@ -176,10 +176,33 @@ func (s *Server) handleProbeNodeSmartEntry(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) handleULMPreview(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		URL string `json:"url"`
+		URL     string `json:"url"`
+		Content string `json:"content"`
+		Name    string `json:"name"`
 	}
-	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.URL) == "" {
-		writeError(w, http.StatusBadRequest, "url is required")
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid preview request body")
+		return
+	}
+	if strings.TrimSpace(req.Content) != "" {
+		if len(req.Content) > maxULMPreviewBytes {
+			writeError(w, http.StatusRequestEntityTooLarge, "content exceeds 4 MiB preview cap")
+			return
+		}
+		label := strings.TrimSpace(req.Name)
+		if label == "" {
+			label = "inline"
+		}
+		prev, err := ulm.PreviewText(r.Context(), label, req.Content)
+		if err != nil {
+			writeDomainError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, prev)
+		return
+	}
+	if strings.TrimSpace(req.URL) == "" {
+		writeError(w, http.StatusBadRequest, "url or content is required")
 		return
 	}
 	normURL, err := ulm.ValidateExternalURL(req.URL)
