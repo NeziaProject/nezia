@@ -72,8 +72,10 @@ flowchart LR
   rewriting, and optional `AMNIS_S2S` `RoutedCIDRs` in `AllowedIPs`.
 - `/sub/<token>` serves `schema_version: "2.0"` JSON with `ETag` / `304 Not Modified`,
   ordered `failover_endpoints`, and ready-to-paste `amnis` CLI commands.
-- Smart Entry transit scripts integrate SHA-256-verified **Amnis ULM 2.0** OTA
-  domain lists via a daily `systemd` timer.
+- **Declarative Mode B Smart Entry & Multi-Exit Failover ([ADR-0012](../adr/0012-declarative-smart-entry-and-multi-exit.md)):**
+  - Pure-Go **Amnis ULM 2.0** (`internal/core/ulm`: 17 curated & community lists, 8 input formats, zero-allocation reversed-label `RadixEngine`).
+  - Embedded **Native Go DNS Engine** (`:5353`, transparent `nft redirect` from `client_ifaces :53` without conflicting with `systemd-resolved`), split-upstream DoH/DoT (`SO_MARK=0x10` for VPN domains, direct WAN for RU/bypass), LRU/TTL + RFC 8767 serve-stale cache, and synchronous `@vpn_dst` injection into non-destructive `table inet brain`.
+  - **Zero-Trust Multi-Exit Backbone (`table 100`):** 1-click `LinkExitNode` generates Entry Curve25519 keys strictly on-host (zero private keys in SQLite), auto-admits Entry IP into Exit Stealth Source-IP ACLs (`PortACLs`), and enforces a `blackhole default metric 100` kill-switch with a hysteresis `SO_BINDTODEVICE` watchdog.
 
 ## Architecture Invariants (AST-Enforced)
 

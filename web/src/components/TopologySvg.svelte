@@ -129,7 +129,7 @@
               <span class="status-dot ok"></span>
               <span class="tile-name" style="font-size:12.5px">{app.t('topology_direct_ru')}</span>
             </div>
-            <span class="mono subtle" style="font-size:11px">SmartDNS</span>
+            <span class="mono subtle" style="font-size:11px">Go DNS · ULM 2.0</span>
           </div>
         </div>
       </div>

@@ -78,7 +78,35 @@
   let targetExitNodeId = $state('');
   let revealedToken = $state('');
   let busy = $state(false);
+  let enablingMTLS = $state(false);
   let errorMsg = $state('');
+
+  async function enableFleetMTLSInline(): Promise<void> {
+    enablingMTLS = true;
+    errorMsg = '';
+    try {
+      await api.putMTLSSettings({ enabled: true, addr: ':8443' });
+      app.toast(isRu ? 'Включаем Fleet mTLS (:8443) и перезапускаем CP…' : 'Enabling Fleet mTLS (:8443) and restarting CP…', 'info');
+      for (let i = 0; i < 18; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        try {
+          const res = await api.getMTLSSettings();
+          if (res.enabled && res.recommended_url) {
+            controlPlaneUrl = res.recommended_url;
+            cpUrlTouched = true;
+            app.toast(isRu ? `Fleet mTLS активен: ${res.recommended_url}` : `Fleet mTLS active: ${res.recommended_url}`);
+            return;
+          }
+        } catch {
+          // restarting
+        }
+      }
+    } catch (err) {
+      errorMsg = err instanceof ApiError ? err.message : 'Failed to enable Fleet mTLS';
+    } finally {
+      enablingMTLS = false;
+    }
+  }
 
   const exitCandidates = $derived(
     existingNodes.filter((n) => n.role === 'exit' || n.role === 'standalone')
@@ -559,11 +587,21 @@
                   placeholder="https://198.51.100.1:8443"
                 />
                 {#if cpUrlLooksPrivate}
-                  <span class="field-hint" style="color:var(--warn)">
-                    {isRu
-                      ? 'Указан приватный VPN/локальный IP: внешняя VDS не достучится до него без туннеля. Обычно нужен внешний mTLS-порт :8443.'
-                      : 'Private/local IP detected: an external VDS cannot reach it without an existing tunnel. Usually use the public :8443 mTLS port.'}
-                  </span>
+                  <div class="alert-warn" style="margin-top:6px;flex-direction:column;align-items:stretch;gap:8px">
+                    <span style="font-size:11.5px;line-height:1.4">
+                      {isRu
+                        ? 'Указан приватный/локальный IP: внешняя VDS не достучится до него. Включите выделенный Fleet mTLS (:8443) в 1 клик.'
+                        : 'Private/local IP detected: external VDS cannot reach it. Enable dedicated Fleet mTLS (:8443) in 1 click.'}
+                    </span>
+                    <div>
+                      <button type="button" class="btn btn-sm btn-primary" disabled={enablingMTLS} onclick={() => void enableFleetMTLSInline()}>
+                        <Icon name="shield" size={12} />
+                        {enablingMTLS
+                          ? isRu ? 'Включаем :8443…' : 'Enabling :8443…'
+                          : isRu ? 'Включить Fleet mTLS (:8443)' : 'Enable Fleet mTLS (:8443)'}
+                      </button>
+                    </div>
+                  </div>
                 {:else if defaultControlPlaneUrl && controlPlaneUrl.trim() === defaultControlPlaneUrl}
                   <span class="field-hint">
                     {isRu

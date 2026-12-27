@@ -4,6 +4,29 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.11.0] - 2026-12-27
+
+### Added
+
+- **Declarative Fleet mTLS (`:8443`) Management (F-01):**
+  - Persisted `fleet_mtls_addr` in SQLite (`system_settings`) with env/flag precedence (`--mtls-addr` / `NEZIA_MTLS_ADDR`), exposed via `GET/PUT /api/v1/settings/mtls` with automatic local CP node generation bump (`table inet nezia_mtls` + `nezia_input`) and graceful `EX_TEMPFAIL (75)` restart.
+  - Added **Fleet mTLS (:8443)** card (`SettingsMTLS.svelte`) in *Settings → Security* (showing SANs, allowlist IPs, and recommended URL) plus a 1-click **Enable Fleet mTLS (:8443)** CTA directly inside `EnrolNodeModal`.
+- **Per-Interface Stealth Source-IP ACLs (F-02):**
+  - Added SQLite migration `0006_interface_acl.sql` (`node_interfaces.allowed_sources`, safely preserved across agent adopts), `DesiredState.PortACLs` (ETag `-acl-<hash>`), and `allowed_sources` support in `PATCH /api/v1/nodes/{id}/interfaces/{name}` and `POST /api/v1/nodes/{id}/setup-awg`.
+  - Updated `RenderDefaultDenyInputNFT` (`internal/dataplane/audit/d47_acl.go`) to exclude ACL-scoped ports from public `udp/tcp dport` sets (including `collectLocalVPNPorts()`), emit IPv4/IPv6 `ip/ip6 saddr` allow rules, and enforce SSH anti-lockout.
+  - Added Stealth ACL badges, CIDR chip editor, and 1-click fleet-node IP quick-pick chips in `NodeMeshPanel.svelte` and `SetupAWGModal.svelte`.
+- **Control Plane Promotion & Fail-Closed Zero-SSH Agent Rebind (F-03):**
+  - Added `nezia promote-cp` and `nezia backup restore --promote-cp` (`internal/cli/promote.go`) to clear stale `cp_ota_node_id` and rotate only the leaf `nezia-fleet-mtls.{crt,key}` while preserving Root CA (`ca.{crt,key}`).
+  - Added `POST /api/v1/nodes/{id}/rebind-cp`, `POST /api/v1/fleet/rebind-cp`, `SettingsRebindCP.svelte`, and fail-closed `ApplyRebindCP` in `nezia-agent` (probes target URL before mutating `agent.env`/`pki/*`, creates `.bak` backups, reports back to the old CP, then restarts via `EX_TEMPFAIL 75`).
+  - Unified SSH bootstrap scripts to clean legacy `/etc/nezia-agent/agent.env` and `/usr/bin/nezia-agent` paths.
+- **Zero-Trust Multi-Exit Backbone & `table 100` Failover (F-04, ADR-0012):**
+  - Implemented `internal/dataplane/uplink` with **On-Host Curve25519 Keygen** (`Table = off`, zero tunnel private keys stored in Control Plane SQLite), `ip rule fwmark 0x10/0x10 lookup 100`, fail-closed `blackhole default metric 100` kill-switch, and a `SO_BINDTODEVICE` + AWG handshake hysteresis watchdog (`auto`/`manual` modes).
+  - Added 1-click `POST /api/v1/nodes/{id}/uplinks/link` (reserves Exit IP, auto-updates Exit Stealth ACL with Entry's public IP if active, and registers the `infra` peer on Exit once Entry reports its on-host `PublicKey`), `GET/PUT .../uplinks`, `POST .../uplinks/switch`, `uplink.failover` / `uplink.recovered` Telegram alerts, CLI `nezia uplinks <list|link|switch>`, and `NodeUplinksCard.svelte`.
+- **Full Declarative Mode B Smart Entry — Embedded Go DNS Engine & Pure-Go Amnis ULM 2.0 (F-05, ADR-0012):**
+  - Built pure-Go `internal/core/ulm` (17-list Amnis catalog parity, 8-format stream normalizer, GitHub blob→raw & anti-SSRF URL validation, zero-allocation reversed-label `RadixEngine` with `RouteBypass` > `RouteVPN` and `PriorityCustom` > `PriorityNormal`).
+  - Built zero-external-binary `internal/dataplane/smartentry`: embedded Go UDP/TCP DNS proxy (`:5353` via transparent `nft redirect` from `client_ifaces :53` with zero `systemd-resolved` conflict), split-upstream RFC 8484 DoH / RFC 7858 DoT (`SO_MARK=0x10` for VPN domains, direct WAN for RU/bypass), bounded LRU/TTL + singleflight + RFC 8767 serve-stale cache, optional AAAA filter on VPN domains, synchronous `@vpn_dst` injection with in-memory dedup, offline disk cache `/var/lib/nezia-agent/ulm-cache/`, and non-destructive `table inet brain` (`/etc/nftables.d/nezia-brain.nft`, refreshing `@vpn_cidr` without wiping live `@vpn_dst`).
+  - Added REST API (`GET /api/v1/smart-entry/catalog`, `GET/PUT /api/v1/nodes/{id}/smart-entry`, `POST .../sync`, `POST .../probe`, `POST /api/v1/tools/ulm-preview`), CLI `nezia smart-entry <status|enable|sync|lists>`, extended `nezia doctor` Smart Entry / `table 100` / `:5353` diagnostics, and Progressive Disclosure `NodesPage` sub-tabs (`Overview & Audit` / `Networks & Stealth ACL` / `Smart Entry & Uplinks`) with Amnis-aligned `SmartEntryPanel.svelte`.
+
 ## [1.10.0] - 2026-12-27
 
 ### Added

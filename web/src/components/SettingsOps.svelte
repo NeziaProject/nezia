@@ -4,6 +4,7 @@
   import { app } from '../lib/store.svelte';
   import type { AuditLog, BackupFileInfo, BackupManifest, FleetEvent } from '../lib/types';
   import Icon from './Icon.svelte';
+  import SettingsRebindCP from './SettingsRebindCP.svelte';
   import SettingsS3Backup from './SettingsS3Backup.svelte';
 
   interface Props {
@@ -229,6 +230,9 @@
 
     <!-- S3-Compatible Off-Site Backups -->
     <SettingsS3Backup onuploaded={() => void load()} />
+
+    <!-- Zero-SSH Control Plane Migration -->
+    <SettingsRebindCP />
 
     <!-- Local Backups History -->
     {#if backups.length > 0}

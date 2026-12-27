@@ -31,6 +31,7 @@
   let listenPort = $state(pickRandomPort([]));
   let subnetPrefix = $state('10.9.31');
   let i1 = $state('');
+  let allowedSourcesInput = $state('');
   let selectedEngine = $state<'kernel' | 'userspace'>('kernel');
   let confirmKernelReboot = $state(false);
   let plan = $state<AWG31UpgradePlan | null>(null);
@@ -76,6 +77,7 @@
     listenPort = pickRandomPort(usedPorts);
     subnetPrefix = hasExistingIfaces ? '10.9.31' : '10.8.1';
     i1 = '';
+    allowedSourcesInput = '';
     selectedEngine = headersMissing || node.engine === 'userspace' ? 'userspace' : 'kernel';
     confirmKernelReboot = false;
     plan = null;
@@ -88,6 +90,10 @@
     busyAgent = true;
     error = '';
     try {
+      const allowedSources = allowedSourcesInput
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await api.setupNodeAWG(node.id, {
         mode: 'parallel',
         engine: selectedEngine,
@@ -96,6 +102,7 @@
         listen_port: Number(listenPort) || 0,
         subnet_prefix: subnetPrefix.trim() || '10.8.1',
         i1: i1.trim(),
+        allowed_sources: allowedSources.length > 0 ? allowedSources : undefined,
       });
       app.toast(
         ru
@@ -281,6 +288,24 @@
         </p>
         <input id="awg-i1" class="input mono" bind:value={i1} placeholder={ru ? 'Авто (под выбранный UDP-порт)' : 'Auto (matched to UDP port)'} />
       </div>
+
+      <details class="surface" style="padding:9px 11px">
+        <summary class="muted" style="font-size:12px;cursor:pointer">
+          🛡 {ru ? 'Stealth Source-IP ACL (опционально — для Exit-узлов)' : 'Stealth Source-IP ACL (optional — for Exit nodes)'}
+        </summary>
+        <div class="field" style="margin-top:8px">
+          <input
+            class="input mono"
+            bind:value={allowedSourcesInput}
+            placeholder="198.51.100.10/32, 203.0.113.0/24"
+          />
+          <span class="field-hint">
+            {ru
+              ? 'Если указать IP/CIDR, UDP-порт будет принимать пакеты ТОЛЬКО с них (все остальные дропаются в table inet nezia_input).'
+              : 'When specified, the UDP port accepts packets ONLY from these IPs/CIDRs (all others dropped by table inet nezia_input).'}
+          </span>
+        </div>
+      </details>
 
       <div class="surface muted" style="font-size:11.5px;padding:8px 10px">
         <Icon name="clock" size={12} />

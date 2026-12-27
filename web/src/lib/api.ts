@@ -16,6 +16,7 @@ import type {
   MeshRoutedHint,
   MigrateLegacySummary,
   MigrateSummary,
+  MTLSSettings,
   NodeInterface,
   NodeItem,
   Peer,
@@ -24,11 +25,18 @@ import type {
   RelayForward,
   S3BackupSettings,
   S3BackupUploadResult,
+  SmartEntryPolicy,
+  SmartEntryStatus,
   SSHProbeResult,
   SystemUpdatesResponse,
   Ticket,
   TicketMessage,
   TrafficSnapshot,
+  ULMCatalogItem,
+  ULMPreviewResult,
+  UplinksPolicy,
+  UplinksReport,
+  UplinkSpec,
   User,
   VPNRequest,
   WebSession,
@@ -185,6 +193,7 @@ export const api = {
       listen_port?: number;
       subnet_prefix?: string;
       i1?: string;
+      allowed_sources?: string[];
     }
   ) =>
     request<{
@@ -207,12 +216,81 @@ export const api = {
   patchNodeInterface: (
     nodeId: string,
     ifaceName: string,
-    body: { manage_mode?: 'managed' | 'safe_merge' | 'readonly'; network_role?: 'vpn' | 'home' | 'roam' | 'infra' }
+    body: {
+      manage_mode?: 'managed' | 'safe_merge' | 'readonly';
+      network_role?: 'vpn' | 'home' | 'roam' | 'infra';
+      allowed_sources?: string[];
+    }
   ) =>
     request<{ interface: NodeInterface; desired_generation: number }>(
       `/api/v1/nodes/${encodeURIComponent(nodeId)}/interfaces/${encodeURIComponent(ifaceName)}`,
       { method: 'PATCH', body }
     ),
+  rebindNodeCP: (
+    nodeId: string,
+    body: { new_url: string; new_token?: string; ca_cert_pem?: string; client_cert_pem?: string; client_key_pem?: string }
+  ) =>
+    request<{ ok: boolean; node_id: string; request_id: string; new_url: string; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/rebind-cp`,
+      { method: 'POST', body }
+    ),
+  rebindFleetCP: (body: {
+    new_url: string;
+    new_token?: string;
+    ca_cert_pem?: string;
+    node_ids?: string[];
+    exclude_node_ids?: string[];
+  }) =>
+    request<{
+      ok: boolean;
+      new_url: string;
+      queued: Array<{ node_id: string; name: string; request_id: string; desired_generation: number }>;
+      skipped: string[];
+    }>('/api/v1/fleet/rebind-cp', { method: 'POST', body }),
+  getNodeUplinks: (nodeId: string) =>
+    request<{ policy: UplinksPolicy; status: UplinksReport | null }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/uplinks`
+    ),
+  putNodeUplinks: (nodeId: string, body: UplinksPolicy) =>
+    request<{ policy: UplinksPolicy; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/uplinks`,
+      { method: 'PUT', body }
+    ),
+  linkNodeUplink: (
+    nodeId: string,
+    body: { exit_node_id: string; exit_iface_name?: string; uplink_name?: string; priority?: number; health_target?: string }
+  ) =>
+    request<{ uplink: UplinkSpec; entry_desired_generation: number; exit_acl_auto_updated: boolean }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/uplinks/link`,
+      { method: 'POST', body }
+    ),
+  switchNodeUplink: (nodeId: string, body: { mode: 'auto' | 'manual'; active?: string }) =>
+    request<{ policy: UplinksPolicy; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/uplinks/switch`,
+      { method: 'POST', body }
+    ),
+  getSmartEntryCatalog: () => request<{ catalog: ULMCatalogItem[] }>('/api/v1/smart-entry/catalog'),
+  getNodeSmartEntry: (nodeId: string) =>
+    request<{ policy: SmartEntryPolicy; status: SmartEntryStatus | null }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/smart-entry`
+    ),
+  putNodeSmartEntry: (nodeId: string, body: SmartEntryPolicy) =>
+    request<{ policy: SmartEntryPolicy; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/smart-entry`,
+      { method: 'PUT', body }
+    ),
+  syncNodeSmartEntry: (nodeId: string) =>
+    request<{ ok: boolean; sync_nonce: string; desired_generation: number }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/smart-entry/sync`,
+      { method: 'POST', body: {} }
+    ),
+  probeNodeSmartEntry: (nodeId: string, domain: string) =>
+    request<{ input: string; route: 'vpn' | 'bypass' | 'direct'; list: string; enabled: boolean }>(
+      `/api/v1/nodes/${encodeURIComponent(nodeId)}/smart-entry/probe`,
+      { method: 'POST', body: { domain } }
+    ),
+  previewULMList: (url: string) =>
+    request<ULMPreviewResult>('/api/v1/tools/ulm-preview', { method: 'POST', body: { url } }),
   getNodeMesh: (nodeId: string) =>
     request<{ policy: MeshPolicy; routed_hints: MeshRoutedHint[] }>(
       `/api/v1/nodes/${encodeURIComponent(nodeId)}/mesh`
@@ -237,6 +315,7 @@ export const api = {
       listen_port?: number;
       subnet_prefix?: string;
       i1?: string;
+      allowed_sources?: string[];
     }
   ) =>
     request<AWG31UpgradePlan>(`/api/v1/nodes/${encodeURIComponent(id)}/awg31-upgrade-script`, {
@@ -400,6 +479,12 @@ export const api = {
       '/api/v1/settings/domain/apply',
       { method: 'POST', body }
     ),
+  getMTLSSettings: () => request<MTLSSettings>('/api/v1/settings/mtls'),
+  putMTLSSettings: (body: { enabled: boolean; addr?: string }) =>
+    request<{ ok: boolean; enabled: boolean; addr: string; restart_scheduled: boolean }>('/api/v1/settings/mtls', {
+      method: 'PUT',
+      body,
+    }),
   botStatus: () => request<BotStatus>('/api/v1/bot/status'),
   backupNow: () => request<{ backup: string }>('/api/v1/maintenance/backup', { method: 'POST' }),
   listBackups: () => request<{ backups: BackupFileInfo[] }>('/api/v1/maintenance/backups'),

@@ -8,8 +8,10 @@
   import NodeActionBanner, { type NodeOpResult, type PendingNodeOp } from '../components/NodeActionBanner.svelte';
   import NodeMeshPanel from '../components/NodeMeshPanel.svelte';
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
+  import NodeUplinksCard from '../components/NodeUplinksCard.svelte';
   import RelayModal from '../components/RelayModal.svelte';
   import SetupAWGModal from '../components/SetupAWGModal.svelte';
+  import SmartEntryPanel from '../components/SmartEntryPanel.svelte';
   import TopologySvg from '../components/TopologySvg.svelte';
   import { api, ApiError } from '../lib/api';
   import { formatBytes, formatRelativeTime } from '../lib/format';
@@ -22,6 +24,7 @@
   let relays = $state<RelayForward[]>([]);
   let events = $state<FleetEvent[]>([]);
   let selectedId = $state('');
+  let nodeTab = $state<'overview' | 'networks' | 'smart-entry'>('overview');
   let enrolOpen = $state(false);
   let relayOpen = $state(false);
   let liteModalOpen = $state(false);
@@ -37,6 +40,12 @@
   let nowMs = $state(Date.now());
 
   const selectedNode = $derived(nodes.find((n) => n.id === selectedId) ?? nodes[0] ?? null);
+  const showSmartEntryTab = $derived(selectedNode?.role === 'entry');
+  $effect(() => {
+    if (nodeTab === 'smart-entry' && !showSmartEntryTab) {
+      nodeTab = 'overview';
+    }
+  });
   const hasActiveSync = $derived(
     Object.keys(pendingOps).length > 0 || nodes.some((n) => n.reported_generation < n.desired_generation)
   );
@@ -476,18 +485,67 @@
       </div>
     </div>
 
-    <NodeTelemetryCard node={n} onHardenSSH={() => (hardenSSHOpen = true)} />
-    <NodeMeshPanel
-      node={n}
-      onAddNetwork={() => (setupAWGOpen = true)}
-      onUpdated={(info) => {
-        pendingOps = {
-          ...pendingOps,
-          [n.id]: { kind: 'reconcile', targetGen: info.targetGen, startedAt: Date.now(), profile: info.detail },
-        };
-        void load();
-      }}
-    />
+    <!-- Selected Node Sub-Tabs (Progressive Disclosure) -->
+    <div class="node-subtabs" role="tablist">
+      <button type="button" role="tab" aria-selected={nodeTab === 'overview'} class={['subtab-btn', { active: nodeTab === 'overview' }]} onclick={() => (nodeTab = 'overview')}>
+        <Icon name="activity" size={14} />
+        {app.lang === 'ru' ? 'Обзор и аудит' : 'Overview & Audit'}
+      </button>
+      {#if n.role !== 'relay'}
+        <button type="button" role="tab" aria-selected={nodeTab === 'networks'} class={['subtab-btn', { active: nodeTab === 'networks' }]} onclick={() => (nodeTab = 'networks')}>
+          <Icon name="shield" size={14} />
+          {app.lang === 'ru' ? 'Сети и Stealth ACL' : 'Networks & Stealth ACL'}
+          {#if (n.interfaces?.length ?? 0) > 0}
+            <span class="badge mono">{n.interfaces?.length}</span>
+          {/if}
+        </button>
+      {/if}
+      {#if showSmartEntryTab}
+        <button type="button" role="tab" aria-selected={nodeTab === 'smart-entry'} class={['subtab-btn', { active: nodeTab === 'smart-entry' }]} onclick={() => (nodeTab = 'smart-entry')}>
+          <Icon name="router" size={14} />
+          {app.lang === 'ru' ? 'Smart Entry и аплинки' : 'Smart Entry & Uplinks'}
+        </button>
+      {/if}
+    </div>
+
+    {#if nodeTab === 'overview'}
+      <NodeTelemetryCard node={n} onHardenSSH={() => (hardenSSHOpen = true)} />
+    {:else if nodeTab === 'networks'}
+      <NodeMeshPanel
+        node={n}
+        fleetNodes={nodes}
+        onAddNetwork={() => (setupAWGOpen = true)}
+        onUpdated={(info) => {
+          pendingOps = {
+            ...pendingOps,
+            [n.id]: { kind: 'reconcile', targetGen: info.targetGen, startedAt: Date.now(), profile: info.detail },
+          };
+          void load();
+        }}
+      />
+    {:else if nodeTab === 'smart-entry'}
+      <NodeUplinksCard
+        node={n}
+        fleetNodes={nodes}
+        onUpdated={(info) => {
+          pendingOps = {
+            ...pendingOps,
+            [n.id]: { kind: 'reconcile', targetGen: info.targetGen, startedAt: Date.now(), profile: info.detail },
+          };
+          void load();
+        }}
+      />
+      <SmartEntryPanel
+        node={n}
+        onUpdated={(info) => {
+          pendingOps = {
+            ...pendingOps,
+            [n.id]: { kind: 'reconcile', targetGen: info.targetGen, startedAt: Date.now(), profile: info.detail },
+          };
+          void load();
+        }}
+      />
+    {/if}
   {/if}
 
   <!-- L4 Transit Relays -->
@@ -698,6 +756,50 @@
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--fg-primary);
+    font-weight: 600;
+  }
+
+  .node-subtabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 11px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+  }
+
+  .subtab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-height: 36px;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--fg-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+  }
+  @media (min-width: 640px) {
+    .subtab-btn {
+      flex: 0 0 auto;
+    }
+  }
+
+  .subtab-btn:hover {
+    color: var(--fg-primary);
+  }
+
+  .subtab-btn.active {
+    background: var(--bg-card);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    color: var(--accent);
     font-weight: 600;
   }
 

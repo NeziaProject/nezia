@@ -5,6 +5,7 @@
   import { app } from '../lib/store.svelte';
   import type { WebSession } from '../lib/types';
   import Icon from './Icon.svelte';
+  import SettingsMTLS from './SettingsMTLS.svelte';
 
   let sessions = $state<WebSession[]>([]);
   let currentId = $state('');
@@ -92,6 +93,7 @@
 </script>
 
 <div class="stack" style="gap:16px">
+  <SettingsMTLS />
   <div class="grid-2">
     <form class="card stack card-stretch" onsubmit={saveTelegramId}>
       <div>

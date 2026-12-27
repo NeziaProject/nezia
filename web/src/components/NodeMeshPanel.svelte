@@ -6,17 +6,21 @@
 
   interface Props {
     node: NodeItem;
+    fleetNodes?: NodeItem[];
     onAddNetwork: () => void;
     onUpdated: (info: { targetGen: number; detail: string }) => void;
   }
 
-  let { node, onAddNetwork, onUpdated }: Props = $props();
+  let { node, fleetNodes = [], onAddNetwork, onUpdated }: Props = $props();
 
   let policy = $state<MeshPolicy>({ mss_clamping: false, p2p_ifaces: [], bridges: [] });
   let hints = $state<MeshRoutedHint[]>([]);
   let loadedNodeId = $state('');
   let savingMesh = $state(false);
   let busyIface = $state('');
+  let editingACLFor = $state('');
+  let aclDraft = $state<string[]>([]);
+  let aclNewInput = $state('');
 
   let newFrom = $state('');
   let newTo = $state('');
@@ -25,7 +29,51 @@
   const ru = $derived(app.lang === 'ru');
   const ifaces = $derived(node.interfaces ?? []);
   const awgIfaces = $derived(ifaces.filter((i) => i.protocol === 'awg'));
-  const shouldShow = $derived(ifaces.length >= 2 || hints.length > 0);
+  const shouldShow = $derived(ifaces.length >= 1 || hints.length > 0);
+  const fleetQuickIPs = $derived.by(() => {
+    const out: Array<{ label: string; cidr: string }> = [];
+    for (const fn of fleetNodes) {
+      if (fn.id === node.id || !fn.endpoint) continue;
+      const host = fn.endpoint.replace(/^\[?([^\]]+)\]?(:\d+)?$/, '$1').trim();
+      if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+        out.push({ label: fn.name, cidr: `${host}/32` });
+      }
+    }
+    return out;
+  });
+
+  function openACLEditor(iface: NodeInterface): void {
+    if (editingACLFor === iface.name) {
+      editingACLFor = '';
+      return;
+    }
+    editingACLFor = iface.name;
+    aclDraft = [...(iface.allowed_sources ?? [])];
+    aclNewInput = '';
+  }
+
+  function addACLSource(raw: string): void {
+    const items = raw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const next = [...aclDraft];
+    for (const it of items) {
+      if (!next.includes(it)) next.push(it);
+    }
+    aclDraft = next;
+    aclNewInput = '';
+  }
+
+  function removeACLSource(cidr: string): void {
+    aclDraft = aclDraft.filter((x) => x !== cidr);
+  }
+
+  async function saveACL(iface: NodeInterface): Promise<void> {
+    if (aclNewInput.trim()) addACLSource(aclNewInput);
+    await updateIface(iface, { allowed_sources: aclDraft });
+    editingACLFor = '';
+  }
 
   $effect(() => {
     const id = node.id;
@@ -61,13 +109,20 @@
 
   async function updateIface(
     iface: NodeInterface,
-    patch: { manage_mode?: 'managed' | 'safe_merge' | 'readonly'; network_role?: 'vpn' | 'home' | 'roam' | 'infra' }
+    patch: {
+      manage_mode?: 'managed' | 'safe_merge' | 'readonly';
+      network_role?: 'vpn' | 'home' | 'roam' | 'infra';
+      allowed_sources?: string[];
+    }
   ): Promise<void> {
     busyIface = iface.name;
     try {
       const res = await api.patchNodeInterface(node.id, iface.name, patch);
       app.toast(app.t('saved'));
-      onUpdated({ targetGen: res.desired_generation, detail: `${iface.name}: ${patch.manage_mode ?? patch.network_role}` });
+      const label = patch.allowed_sources !== undefined
+        ? `Stealth ACL (${patch.allowed_sources.length} IP)`
+        : (patch.manage_mode ?? patch.network_role ?? 'updated');
+      onUpdated({ targetGen: res.desired_generation, detail: `${iface.name}: ${label}` });
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
     } finally {
@@ -150,57 +205,133 @@
       {/if}
     </div>
 
-    <!-- Per-interface manage mode & role -->
+    <!-- Per-interface manage mode, role & Stealth Source-IP ACL (F-02) -->
     <div class="stack" style="gap:6px">
       {#each ifaces as iface (iface.id)}
         {const mode = $derived(iface.client_params?.manage_mode ?? (iface.is_primary ? 'managed' : 'safe_merge'))}
         {const role = $derived(iface.client_params?.network_role ?? 'vpn')}
-        <div class="surface iface-ctrl">
-          <div class="row" style="gap:8px;flex-wrap:wrap">
-            <strong class="mono">{iface.name}</strong>
-            {#if iface.subnet_prefix}
-              <span class="mono muted" style="font-size:11.5px">{iface.subnet_prefix}.0/24</span>
-            {/if}
-            {#if iface.listen_port}
-              <span class="mono subtle" style="font-size:11.5px">:{iface.listen_port}</span>
-            {/if}
-            {#if mode === 'readonly'}
-              <span class="badge">{ru ? 'Только мониторинг' : 'Read-Only'}</span>
-            {/if}
+        {const aclCount = $derived((iface.allowed_sources ?? []).length)}
+        <div class="surface stack" style="gap:8px;padding:8px 11px">
+          <div class="iface-ctrl-inner">
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <strong class="mono">{iface.name}</strong>
+              {#if iface.subnet_prefix}
+                <span class="mono muted" style="font-size:11.5px">{iface.subnet_prefix}.0/24</span>
+              {/if}
+              {#if iface.listen_port}
+                <span class="mono subtle" style="font-size:11.5px">:{iface.listen_port}</span>
+              {/if}
+              {#if aclCount > 0}
+                <span class="badge badge-ok">🛡 Stealth ACL ({aclCount})</span>
+              {:else}
+                <span class="badge">{ru ? 'Публичный' : 'Public'}</span>
+              {/if}
+              {#if mode === 'readonly'}
+                <span class="badge">{ru ? 'Только мониторинг' : 'Read-Only'}</span>
+              {/if}
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap">
+              <button
+                type="button"
+                class={['btn btn-sm', { 'btn-primary': editingACLFor === iface.name }]}
+                disabled={busyIface === iface.name}
+                onclick={() => openACLEditor(iface)}
+              >
+                <Icon name="shield" size={12} />
+                ACL
+              </button>
+              <select
+                class="select select-xs"
+                aria-label="Manage mode"
+                disabled={busyIface === iface.name}
+                value={mode}
+                onchange={(e) =>
+                  updateIface(iface, {
+                    manage_mode: (e.currentTarget as HTMLSelectElement).value as 'managed' | 'safe_merge' | 'readonly',
+                  })
+                }
+              >
+                <option value="managed">{ru ? 'Управляемый (Managed)' : 'Managed'}</option>
+                <option value="safe_merge">{ru ? 'Бережный (Safe-Merge)' : 'Safe-Merge'}</option>
+                <option value="readonly">{ru ? 'Только чтение (Read-Only)' : 'Read-Only'}</option>
+              </select>
+              <select
+                class="select select-xs"
+                aria-label="Network role"
+                disabled={busyIface === iface.name}
+                value={role}
+                onchange={(e) =>
+                  updateIface(iface, {
+                    network_role: (e.currentTarget as HTMLSelectElement).value as 'vpn' | 'home' | 'roam' | 'infra',
+                  })
+                }
+              >
+                <option value="vpn">{ru ? 'Интернет VPN' : 'Internet VPN'}</option>
+                <option value="home">{ru ? 'Домашняя сеть (Home)' : 'Home Router (LAN)'}</option>
+                <option value="roam">{ru ? 'Личные устройства (Roam)' : 'Personal Roam'}</option>
+                <option value="infra">{ru ? 'Инфраструктура (Изолир.)' : 'Infra (Isolated)'}</option>
+              </select>
+            </div>
           </div>
-          <div class="row" style="gap:6px;flex-wrap:wrap">
-            <select
-              class="select select-xs"
-              aria-label="Manage mode"
-              disabled={busyIface === iface.name}
-              value={mode}
-              onchange={(e) =>
-                updateIface(iface, {
-                  manage_mode: (e.currentTarget as HTMLSelectElement).value as 'managed' | 'safe_merge' | 'readonly',
-                })
-              }
-            >
-              <option value="managed">{ru ? 'Управляемый (Managed)' : 'Managed'}</option>
-              <option value="safe_merge">{ru ? 'Бережный (Safe-Merge)' : 'Safe-Merge'}</option>
-              <option value="readonly">{ru ? 'Только чтение (Read-Only)' : 'Read-Only'}</option>
-            </select>
-            <select
-              class="select select-xs"
-              aria-label="Network role"
-              disabled={busyIface === iface.name}
-              value={role}
-              onchange={(e) =>
-                updateIface(iface, {
-                  network_role: (e.currentTarget as HTMLSelectElement).value as 'vpn' | 'home' | 'roam' | 'infra',
-                })
-              }
-            >
-              <option value="vpn">{ru ? 'Интернет VPN' : 'Internet VPN'}</option>
-              <option value="home">{ru ? 'Домашняя сеть (Home)' : 'Home Router (LAN)'}</option>
-              <option value="roam">{ru ? 'Личные устройства (Roam)' : 'Personal Roam'}</option>
-              <option value="infra">{ru ? 'Инфраструктура (Изолир.)' : 'Infra (Isolated)'}</option>
-            </select>
-          </div>
+
+          {#if editingACLFor === iface.name}
+            <div class="acl-box stack" style="gap:8px">
+              <span class="muted" style="font-size:11.5px">
+                {ru
+                  ? 'Stealth Source-IP ACL: если список не пуст, порт принимает пакеты ТОЛЬКО с этих IP/CIDR (остальные дропаются в table inet nezia_input).'
+                  : 'Stealth Source-IP ACL: when non-empty, this port accepts packets ONLY from these IPs/CIDRs (all others dropped by table inet nezia_input).'}
+              </span>
+              {#if aclDraft.length > 0}
+                <div class="pills">
+                  {#each aclDraft as cidr (cidr)}
+                    <button type="button" class="pill mono active" onclick={() => removeACLSource(cidr)}>
+                      {cidr} ×
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              <div class="row" style="gap:6px;flex-wrap:wrap">
+                <input
+                  class="input select-xs mono"
+                  style="flex:1;min-width:180px"
+                  bind:value={aclNewInput}
+                  placeholder="198.51.100.10/32"
+                  onkeydown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addACLSource(aclNewInput);
+                    }
+                  }}
+                />
+                <button type="button" class="btn btn-sm" onclick={() => addACLSource(aclNewInput)}>
+                  <Icon name="plus" size={12} />
+                  {ru ? 'Добавить' : 'Add'}
+                </button>
+              </div>
+              {#if fleetQuickIPs.length > 0}
+                <div class="pills">
+                  <span class="subtle" style="font-size:11px">{ru ? 'Узлы флота:' : 'Fleet IPs:'}</span>
+                  {#each fleetQuickIPs as fp (fp.cidr)}
+                    <button type="button" class="btn btn-sm mono" onclick={() => addACLSource(fp.cidr)}>
+                      + {fp.label} ({fp.cidr})
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+              <div class="row" style="justify-content:flex-end;gap:6px">
+                {#if aclDraft.length > 0}
+                  <button type="button" class="btn btn-sm btn-danger" onclick={() => (aclDraft = [])}>
+                    {ru ? 'Сделать публичным' : 'Clear (Public)'}
+                  </button>
+                {/if}
+                <button type="button" class="btn btn-sm" onclick={() => (editingACLFor = '')}>{app.t('cancel')}</button>
+                <button type="button" class="btn btn-sm btn-primary" disabled={busyIface === iface.name} onclick={() => void saveACL(iface)}>
+                  <Icon name="check" size={12} />
+                  {ru ? 'Сохранить ACL' : 'Save ACL'}
+                </button>
+              </div>
+            </div>
+          {/if}
         </div>
       {/each}
     </div>
@@ -294,13 +425,16 @@
 
 <style>
   .gold-ico { color: var(--accent); display: inline-flex; }
-  .iface-ctrl {
+  .iface-ctrl-inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 8px 11px;
+  }
+  .acl-box {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
   }
   .select-xs {
     padding: 4px 8px;

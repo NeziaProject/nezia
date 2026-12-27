@@ -45,6 +45,7 @@ export interface NodeInterface {
     protocol_mode?: string;
     tool?: string;
   };
+  allowed_sources?: string[];
   adopted: boolean;
   is_primary: boolean;
   rx_bytes: number;
@@ -550,4 +551,141 @@ export interface SystemUpdatesResponse {
   };
   protocol_profiles?: ProtocolProfileSpec[];
   nodes: NodeUpdateStatus[];
+}
+
+export interface MTLSSettings {
+  enabled: boolean;
+  active_addr: string;
+  configured_addr: string;
+  managed_by_env: boolean;
+  port: number;
+  server_ip: string;
+  recommended_url: string;
+  firewall_active: boolean;
+  allowed_ips?: string[];
+  cert_sans?: string[];
+  cert_expires_at?: string;
+}
+
+export interface UplinkSpec {
+  name: string;
+  exit_node_id?: string;
+  exit_iface_name?: string;
+  priority: number;
+  managed: boolean;
+  enabled: boolean;
+  health_target?: string;
+  assigned_ip?: string;
+  exit_endpoint?: string;
+  exit_public_key?: string;
+  entry_public_key?: string;
+  exit_peer_id?: string;
+}
+
+export interface UplinksPolicy {
+  enabled: boolean;
+  mode: 'auto' | 'manual';
+  manual_active?: string;
+  routing_table: number;
+  fwmark: string;
+  kill_switch: boolean;
+  check_interval_sec: number;
+  fail_threshold: number;
+  recover_threshold: number;
+  uplinks?: UplinkSpec[];
+}
+
+export interface UplinkStatus {
+  name: string;
+  exit_node_id?: string;
+  priority: number;
+  state: 'up' | 'down' | 'provisioning' | 'disabled';
+  active: boolean;
+  rtt_ms?: number;
+  last_handshake_sec?: number;
+  public_key?: string;
+  last_error?: string;
+}
+
+export interface UplinksReport {
+  enabled: boolean;
+  mode: string;
+  active_uplink?: string;
+  kill_switch_active: boolean;
+  last_switch_at?: string;
+  failovers_24h?: number;
+  uplinks?: UplinkStatus[];
+}
+
+export interface ULMCatalogItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  description_ru: string;
+  url: string;
+  route_id: number;
+  default_enabled: boolean;
+  tier: 'builtin' | 'community';
+}
+
+export interface ExternalListSpec {
+  id: string;
+  name: string;
+  url: string;
+  route_id: number;
+  enabled: boolean;
+}
+
+export interface SmartEntryPolicy {
+  enabled: boolean;
+  client_ifaces?: string[];
+  dns_port?: number;
+  block_dot: boolean;
+  block_vpn_aaaa: boolean;
+  direct_upstreams?: string[];
+  vpn_upstreams?: string[];
+  enabled_lists?: string[];
+  external_lists?: ExternalListSpec[];
+  custom_vpn?: string[];
+  custom_bypass?: string[];
+  sync_interval_hours?: number;
+  sync_nonce?: string;
+}
+
+export interface DNSQueryEvent {
+  time: string;
+  domain: string;
+  route: 'vpn' | 'bypass' | 'direct';
+  list?: string;
+  source: 'cache' | 'upstream' | 'stale';
+  ips?: string[];
+  took_ms: number;
+}
+
+export interface SmartEntryStatus {
+  enabled: boolean;
+  dns_running: boolean;
+  dns_listen_addr?: string;
+  brain_nft_active: boolean;
+  queries_total: number;
+  cache_hit_pct: number;
+  vpn_domains: number;
+  bypass_domains: number;
+  vpn_cidrs: number;
+  bypass_cidrs: number;
+  vpn_dst_live_count: number;
+  last_sync_at?: string;
+  last_sync_error?: string;
+  list_counts?: Record<string, number>;
+  recent_queries?: DNSQueryEvent[];
+}
+
+export interface ULMPreviewResult {
+  normalized_url: string;
+  domains_count: number;
+  cidrs_count: number;
+  sample_domains: string[];
+  sample_cidrs: string[];
+  warnings?: string[];
 }
