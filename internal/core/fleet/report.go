@@ -64,6 +64,9 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	provSummary := s.ingestProvisioningResults(ctx, node, rep.ProvisioningResults)
 	s.clearFinishedAWGSetup(ctx, node)
 	s.clearFinishedSSHHarden(ctx, node, false)
+	s.clearFinishedRebindCP(ctx, node, false)
+	s.ingestUplinksReport(ctx, node, rep.Uplinks)
+	s.ingestSmartEntryReport(ctx, node, rep.SmartEntry)
 	s.trackHealthTransition(ctx, node, rep.Health, provSummary)
 	s.trackAuditScoreTransition(node, rep.Audit)
 
@@ -118,11 +121,14 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 			if strings.HasPrefix(detail, "ssh-harden:") {
 				s.clearFinishedSSHHarden(ctx, node, true)
 			}
+			if strings.HasPrefix(detail, "rebind-cp:") {
+				s.clearFinishedRebindCP(ctx, node, true)
+			}
 			if strings.HasPrefix(detail, "awg setup ") {
 				s.recordAWGSetupFailure(ctx, node, detail)
 			}
 			_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-				NodeID: node.ID, Severity: "crit", Kind: "node_reconcile_error",
+				NodeID: node.ID, Severity: severityCrit, Kind: "node_reconcile_error",
 				Message: fmt.Sprintf("Node %s rev %d failed: %s", node.Name, r.Generation, detail),
 			})
 			continue

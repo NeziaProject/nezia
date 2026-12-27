@@ -51,6 +51,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cli.RunUpdate(args[1:], stdout, stderr)
 	case "backup":
 		return cli.RunBackup(args[1:], stdout, stderr)
+	case "promote-cp":
+		return cli.RunPromoteCP(args[1:], stdout, stderr)
+	case "uplinks":
+		return cli.RunUplinks(args[1:], stdout, stderr)
+	case "smart-entry":
+		return cli.RunSmartEntry(args[1:], stdout, stderr)
 	case "enrol-ssh":
 		return cli.RunEnrolSSH(args[1:], stdout, stderr)
 	case "migrate-pg":
@@ -93,9 +99,16 @@ func runDoctor(stdout, stderr io.Writer) int {
 	}
 	rep := &agentv1.AuditReport{System: sys, Instances: insts}
 	rep.Score = audit.ComputeScore(rep)
+	payload := struct {
+		*agentv1.AuditReport
+		SmartEntry *audit.SmartEntryDoctor `json:"smart_entry,omitempty"`
+	}{
+		AuditReport: rep,
+		SmartEntry:  audit.InspectSmartEntry(ctx),
+	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	if err := enc.Encode(rep); err != nil {
+	if err := enc.Encode(payload); err != nil {
 		_, _ = fmt.Fprintf(stderr, "encode doctor report: %v\n", err)
 		return 1
 	}
@@ -153,6 +166,9 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  uninstall    Remove Nezia services (--keep-vpn preserves native Amnezia)")
 	_, _ = fmt.Fprintln(w, "  status       Show service health, security audit score, and VPN instances")
 	_, _ = fmt.Fprintln(w, "  enrol-ssh    One-shot TOFU SSH bootstrap for a remote fleet/relay node")
+	_, _ = fmt.Fprintln(w, "  promote-cp   Promote a restored backup onto a new Control Plane host")
+	_, _ = fmt.Fprintln(w, "  uplinks      Manage Multi-Exit backbone uplinks and failover")
+	_, _ = fmt.Fprintln(w, "  smart-entry  Manage Mode B Smart Entry ULM lists and embedded Go DNS")
 	_, _ = fmt.Fprintln(w, "  doctor       Run D-47 host & D-50 AmneziaWG 3.1+ security audit")
 	_, _ = fmt.Fprintln(w, "  cps-gen      Generate an offline RFC-valid AmneziaWG CPS I1 signature")
 	_, _ = fmt.Fprintln(w, "  setup-token  Issue a fresh one-time /setup admin onboarding token")

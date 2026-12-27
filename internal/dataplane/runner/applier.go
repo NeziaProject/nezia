@@ -15,12 +15,32 @@ import (
 	"github.com/NeziaProject/nezia/internal/dataplane/awg"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 	"github.com/NeziaProject/nezia/internal/dataplane/relay"
+	"github.com/NeziaProject/nezia/internal/dataplane/smartentry"
+	"github.com/NeziaProject/nezia/internal/dataplane/uplink"
 	"github.com/NeziaProject/nezia/internal/dataplane/xray"
 )
 
-// HostApplier drives real kernel/userspace/Docker targets, nftables relays, and D-47 baseline.
+// HostApplier drives real kernel/userspace/Docker targets, nftables relays, uplinks, Smart Entry, and D-47 baseline.
 type HostApplier struct {
-	Log *slog.Logger
+	Log        *slog.Logger
+	Uplinks    *uplink.Watchdog
+	SmartEntry *smartentry.Coordinator
+}
+
+// UplinksSnapshot returns the current Multi-Exit watchdog status if active.
+func (a *HostApplier) UplinksSnapshot() *agentv1.UplinksReport {
+	if a == nil || a.Uplinks == nil {
+		return nil
+	}
+	return a.Uplinks.Snapshot()
+}
+
+// SmartEntrySnapshot returns the current Mode B Smart Entry status if active.
+func (a *HostApplier) SmartEntrySnapshot() *agentv1.SmartEntryStatus {
+	if a == nil || a.SmartEntry == nil {
+		return nil
+	}
+	return a.SmartEntry.Snapshot()
 }
 
 // Apply reconciles D-47 baseline, AWG/Xray instances, and L4 nftables relays.
@@ -68,6 +88,18 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		}
 	}
 
+	addonDetails, err := a.applyFleetAddons(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	details = append(details, addonDetails...)
+
+	out.Detail = strings.Join(details, "; ")
+	return out, nil
+}
+
+func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredState) ([]string, error) {
+	var details []string
 	if st.Relays != nil {
 		count, err := relay.Sync(ctx, st.Relays, st.State == agentv1.StateDraining, a.Log)
 		if err != nil {
@@ -75,7 +107,6 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		}
 		details = append(details, fmt.Sprintf("relays:%d", count))
 	}
-
 	if st.MeshPolicy != nil {
 		rules, err := relay.SyncMesh(ctx, st.MeshPolicy, a.Log)
 		if err != nil {
@@ -83,7 +114,6 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		}
 		details = append(details, fmt.Sprintf("mesh:%d", rules))
 	}
-
 	if st.MTLSFirewall != nil {
 		allowed, err := relay.SyncMTLSFirewall(ctx, st.MTLSFirewall, a.Log)
 		if err != nil {
@@ -91,9 +121,33 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		}
 		details = append(details, fmt.Sprintf("mtls:%d", allowed))
 	}
-
-	out.Detail = strings.Join(details, "; ")
-	return out, nil
+	if st.Uplinks != nil {
+		if a.Uplinks == nil {
+			a.Uplinks = uplink.NewWatchdog(nil, nil, a.Log)
+		}
+		if err := a.Uplinks.Apply(ctx, st.Uplinks); err != nil {
+			return nil, fmt.Errorf("reconcile uplinks: %w", err)
+		}
+		details = append(details, fmt.Sprintf("uplinks:%d", len(st.Uplinks.Uplinks)))
+	}
+	if st.SmartEntry != nil {
+		if a.SmartEntry == nil {
+			a.SmartEntry = smartentry.NewCoordinator(a.Log)
+		}
+		var upIfaces []string
+		if st.Uplinks != nil {
+			for i := range st.Uplinks.Uplinks {
+				if st.Uplinks.Uplinks[i].Enabled {
+					upIfaces = append(upIfaces, st.Uplinks.Uplinks[i].Name)
+				}
+			}
+		}
+		if err := a.SmartEntry.Apply(ctx, st.SmartEntry, upIfaces); err != nil {
+			return nil, fmt.Errorf("reconcile smart-entry: %w", err)
+		}
+		details = append(details, fmt.Sprintf("smart_entry:%v", st.SmartEntry.Enabled))
+	}
+	return details, nil
 }
 
 func (a *HostApplier) applyAWG(ctx context.Context, cs *agentv1.ContainerSpec, safeMerge bool) (agentv1.ContainerStatus, string, []agentv1.AdoptedPeer, error) {
@@ -136,6 +190,7 @@ func collectD47Options(st *agentv1.DesiredState, dockerSafe bool) *audit.D47Opti
 	opts := &audit.D47Options{
 		DockerSafe:   dockerSafe,
 		PublicDomain: st.PublicDomain,
+		PortACLs:     st.PortACLs,
 		HasMTLS:      st.MTLSFirewall != nil && st.MTLSFirewall.Enabled,
 	}
 	if st.SetupAWG != nil && st.SetupAWG.ListenPort > 0 {

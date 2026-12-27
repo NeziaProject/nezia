@@ -9,17 +9,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
-const severityInfo = "info"
+const (
+	severityInfo = "info"
+	severityCrit = "crit"
+)
 
 // DesiredPeer is one AWG peer in the /agent/v1 desired-state payload.
 type DesiredPeer struct {
@@ -69,6 +72,10 @@ type DesiredState struct {
 	HardenSSH                 *SSHHardenSpec      `json:"harden_ssh,omitempty"`
 	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
 	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
+	PortACLs                  []PortACL           `json:"port_acls,omitempty"`
+	RebindCP                  *RebindCPSpec       `json:"rebind_cp,omitempty"`
+	Uplinks                   *UplinksPolicy      `json:"uplinks,omitempty"`
+	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`
 	SafeMerge                 bool                `json:"safe_merge,omitempty"`
 	Containers                []DesiredContainer  `json:"containers"`
 	Relays                    []DesiredRelay      `json:"relays,omitempty"`
@@ -78,6 +85,7 @@ type DesiredState struct {
 // Service orchestrates fleet desired-state generation and report ingestion.
 type Service struct {
 	Store        store.Store
+	Sealer       *auth.Sealer
 	Bus          *plugins.Bus
 	CPInstanceID string
 	MTLSAddr     string
@@ -133,6 +141,10 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	hardenSSH := s.pendingSSHHarden(ctx, node)
 	meshPolicy := s.GetMeshPolicy(ctx, node.ID)
 	mtlsFW := s.buildMTLSFirewall(ctx, node)
+	portACLs := s.buildPortACLs(ctx, node.ID, setupAWG)
+	rebindCP := s.pendingRebindCP(ctx, node)
+	uplinksPol := s.GetUplinksPolicy(ctx, node.ID)
+	smartEntryPol := s.GetSmartEntryPolicy(ctx, node.ID)
 	pubDomain := ""
 	if s.settingValue(ctx, SettingCPOTANodeID) == node.ID {
 		pubDomain = strings.TrimSpace(s.PublicDomain)
@@ -149,34 +161,16 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		HardenSSH:                 hardenSSH,
 		MeshPolicy:                meshPolicy,
 		MTLSFirewall:              mtlsFW,
+		PortACLs:                  portACLs,
+		RebindCP:                  rebindCP,
+		Uplinks:                   uplinksPol,
+		SmartEntry:                smartEntryPol,
 		SafeMerge:                 node.SafeMerge,
 		Containers:                containers,
 		Relays:                    relays,
 		State:                     state,
 	}
-	etag := strconv.FormatInt(node.DesiredGeneration, 10)
-	if state == "draining" {
-		etag += "-draining"
-	}
-	if targetAgentVer != "" {
-		etag += "-upg-" + targetAgentVer
-	}
-	if targetCPVer != "" {
-		etag += "-cp-" + targetCPVer
-	}
-	if setupAWG != nil {
-		etag += "-awg-" + setupAWG.RequestID
-	}
-	if hardenSSH != nil {
-		etag += "-ssh-" + hardenSSH.RequestID
-	}
-	if mtlsFW != nil {
-		etag += "-mtls-" + shortJSONHash(mtlsFW)
-	}
-	if meshPolicy != nil {
-		etag += "-mesh-" + shortJSONHash(meshPolicy)
-	}
-	return ds, etag, nil
+	return ds, computeDesiredETag(ds), nil
 }
 
 func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role domain.NodeRole) ([]DesiredRelay, error) {

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
@@ -38,7 +37,7 @@ type Applier interface {
 	Apply(ctx context.Context, st *agentv1.DesiredState) (*ApplyOutcome, error)
 }
 
-var agentCapabilities = []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update", "awg-setup", "ssh-harden"}
+var agentCapabilities = []string{"awg-3.1", "xray-multi", "relay-v1", "adopt-v1", "safe-merge", "d47-docker-safe", "ota-self-update", "awg-setup", "ssh-harden", "rebind-cp", "port-acl", "uplinks-v1", "smart-entry-v1"}
 
 // Config configures the pull-only agent loop.
 type Config struct {
@@ -50,6 +49,7 @@ type Config struct {
 	CPUpdater    func(ctx context.Context, targetVersion string) (upgraded, sameBinary bool, detail string, err error)
 	AWGSetup     func(ctx context.Context, spec *agentv1.AWGSetupSpec) (detail string, err error)
 	HardenSSH    func(ctx context.Context, spec *agentv1.SSHHardenSpec) (detail string, err error)
+	RebindCP     func(ctx context.Context, spec *agentv1.RebindCPSpec) (detail string, err error)
 	OnRestart    func()
 	OnRestartCP  func(ctx context.Context) error
 	OnReboot     func(ctx context.Context) error
@@ -59,14 +59,15 @@ type Config struct {
 
 // Runner coordinates register, poll, reconcile, and report cycles.
 type Runner struct {
-	client         Transport
-	applier        Applier
-	log            *slog.Logger
-	cfg            Config
-	etag           string
-	generation     int64
-	lastSetupReqID string
-	lastSSHReqID   string
+	client          Transport
+	applier         Applier
+	log             *slog.Logger
+	cfg             Config
+	etag            string
+	generation      int64
+	lastSetupReqID  string
+	lastSSHReqID    string
+	lastRebindReqID string
 }
 
 // New creates a Runner with sensible production defaults for discovery and audit.
@@ -98,6 +99,9 @@ func New(client Transport, applier Applier, log *slog.Logger, cfg *Config) *Runn
 	}
 	if c.HardenSSH == nil {
 		c.HardenSSH = defaultHardenSSH
+	}
+	if c.RebindCP == nil {
+		c.RebindCP = defaultRebindCP
 	}
 	if c.OnRestart == nil {
 		c.OnRestart = func() { os.Exit(exitCodeRestart) }
@@ -188,40 +192,20 @@ func (r *Runner) Step(ctx context.Context) {
 			rep.ReconciledGeneration = st.Generation
 			rep.Containers = outcome.Containers
 			rep.ExternalPeers = outcome.ExternalPeers
-			detail := outcome.Detail
-			if st.SetupAWG != nil {
-				setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep)
-				if errors.Is(setupErr, errAWGSetupRebootRequired) {
-					r.generation = prevGen
-					rep.ReconciledGeneration = prevGen
-					needReboot = true
-				} else if setupErr == nil && setupDetail != "" {
-					detail = appendDetail(detail, setupDetail)
-				}
-			}
-			if st.HardenSSH != nil && len(rep.ProvisioningResults) == 0 {
-				if sshDetail, sshErr := r.executeHardenSSH(ctx, st, rep); sshErr == nil && sshDetail != "" {
-					detail = appendDetail(detail, sshDetail)
-				}
-			}
-			if len(rep.ProvisioningResults) == 0 {
-				cpRestart, agentRestart, otaDetail := r.applyOTAUpdates(ctx, st, rep)
-				needCPRestart = cpRestart
-				needRestart = agentRestart
-				if otaDetail != "" {
-					detail = appendDetail(detail, otaDetail)
-				}
-			}
-			if len(rep.ProvisioningResults) == 0 {
-				rep.ProvisioningResults = []agentv1.ProvisioningResult{{
-					Generation: st.Generation, OK: true, Detail: strings.TrimSpace(detail),
-				}}
-			}
+			needCPRestart, needRestart, needReboot = r.runPostApplyOps(ctx, st, rep, outcome.Detail, prevGen)
 		}
 	}
 
 	rep.Traffic, rep.RelayStats = r.cfg.CollectStats(ctx)
 	rep.Audit = r.cfg.CollectAudit(ctx)
+	if up, ok := r.applier.(interface{ UplinksSnapshot() *agentv1.UplinksReport }); ok {
+		rep.Uplinks = up.UplinksSnapshot()
+	}
+	if se, ok := r.applier.(interface {
+		SmartEntrySnapshot() *agentv1.SmartEntryStatus
+	}); ok {
+		rep.SmartEntry = se.SmartEntrySnapshot()
+	}
 	if r.cfg.CPInstanceID != nil {
 		rep.CPInstanceID = r.cfg.CPInstanceID()
 	}

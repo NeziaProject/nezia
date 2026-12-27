@@ -115,6 +115,10 @@ type DesiredState struct {
 	HardenSSH                 *SSHHardenSpec      `json:"harden_ssh,omitempty"`
 	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
 	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
+	PortACLs                  []PortACL           `json:"port_acls,omitempty"`
+	RebindCP                  *RebindCPSpec       `json:"rebind_cp,omitempty"`
+	Uplinks                   *UplinksPolicy      `json:"uplinks,omitempty"`
+	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`
 	SafeMerge                 bool                `json:"safe_merge,omitempty"`
 	Containers                []ContainerSpec     `json:"containers"`
 	Relays                    []RelayRule         `json:"relays,omitempty"`
@@ -241,4 +245,6 @@ type Report struct {
 	RelayStats           []RelayStat          `json:"relay_stats,omitempty"`
 	ExternalPeers        []AdoptedPeer        `json:"external_peers,omitempty"`
 	Audit                *AuditReport         `json:"audit,omitempty"`
+	Uplinks              *UplinksReport       `json:"uplinks,omitempty"`
+	SmartEntry           *SmartEntryStatus    `json:"smart_entry,omitempty"`
 }

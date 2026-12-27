@@ -17,6 +17,7 @@ import (
 const (
 	severityInfo         = "info"
 	keyDesiredGeneration = "desired_generation"
+	keyPolicy            = "policy"
 )
 
 func (s *Server) registerNodeRoutes(mux *http.ServeMux) {
@@ -35,9 +36,12 @@ func (s *Server) registerNodeRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/nodes/{id}/upgrade-agent", s.requireAdmin(s.handleUpgradeNodeAgent))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/setup-awg", s.requireAdmin(s.handleSetupNodeAWG))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/harden-ssh", s.requireAdmin(s.handleHardenNodeSSH))
+	mux.HandleFunc("POST /api/v1/nodes/{id}/rebind-cp", s.requireAdmin(s.handleRebindNodeCP))
+	mux.HandleFunc("POST /api/v1/fleet/rebind-cp", s.requireAdmin(s.handleRebindFleetCP))
 	mux.HandleFunc("PATCH /api/v1/nodes/{id}/interfaces/{name}", s.requireAdmin(s.handlePatchNodeInterface))
 	mux.HandleFunc("GET /api/v1/nodes/{id}/mesh", s.requireAdmin(s.handleGetNodeMesh))
 	mux.HandleFunc("PUT /api/v1/nodes/{id}/mesh", s.requireAdmin(s.handlePutNodeMesh))
+	s.registerFleetExtensionRoutes(mux)
 	mux.HandleFunc("DELETE /api/v1/nodes/{id}", s.requireAdmin(s.handleDeleteNode))
 
 	mux.HandleFunc("GET /api/v1/relays", s.requireAdmin(s.handleListRelays))
