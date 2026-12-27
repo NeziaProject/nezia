@@ -43,6 +43,23 @@ func (s *Service) PreAllowMTLSIP(rawIP string, ttl time.Duration) {
 	s.stateMu.Unlock()
 }
 
+// CurrentMTLSFirewall returns the active mTLS firewall policy preview for the Control Plane node (F-01).
+func (s *Service) CurrentMTLSFirewall(ctx context.Context) *MTLSFirewallPolicy {
+	cpNodeID := s.settingValue(ctx, SettingCPOTANodeID)
+	if cpNodeID == "" {
+		port, nonLoopback := parseNonLoopbackMTLSPort(s.MTLSAddr)
+		if !nonLoopback || port <= 0 {
+			return nil
+		}
+		return &MTLSFirewallPolicy{Enabled: true, Port: port, AllowedIPs: s.collectMTLSAllowedIPs(ctx, "")}
+	}
+	node, err := s.Store.GetNodeByID(ctx, cpNodeID)
+	if err != nil {
+		return nil
+	}
+	return s.buildMTLSFirewall(ctx, node)
+}
+
 // buildMTLSFirewall builds the source-IP allowlist for the Control Plane host when MTLSAddr
 // is bound to a non-loopback address. Remote nodes never receive this field.
 func (s *Service) buildMTLSFirewall(ctx context.Context, node *domain.Node) *MTLSFirewallPolicy {
@@ -54,7 +71,14 @@ func (s *Service) buildMTLSFirewall(ctx context.Context, node *domain.Node) *MTL
 	if cpNodeID == "" || cpNodeID != node.ID {
 		return nil
 	}
+	return &MTLSFirewallPolicy{
+		Enabled:    true,
+		Port:       port,
+		AllowedIPs: s.collectMTLSAllowedIPs(ctx, node.ID),
+	}
+}
 
+func (s *Service) collectMTLSAllowedIPs(ctx context.Context, excludeNodeID string) []string {
 	seen := make(map[string]bool)
 	addHost := func(raw string) {
 		h := extractHost(raw)
@@ -77,7 +101,7 @@ func (s *Service) buildMTLSFirewall(ctx context.Context, node *domain.Node) *MTL
 
 	if nodes, err := s.Store.ListNodes(ctx); err == nil {
 		for i := range nodes {
-			if nodes[i].ID == node.ID {
+			if excludeNodeID != "" && nodes[i].ID == excludeNodeID {
 				continue
 			}
 			addHost(nodes[i].Endpoint)
@@ -100,11 +124,7 @@ func (s *Service) buildMTLSFirewall(ctx context.Context, node *domain.Node) *MTL
 		ips = append(ips, ip)
 	}
 	sort.Strings(ips)
-	return &MTLSFirewallPolicy{
-		Enabled:    true,
-		Port:       port,
-		AllowedIPs: ips,
-	}
+	return ips
 }
 
 func parseNonLoopbackMTLSPort(mtlsAddr string) (port int, nonLoopback bool) {

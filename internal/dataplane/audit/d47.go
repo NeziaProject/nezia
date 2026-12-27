@@ -50,6 +50,7 @@ func ApplyBaselineD47WithOptions(ctx context.Context, opts *D47Options, log *slo
 			SSHPorts:  sshPorts,
 			UDPPorts:  udpPorts,
 			TCPPorts:  opts.ExtraTCPPorts,
+			PortACLs:  opts.PortACLs,
 			AllowHTTP: strings.TrimSpace(opts.PublicDomain) != "",
 			HasMTLS:   opts.HasMTLS,
 		}

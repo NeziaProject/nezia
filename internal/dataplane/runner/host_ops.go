@@ -5,9 +5,11 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 	"github.com/NeziaProject/nezia/internal/dataplane/audit"
@@ -54,6 +56,55 @@ func (r *Runner) executeHardenSSH(ctx context.Context, st *agentv1.DesiredState,
 		return "", err
 	}
 	return detail, nil
+}
+
+func (r *Runner) runPostApplyOps(
+	ctx context.Context,
+	st *agentv1.DesiredState,
+	rep *agentv1.Report,
+	detail string,
+	prevGen int64,
+) (needCPRestart, needRestart, needReboot bool) {
+	if st.SetupAWG != nil {
+		setupDetail, setupErr := r.executeSetupAWG(ctx, st, rep)
+		if errors.Is(setupErr, errAWGSetupRebootRequired) {
+			r.generation = prevGen
+			rep.ReconciledGeneration = prevGen
+			needReboot = true
+		} else if setupErr == nil && setupDetail != "" {
+			detail = appendDetail(detail, setupDetail)
+		}
+	}
+	if st.HardenSSH != nil && len(rep.ProvisioningResults) == 0 {
+		if sshDetail, sshErr := r.executeHardenSSH(ctx, st, rep); sshErr == nil && sshDetail != "" {
+			detail = appendDetail(detail, sshDetail)
+		}
+	}
+	if st.RebindCP != nil && len(rep.ProvisioningResults) == 0 {
+		rebindDetail, rebindRestart, rebindErr := r.executeRebindCP(ctx, st, rep)
+		if rebindErr == nil {
+			if rebindDetail != "" {
+				detail = appendDetail(detail, rebindDetail)
+			}
+			if rebindRestart {
+				needRestart = true
+			}
+		}
+	}
+	if len(rep.ProvisioningResults) == 0 && !needRestart {
+		cpRestart, agentRestart, otaDetail := r.applyOTAUpdates(ctx, st, rep)
+		needCPRestart = cpRestart
+		needRestart = agentRestart
+		if otaDetail != "" {
+			detail = appendDetail(detail, otaDetail)
+		}
+	}
+	if len(rep.ProvisioningResults) == 0 {
+		rep.ProvisioningResults = []agentv1.ProvisioningResult{{
+			Generation: st.Generation, OK: true, Detail: strings.TrimSpace(detail),
+		}}
+	}
+	return needCPRestart, needRestart, needReboot
 }
 
 // ensureAgentUnitDropIn refreshes the systemd override drop-in on legacy agent installs

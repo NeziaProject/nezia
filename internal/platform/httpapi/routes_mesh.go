@@ -42,8 +42,9 @@ func (s *Server) handlePatchNodeInterface(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req struct {
-		ManageMode  string `json:"manage_mode"`
-		NetworkRole string `json:"network_role"`
+		ManageMode     string    `json:"manage_mode"`
+		NetworkRole    string    `json:"network_role"`
+		AllowedSources *[]string `json:"allowed_sources"`
 	}
 	if err = decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid interface update payload")
@@ -59,6 +60,16 @@ func (s *Server) handlePatchNodeInterface(w http.ResponseWriter, r *http.Request
 		return
 	}
 	target.ClientParams = updatedParams
+	if req.AllowedSources != nil {
+		norm, nErr := fleet.NormalizeAllowedSources(*req.AllowedSources)
+		if nErr != nil {
+			writeError(w, http.StatusBadRequest, nErr.Error())
+			return
+		}
+		target.AllowedSources = norm
+	} else {
+		target.AllowedSources = nil
+	}
 	if err = s.store.UpsertNodeInterface(r.Context(), target); err != nil {
 		writeDomainError(w, err)
 		return
@@ -115,7 +126,7 @@ func (s *Server) handleGetNodeMesh(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"policy":       pol,
+		keyPolicy:      pol,
 		"routed_hints": hints,
 	})
 }
@@ -162,7 +173,7 @@ func (s *Server) handlePutNodeMesh(w http.ResponseWriter, r *http.Request) {
 		Action: "update_node_mesh", TargetID: node.ID,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"policy":             cleanPol,
+		keyPolicy:            cleanPol,
 		keyDesiredGeneration: gen,
 	})
 }

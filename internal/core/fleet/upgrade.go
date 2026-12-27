@@ -127,7 +127,7 @@ func (s *Service) recordAgentUpgradeFailure(ctx context.Context, node *domain.No
 	s.emit(&plugins.Event{
 		Type:     "agent.upgrade_failed",
 		NodeID:   node.ID,
-		Severity: "crit",
+		Severity: severityCrit,
 		Message:  msg,
 	})
 }

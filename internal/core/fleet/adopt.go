@@ -61,6 +61,8 @@ type ReportInput struct {
 	RelayStats           json.RawMessage    `json:"relay_stats,omitempty"`
 	ExternalPeers        []AdoptedPeerInput `json:"external_peers,omitempty"`
 	Audit                json.RawMessage    `json:"audit,omitempty"`
+	Uplinks              json.RawMessage    `json:"uplinks,omitempty"`
+	SmartEntry           json.RawMessage    `json:"smart_entry,omitempty"`
 }
 
 // TrafficInput is one per-peer traffic sample from an agent report.
@@ -127,19 +129,20 @@ func (s *Service) ingestAdoptedInstances(ctx context.Context, node *domain.Node,
 		isPrimary := (primaryAWG == inst) || (primaryAWG == nil && i == 0)
 		activeNames = append(activeNames, name)
 		_ = s.Store.UpsertNodeInterface(ctx, &domain.NodeInterface{
-			NodeID:        node.ID,
-			Name:          name,
-			Protocol:      domain.Protocol(proto),
-			Engine:        domain.DataplaneEngine(defaultEngine(inst.Engine)),
-			ContainerName: inst.Container,
-			ConfigPath:    inst.ConfigPath,
-			ListenPort:    inst.ListenPort,
-			SubnetPrefix:  inst.SubnetPrefix,
-			ServerPubKey:  inst.ServerPubKey,
-			ClientParams:  buildInterfaceClientMeta(host, inst, isPrimary, node.SafeMerge, existingMap[name]),
-			Adopted:       true,
-			IsPrimary:     isPrimary,
-			PeerCount:     len(inst.Peers),
+			NodeID:         node.ID,
+			Name:           name,
+			Protocol:       domain.Protocol(proto),
+			Engine:         domain.DataplaneEngine(defaultEngine(inst.Engine)),
+			ContainerName:  inst.Container,
+			ConfigPath:     inst.ConfigPath,
+			ListenPort:     inst.ListenPort,
+			SubnetPrefix:   inst.SubnetPrefix,
+			ServerPubKey:   inst.ServerPubKey,
+			ClientParams:   buildInterfaceClientMeta(host, inst, isPrimary, node.SafeMerge, existingMap[name]),
+			AllowedSources: s.consumePendingInterfaceACL(ctx, node.ID, name),
+			Adopted:        true,
+			IsPrimary:      isPrimary,
+			PeerCount:      len(inst.Peers),
 		})
 	}
 	_ = s.Store.PruneNodeInterfaces(ctx, node.ID, activeNames)

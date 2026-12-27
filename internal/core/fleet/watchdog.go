@@ -60,12 +60,12 @@ func (s *Service) CheckOfflineNodes(ctx context.Context, now time.Time) int {
 		}
 		msg := fmt.Sprintf("Node %s is offline (no heartbeat for %s)", n.Name, silent.Round(time.Second))
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{
-			NodeID: n.ID, Severity: "crit", Kind: "node_offline", Message: msg,
+			NodeID: n.ID, Severity: severityCrit, Kind: "node_offline", Message: msg,
 		})
 		s.emit(&plugins.Event{
 			Type:     "node.offline",
 			NodeID:   n.ID,
-			Severity: "crit",
+			Severity: severityCrit,
 			Message:  msg,
 		})
 		marked++
@@ -98,7 +98,7 @@ func (s *Service) trackHealthTransition(ctx context.Context, node *domain.Node, 
 			s.emit(&plugins.Event{
 				Type:     "node.reconcile_error",
 				NodeID:   node.ID,
-				Severity: "crit",
+				Severity: severityCrit,
 				Message:  msg,
 			})
 		}

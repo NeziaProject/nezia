@@ -69,23 +69,24 @@ type Node struct {
 
 // NodeInterface models a single VPN interface or adopted container on a multi-interface node.
 type NodeInterface struct {
-	ID            string          `json:"id"`
-	NodeID        string          `json:"node_id"`
-	Name          string          `json:"name"`
-	Protocol      Protocol        `json:"protocol"`
-	Engine        DataplaneEngine `json:"engine"`
-	ContainerName string          `json:"container_name,omitempty"`
-	ConfigPath    string          `json:"config_path"`
-	ListenPort    int             `json:"listen_port"`
-	SubnetPrefix  string          `json:"subnet_prefix"`
-	ServerPubKey  string          `json:"server_public_key"`
-	ClientParams  json.RawMessage `json:"client_params,omitempty"`
-	Adopted       bool            `json:"adopted"`
-	IsPrimary     bool            `json:"is_primary"`
-	RxBytes       int64           `json:"rx_bytes"`
-	TxBytes       int64           `json:"tx_bytes"`
-	PeerCount     int             `json:"peer_count"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	ID             string          `json:"id"`
+	NodeID         string          `json:"node_id"`
+	Name           string          `json:"name"`
+	Protocol       Protocol        `json:"protocol"`
+	Engine         DataplaneEngine `json:"engine"`
+	ContainerName  string          `json:"container_name,omitempty"`
+	ConfigPath     string          `json:"config_path"`
+	ListenPort     int             `json:"listen_port"`
+	SubnetPrefix   string          `json:"subnet_prefix"`
+	ServerPubKey   string          `json:"server_public_key"`
+	ClientParams   json.RawMessage `json:"client_params,omitempty"`
+	AllowedSources []string        `json:"allowed_sources,omitempty"`
+	Adopted        bool            `json:"adopted"`
+	IsPrimary      bool            `json:"is_primary"`
+	RxBytes        int64           `json:"rx_bytes"`
+	TxBytes        int64           `json:"tx_bytes"`
+	PeerCount      int             `json:"peer_count"`
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // RelayProtocol defines the L4 transport forwarded by a Mode A relay.

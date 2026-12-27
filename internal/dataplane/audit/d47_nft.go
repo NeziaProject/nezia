@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
 const (
@@ -30,6 +32,7 @@ type D47Options struct {
 	PublicDomain  string
 	ExtraUDPPorts []int
 	ExtraTCPPorts []int
+	PortACLs      []agentv1.PortACL
 	HasMTLS       bool
 }
 
@@ -38,6 +41,7 @@ type InputFirewallConfig struct {
 	SSHPorts  []int
 	UDPPorts  []int
 	TCPPorts  []int
+	PortACLs  []agentv1.PortACL
 	AllowHTTP bool
 	HasMTLS   bool
 }
@@ -79,6 +83,10 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 		tcpPorts = append(tcpPorts, 80, 443)
 	}
 	tcpPorts = uniqueValidPorts(tcpPorts)
+	udpPorts, tcpPorts, aclRules, aclErr := filterAndPreparePortACLs(sshPorts, udpPorts, tcpPorts, cfg.PortACLs)
+	if aclErr != nil {
+		return "", aclErr
+	}
 
 	var b strings.Builder
 	b.WriteString("table inet nezia_input\ndelete table inet nezia_input\ntable inet nezia_input {\n")
@@ -95,6 +103,9 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 	}
 	if len(tcpPorts) > 0 {
 		fmt.Fprintf(&b, "\t\ttcp dport { %s } accept\n", joinIntPorts(tcpPorts))
+	}
+	for _, rule := range aclRules {
+		b.WriteString(rule)
 	}
 	if cfg.HasMTLS {
 		fmt.Fprintf(&b, "\t\tmeta mark %s accept\n", mtlsAllowMark)

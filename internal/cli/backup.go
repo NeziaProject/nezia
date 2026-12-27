@@ -45,7 +45,7 @@ func runBackupExport(args []string, p *Printer, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", envDefault("NEZIA_DATA_DIR", "/var/lib/nezia"), "Persistent data directory")
 	outPath := fs.String("out", "", "Output bundle file path (default: <data-dir>/backups/<timestamp>)")
-	pass := fs.String("passphrase", os.Getenv("NEZIA_BACKUP_PASSPHRASE"), "Optional Argon2id+AES-256-GCM passphrase")
+	pass := fs.String("passphrase", envDefault("NEZIA_BACKUP_PASSPHRASE", ""), "Optional Argon2id+AES-256-GCM passphrase")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -124,9 +124,11 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 	inPath := fs.String("in", "", "Backup bundle path to restore")
 	dataDir := fs.String("data-dir", envDefault("NEZIA_DATA_DIR", "/var/lib/nezia"), "Target data directory")
 	pass := fs.String("passphrase", os.Getenv("NEZIA_BACKUP_PASSPHRASE"), "Passphrase for encrypted .enc bundles")
+	promoteCP := fs.Bool("promote-cp", false, "Promote this host as the new Control Plane (clear cp_ota_node_id & rotate leaf mTLS cert)")
+	mtlsAddr := fs.String("mtls-addr", "", "Optional Fleet mTLS address to persist when --promote-cp is set (e.g. :8443)")
 	noRestart := fs.Bool("no-restart", false, "Do not restart nezia.service after restore")
 	if err := fs.Parse(args); err != nil || strings.TrimSpace(*inPath) == "" {
-		_, _ = fmt.Fprintln(stderr, "Usage: nezia backup restore -in <bundle> [-data-dir /var/lib/nezia] [-passphrase <secret>]")
+		_, _ = fmt.Fprintln(stderr, "Usage: nezia backup restore -in <bundle> [-data-dir /var/lib/nezia] [-passphrase <secret>] [-promote-cp] [-mtls-addr :8443]")
 		return 2
 	}
 	raw, err := os.ReadFile(*inPath)
@@ -144,6 +146,14 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 		return 1
 	}
 	p.OK("Restored %d files from %s (version=%s)", len(man.Files), man.CreatedAt.Format(time.RFC3339), man.NeziaVersion)
+	if *promoteCP {
+		res, pErr := PromoteControlPlane(ctx, *dataDir, strings.TrimSpace(*mtlsAddr))
+		if pErr != nil {
+			p.Err("promote-cp failed after restore: %v", pErr)
+			return 1
+		}
+		printPromoteSummary(p, res)
+	}
 	if !*noRestart && os.Geteuid() == 0 {
 		_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia.service").Run()
 		p.OK("Restarted nezia.service")

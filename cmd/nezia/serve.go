@@ -19,6 +19,7 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/fleet"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 	"github.com/NeziaProject/nezia/internal/platform/httpapi"
 	"github.com/NeziaProject/nezia/internal/platform/logger"
@@ -62,6 +63,13 @@ func runServe(args []string, stderr io.Writer) int {
 	if st, sErr := db.GetSetting(ctx, "public_sub_only"); sErr == nil && st != nil {
 		publicSubOnly = strings.EqualFold(strings.TrimSpace(st.Value), "true")
 	}
+	effectiveMTLS := strings.TrimSpace(*mtlsAddr)
+	mtlsFromEnv := effectiveMTLS != ""
+	if !mtlsFromEnv {
+		if st, sErr := db.GetSetting(ctx, fleet.SettingFleetMTLSAddr); sErr == nil && st != nil {
+			effectiveMTLS = strings.TrimSpace(st.Value)
+		}
+	}
 
 	bus := plugins.NewBus()
 	srv := httpapi.New(&httpapi.Config{
@@ -71,7 +79,8 @@ func runServe(args []string, stderr io.Writer) int {
 		PublicDomain:        effectiveDomain,
 		PublicDomainFromEnv: domainFromEnv,
 		PublicSubOnly:       publicSubOnly,
-		MTLSAddr:            strings.TrimSpace(*mtlsAddr),
+		MTLSAddr:            effectiveMTLS,
+		MTLSAddrFromEnv:     mtlsFromEnv,
 		DataDir:             *dataDir,
 		CertCacheDir:        filepath.Join(*dataDir, "certs"),
 		PKIDir:              filepath.Join(*dataDir, "pki"),

@@ -100,13 +100,14 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Mode                   string `json:"mode"`
-		Engine                 string `json:"engine"`
-		UpgradeKernelAndReboot bool   `json:"upgrade_kernel_and_reboot"`
-		InterfaceName          string `json:"interface_name"`
-		ListenPort             int    `json:"listen_port"`
-		SubnetPrefix           string `json:"subnet_prefix"`
-		I1                     string `json:"i1"`
+		Mode                   string   `json:"mode"`
+		Engine                 string   `json:"engine"`
+		UpgradeKernelAndReboot bool     `json:"upgrade_kernel_and_reboot"`
+		InterfaceName          string   `json:"interface_name"`
+		ListenPort             int      `json:"listen_port"`
+		SubnetPrefix           string   `json:"subnet_prefix"`
+		I1                     string   `json:"i1"`
+		AllowedSources         []string `json:"allowed_sources"`
 	}
 	if r.ContentLength > 0 {
 		if err = decodeJSON(r, &req); err != nil {
@@ -119,6 +120,15 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(req.Mode) == "" {
 		req.Mode = "parallel"
+	}
+	var normACL []string
+	if len(req.AllowedSources) > 0 {
+		var aclErr error
+		normACL, aclErr = fleet.NormalizeAllowedSources(req.AllowedSources)
+		if aclErr != nil {
+			writeError(w, http.StatusBadRequest, aclErr.Error())
+			return
+		}
 	}
 	plan, err := vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
 		Mode:                   req.Mode,
@@ -161,6 +171,14 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	if len(normACL) > 0 {
+		if rawACL, mErr := json.Marshal(normACL); mErr == nil {
+			_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+				Key:   fleet.PendingInterfaceACLKey(node.ID, plan.InterfaceName),
+				Value: string(rawACL),
+			})
+		}
 	}
 	_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
 		Key:   fleet.AWGSetupErrSettingKey(node.ID),

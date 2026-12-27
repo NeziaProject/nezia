@@ -35,6 +35,7 @@ type Config struct {
 	PublicDomainFromEnv bool   // True when PublicDomain was pinned via NEZIA_DOMAIN/-domain
 	PublicSubOnly       bool   // Restrict public :443 to /sub/* + health (admin VPN/loopback only)
 	MTLSAddr            string // Optional On-Demand Fleet mTLS bind (e.g. :8443)
+	MTLSAddrFromEnv     bool   // True when MTLSAddr was pinned via NEZIA_MTLS_ADDR/-mtls-addr
 	CertCacheDir        string
 	DataDir             string
 	PKIDir              string
@@ -94,6 +95,7 @@ func New(cfg *Config, st store.Store, sealer *auth.Sealer, bus *plugins.Bus, log
 		sealer: sealer,
 		fleet: &fleet.Service{
 			Store:        st,
+			Sealer:       sealer,
 			Bus:          bus,
 			CPInstanceID: cpID,
 			MTLSAddr:     c.MTLSAddr,

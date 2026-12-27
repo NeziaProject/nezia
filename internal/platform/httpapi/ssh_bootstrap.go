@@ -185,6 +185,8 @@ tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 curl --proto '=https' --tlsv1.2 -fsSL '%s' -o "$tmp"
 bash "$tmp" --agent-only
+rm -f /etc/nezia-agent/agent.env /usr/bin/nezia-agent 2>/dev/null || true
+rmdir /etc/nezia-agent 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable nezia-agent.service
 systemctl restart nezia-agent.service`, clean), nil
