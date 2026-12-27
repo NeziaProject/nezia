@@ -4,6 +4,31 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.11.1] - 2026-12-28
+
+### Fixed
+
+- **Loopback vs Fleet mTLS Port Collision & Stale mTLS Leaf SANs (P0-1):**
+  - Separated default loopback HTTP bind (`127.0.0.1:8000`) from Fleet mTLS (`:8443`) across `nezia serve`, `nezia bootstrap`, and docs, while automatically resolving legacy `127.0.0.1:8443` vs `:8443` overlaps at startup and in `PUT /api/v1/settings/mtls` (scoping mTLS to `<host_public_ip>:8443` or shifting loopback instead of crash-looping).
+  - Updated `buildMTLSSANs` and `detectServerPublicIP` (`internal/platform/httpapi/listener_net.go`) to inspect local OS network interfaces first so regenerated `nezia-fleet-mtls.crt` certificates always carry the promoted host's live IP(s) rather than stale `nodes` rows from a restored backup.
+- **`MTLSFirewall` Reconcile Syncs `table inet nezia_input` (P0-2):**
+  - Added `audit.RefreshInputNFTIfPresent` (`internal/dataplane/audit/d47_refresh.go`) invoked from `HostApplier` immediately after `relay.SyncMTLSFirewall`, ensuring `meta mark 0x4e5a4d54 accept` is added/removed in existing `table inet nezia_input` without requiring a manual `harden` trigger.
+- **Zero-SSH `RebindCP` on Legacy Agents (`< v1.11.0`) & Agent Unit Hygiene (P0-3, P2-6):**
+  - Updated `ApplyRebindCP` (`internal/dataplane/runner/rebind_env.go`) to dynamically detect active `EnvironmentFile=` (`/etc/nezia/agent.env` vs legacy `/etc/nezia-agent/agent.env`), fall back to `os.Getenv` for `NEZIA_{CA,CLIENT}_*` (and legacy `NEZIA_AGENT_*` aliases), and update `NEZIA_AGENT_MP_ENDPOINT` when present.
+  - Added `ReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent` to both `nezia-agent.service` (eliminating first-boot `exit 75` drop-in restarts) and the legacy OTA drop-in, fixed the `RebindCP` restart log message, and removed stale `/usr/local/bin/nezia-agent` duplicates after `/usr/bin/nezia-agent` OTA.
+- **Multi-Exit Backbone AWG 3.1+ Parameter Rendering & Independent `table inet nezia_uplink` (P0-4, P1-2):**
+  - Fixed `renderUplinkAWGConf` (`internal/dataplane/uplink/keygen.go`) to parse stringified numbers/ranges from `node_interfaces.client_params` (`Jc..S4`, `HeaderProtectionKey`, `ContentPaddingAddition`, `RandomTrailers`, `DisableCookies`, jittered timers, `I1..I5`) in canonical `vpn.OrderedServerAWGParamKeys()` order and surface parse/bring-up errors into `UplinkStatus.LastError`.
+  - Added standalone `table inet nezia_uplink` (`internal/dataplane/uplink/uplink_nft.go`, `/etc/nftables.d/nezia-uplink.nft`) providing masquerade, `meta mark set 0x4e5a`, and TCP MSS clamping for Multi-Exit uplinks even when Mode B Smart Entry is disabled.
+- **Amnis ULM Catalog URLs, Safe Adoption of Legacy `table inet brain`, External Conflict Pre-Flight & DNS Bind Hardening (P0-5, P0-6, P1-2, P1-3):**
+  - Aligned all 17 built-in & community ULM lists (`internal/core/ulm/catalog.go`) 1:1 with `AmnisProject/amnis/lists/catalog.yaml` (`builtin/<cat>/<file>.list` + `itdog-inside`, `itdog-geoblock`, `refilter-community`, `antifilter-community`) with automatic legacy ID alias migration (`ai`, `instagram`, `facebook`, `ru-gov-bypass`, etc.).
+  - Added Safe Adoption in `ApplyBrainNFT` (`internal/dataplane/smartentry/brain_adopt.go`): detects legacy `set vpn_dst` lacking `flags dynamic`, snapshots live IPv4 elements via `nft -j`, atomically recreates `table inet brain`, and restores them; gated `DeleteBrainNFT` on ownership (`/etc/nftables.d/nezia-brain.nft` or `brainActive`) so foreign `table inet brain` is never wiped on disable.
+  - Added pre-flight external `nftables` conflict checks (external `input policy drop` without `:5353` and conflicting `dnat :53` rules) in both `ApplyBrainNFT` and `nezia doctor` (`InspectSmartEntryConflicts`).
+  - Hardened embedded Go DNS (`dns_listen.go`, `brain_nft.go`) to bind strictly on `127.0.0.1:<port>` + `client_ifaces` IPv4s (never WAN wildcard `*:5353`) and explicitly drop non-loopback/non-client traffic to `:5353` in `table inet brain`.
+- **DTLS 1.2 `I1` Audit Parity, SSH Audit Score, CLI & Userspace Footprint (P1-1, P1-4, P2-1..P2-6):**
+  - Added `-enrol-local` (default `true`) to `nezia promote-cp` / `nezia backup restore -promote-cp` to automatically re-enrol the local host's `nezia-agent` and auto-`chown` `/var/lib/nezia` to `nezia:nezia` when run as root.
+  - Added `nezia service-token <show|ensure|rotate>` for local M2M / AI-agent `X-Service-Token` workflows and allowed raw `content` alongside `url` in `POST /api/v1/tools/ulm-preview`.
+  - Extended RFC 6347 DTLS 1.2 `I1` ClientHello (`internal/core/vpn/cps.go`) to `>= 104 B` static hex payload (0 warnings in `nezia doctor` while still fitting single QR), flagged `ssh_password_auth_off: false` in `InspectSystem` so password-auth hosts never score `optimal`, auto-detected `NEZIA_LOOPBACK_ADDR` from `/etc/nezia/serve.env` in `nezia status`, added `backup`/`service-token` to `nezia --help` and `--help` handling to `uplinks`/`smart-entry`/`backup`, improved Day-1 QUIC QR handoff copy, and added SHA-256 prebuilt static `amneziawg-go` release assets (`linux/{amd64,arm64}`) with minimal `gcc make libc6-dev` fallback in `--engine userspace`.
+
 ## [1.11.0] - 2026-12-27
 
 ### Added

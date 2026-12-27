@@ -72,6 +72,25 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" dist/checksums.txt.bundle --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build & upload prebuilt static amneziawg-go (linux/amd64 + linux/arm64)
+        run: |
+          git clone --depth 1 --branch v3.1.20261221 https://github.com/amnezia-vpn/amneziawg-go.git /tmp/amneziawg-go
+          mkdir -p dist/awg-go
+          for arch in amd64 arm64; do
+            (cd /tmp/amneziawg-go && CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath -ldflags="-s -w" -o "/tmp/amneziawg-go-${arch}" .)
+            mkdir -p "/tmp/awg-pkg-${arch}"
+            cp "/tmp/amneziawg-go-${arch}" "/tmp/awg-pkg-${arch}/amneziawg-go"
+            chmod 0755 "/tmp/awg-pkg-${arch}/amneziawg-go"
+            tar -czf "dist/awg-go/amneziawg-go_linux_${arch}.tar.gz" -C "/tmp/awg-pkg-${arch}" amneziawg-go
+          done
+          (cd dist/awg-go && sha256sum amneziawg-go_linux_*.tar.gz > amneziawg-go-checksums.txt)
+          gh release upload "${GITHUB_REF_NAME}" \
+            dist/awg-go/amneziawg-go_linux_amd64.tar.gz \
+            dist/awg-go/amneziawg-go_linux_arm64.tar.gz \
+            dist/awg-go/amneziawg-go-checksums.txt \
+            --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Attest build provenance (SLSA)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
@@ -80,3 +99,5 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/checksums.txt
+            dist/awg-go/*.tar.gz
+            dist/awg-go/amneziawg-go-checksums.txt

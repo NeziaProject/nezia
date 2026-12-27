@@ -17,7 +17,7 @@ Before proposing any mutation on a live server:
 
 ```bash
 nezia version
-nezia status -loopback 127.0.0.1:8000   # or default 127.0.0.1:8443
+nezia status   # auto-detects NEZIA_LOOPBACK_ADDR from /etc/nezia/serve.env (default 127.0.0.1:8000)
 nezia doctor
 systemctl is-active nezia nezia-agent
 journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -n 30
@@ -44,8 +44,9 @@ journalctl -u nezia -u nezia-agent --since "6 hours ago" -p warning --no-pager -
 - **Fleet Watchdog & Telegram Alerts:** Control Plane runs a 30s heartbeat watchdog (`node.offline` -> `node.online`), edge-triggered `node.reconcile_error` -> `node.reconcile_recovered`, `node.audit_warn`, and 6h `update.available` release notifications.
 - **Peer classification (`standard` / `router` / `infra`):** Adopted backbone, relay, and site-to-site peers are auto-classified as `infra` (owned by an admin user, excluded from client/user monthly traffic totals) and can be reclassified via `PATCH /api/v1/peers/{id}` (`device_type`).
 - **Safe node deletion & fleet management:** `GET /api/v1/nodes` marks the active local Control Plane host with `is_control_plane: true` and `DELETE /api/v1/nodes/{id}` refuses to delete it (`409 Conflict`). Secondary nodes require exact-name confirmation in WebUI `NodesPage`.
+- **Programmatic / AI-Agent Admin API Auth (`X-Service-Token`):** run `TOK=$(nezia service-token ensure)` on the Control Plane host to read or mint `NEZIA_SERVICE_TOKEN` in `/etc/nezia/serve.env` (without manual edits), then pass `-H "X-Service-Token: $TOK"` to local loopback `/api/v1/*` requests (e.g. `http://127.0.0.1:8000/api/v1/nodes`). Never log or expose the token outside the host.
 - **Full Control Plane backup, verify & restore before risky changes:**
-  - CLI: `sudo -u nezia nezia backup export -data-dir /var/lib/nezia -passphrase "<secret>" -out backup.nezia-backup.enc`, verify with `nezia backup verify`, and restore with `nezia backup restore` (auto-creates a `pre-restore-*.tar.gz` snapshot).
+  - CLI (works on minimal Debian 13 without `sudo`): `runuser -u nezia -- nezia backup export -data-dir /var/lib/nezia -passphrase "<secret>" -out backup.nezia-backup.enc`, verify with `runuser -u nezia -- nezia backup verify`, and restore with `nezia backup restore -in backup.nezia-backup.enc -promote-cp -mtls-addr :8443` (auto-creates a `pre-restore-*.tar.gz` snapshot, re-enrols the local agent when `-promote-cp` is set, and fixes `/var/lib/nezia` ownership when run as root).
   - HTTP API / WebUI / Telegram / S3: `POST /api/v1/maintenance/backup/{export,verify,restore}`, `GET/DELETE /api/v1/maintenance/backups/{name}`, and S3-compatible off-site backups (`GET/PUT /api/v1/maintenance/s3`, `POST /api/v1/maintenance/s3/{test,upload}` with pure-Go SigV4, `AES-256-GCM` sealed keys, independent `daily`/`weekly` scheduler, and `keep_last` retention pruning in *Settings → Maintenance*), plus on-demand `/backup` and scheduled encrypted backup delivery to admin Telegram chats (*Settings → Telegram Bot*).
 
 ## 3. Hard Security Guardrails

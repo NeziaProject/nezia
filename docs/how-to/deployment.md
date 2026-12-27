@@ -38,7 +38,7 @@ Optional flags can be passed after `--`:
 
 The bootstrapper installs `nezia.service` (unprivileged) and `nezia-agent.service`,
 prints a single-use 15-minute `/setup?token=...` link, and keeps an emergency
-`ssh -L 8443:127.0.0.1:8443` fallback ready.
+`ssh -L 8000:127.0.0.1:8000` fallback ready.
 
 ## Privilege Separation
 
@@ -78,25 +78,25 @@ Supply a passphrase in the WebUI or `-passphrase` in the CLI to seal the entire 
 ### CLI Backup, Verification & Restore
 
 ```bash
-# 1. Export an encrypted full Control Plane backup (no downtime)
-sudo -u nezia nezia backup export \
+# 1. Export an encrypted full Control Plane backup (no downtime; works on minimal Debian 13 without sudo)
+runuser -u nezia -- nezia backup export \
   -data-dir /var/lib/nezia \
   -passphrase "<strong-passphrase>" \
   -out /var/lib/nezia/backups/nezia-prod.nezia-backup.enc
 
 # 2. Verify SHA-256 manifest + SQLite PRAGMA integrity_check before relying on a backup
-sudo -u nezia nezia backup verify \
+runuser -u nezia -- nezia backup verify \
   -in /var/lib/nezia/backups/nezia-prod.nezia-backup.enc \
   -passphrase "<strong-passphrase>"
 
 # 3. Restore on the same host or onto a fresh Control Plane server
-# Automatically creates a pre-restore-*.tar.gz safety snapshot first
-sudo systemctl stop nezia
-sudo -u nezia nezia backup restore \
+# Automatically creates a pre-restore-*.tar.gz safety snapshot first (auto-chowns /var/lib/nezia when run as root)
+systemctl stop nezia
+nezia backup restore \
   -data-dir /var/lib/nezia \
   -in /var/lib/nezia/backups/nezia-prod.nezia-backup.enc \
   -passphrase "<strong-passphrase>"
-sudo systemctl start nezia
+systemctl start nezia
 ```
 
 > **WebUI Restore:** Uploading a `.tar.gz` or `.nezia-backup.enc` bundle in *Settings → Maintenance* runs fail-closed verification first, displays the manifest summary (version, timestamp, file count), requires explicit confirmation, writes a `pre-restore` snapshot, and triggers a graceful service restart.
@@ -114,10 +114,17 @@ In *Settings → Updates & Protocol*:
 
 ### Zero-Downtime Control Plane Migration
 
-1. Export an encrypted bundle from the source Control Plane (WebUI or `nezia backup export`).
-2. Install `nezia` on the destination host (`install.sh`) and stop `nezia.service`.
-3. Restore the bundle (`nezia backup restore`) — database, users, peers, encrypted Telegram bot token, and mTLS CA/certificates transfer intact.
-4. Start `nezia.service` and point remote `nezia-agent` nodes' `NEZIA_ENDPOINT` to the new host (existing mTLS client certificates remain valid because the CA is preserved).
+1. Export an encrypted bundle from the source Control Plane (WebUI *Settings → Maintenance* or `runuser -u nezia -- nezia backup export`).
+2. Bootstrap the destination host (`install.sh` + `nezia bootstrap`), then restore and promote it in one atomic command:
+   ```bash
+   nezia backup restore \
+     -in nezia-prod.nezia-backup.enc \
+     -passphrase "<strong-passphrase>" \
+     -promote-cp \
+     -mtls-addr :8443
+   ```
+   `-promote-cp` preserves the Fleet Root CA (`ca.crt`/`ca.key`), archives the stale leaf mTLS cert so a fresh cert with the new host's IP/DNS SANs is issued on startup, clears `cp_ota_node_id`, re-enrols the local `nezia-agent` (`-enrol-local=true`), fixes `/var/lib/nezia` ownership, and restarts `nezia` + `nezia-agent`.
+3. Migrate all remote fleet agents fail-closed without SSH from the source Control Plane WebUI (*Settings → Security → Migrate Fleet Control Plane*) or via `POST /api/v1/fleet/rebind-cp` with `{"new_url":"https://<new-cp-ip>:8443"}` — each agent probes the new Control Plane before touching `/etc/nezia/agent.env` and restarts cleanly.
 
 ## Migrating from Nezia 1.x (PostgreSQL)
 

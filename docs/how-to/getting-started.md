@@ -38,9 +38,9 @@ If you prefer not to type SSH commands, download the portable **[Nezia Helper](h
    - **With `--domain`:** open the printed `https://vpn.example.com/setup?token=...` link.
    - **Without a domain (Zero-Exposure default):** open a temporary SSH tunnel from your computer:
      ```bash
-     ssh -L 8443:127.0.0.1:8443 root@<YOUR-VDS-IP>
+     ssh -L 8000:127.0.0.1:8000 root@<YOUR-VDS-IP>
      ```
-     Then open `http://127.0.0.1:8443/setup?token=...` and set your admin password.
+     Then open `http://127.0.0.1:8000/setup?token=...` and set your admin password.
 
 3. **Create your first VPN client (3 clicks):**
    - Click **New Config** on Overview → choose **Phone / PC (Standard)** → enter a name → **Create**.

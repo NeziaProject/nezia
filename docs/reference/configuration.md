@@ -7,7 +7,7 @@ description: Runtime flags, environment variables, systemd units, SQLite WAL sto
 
 Nezia 2.0 ships as two static Go binaries (`CGO_ENABLED=0`, zero runtime dependencies):
 
-- **`nezia`** — Control Plane (`nezia serve`), local privilege-separated agent (`nezia agent`), and operator CLI (`bootstrap`, `backup`, `status`, `doctor`, `update`, `setup-token`, `enrol-ssh`, `migrate-pg`, `uninstall`, `version`).
+- **`nezia`** — Control Plane (`nezia serve`), local privilege-separated agent (`nezia agent`), and operator CLI (`bootstrap`, `backup`, `promote-cp`, `uplinks`, `smart-entry`, `status`, `doctor`, `cps-gen`, `update`, `setup-token`, `service-token`, `enrol-ssh`, `migrate-pg`, `uninstall`, `version`).
 - **`nezia-agent`** — pull-only edge agent for remote Exit, Entry, or Relay nodes.
 
 There is **no `.env` file, no PostgreSQL server, and no external Docker Compose stack** required.
@@ -21,7 +21,7 @@ Runs strictly as an unprivileged user (`User=nezia`, `0 CAP_NET_ADMIN`, `0 docke
 | Flag | Environment Variable | Default | Purpose |
 | :--- | :--- | :--- | :--- |
 | `-data-dir` | `NEZIA_DATA_DIR` | `/var/lib/nezia` | Persistent directory for `nezia.db` (SQLite WAL), `master.key`, `certs/`, `pki/`, `backups/`. |
-| `-loopback` | `NEZIA_LOOPBACK_ADDR` | `127.0.0.1:8443` | Always-on local HTTP listener for `ssh -L` and **Nezia Helper** tunnels. |
+| `-loopback` | `NEZIA_LOOPBACK_ADDR` | `127.0.0.1:8000` | Always-on local HTTP listener for `ssh -L` and **Nezia Helper** tunnels (separated from Fleet mTLS `:8443`). |
 | `-agent-sock` | `NEZIA_AGENT_SOCK` | `""` | Unix domain socket path (e.g. `/run/nezia/agent.sock`) for the local privileged `nezia agent`. |
 | `-vpn-addr` | `NEZIA_VPN_ADDR` | `""` | VPN-First HTTPS listener (e.g. `10.8.1.1:443`) using internal TLS. |
 | `-domain` | `NEZIA_DOMAIN` | `""` | Optional public FQDN enabling automatic Let's Encrypt ACME HTTPS (required for public `/sub/<token>` links). |
@@ -64,10 +64,13 @@ sudo nezia setup-token -ttl 30
 # Fail-closed SHA-256 OTA update with binary self-check & automatic rollback
 sudo nezia update [--dry-run] [--version v1.x.y] [--binary nezia|nezia-agent]
 
+# Issue or rotate local M2M / AI-agent X-Service-Token in /etc/nezia/serve.env
+nezia service-token ensure
+
 # Export, verify, or restore a full Control Plane bundle (SQLite + master.key + PKI)
-sudo -u nezia nezia backup export [-data-dir /var/lib/nezia] [-passphrase "..."] [-out backup.nezia-backup.enc]
-sudo -u nezia nezia backup verify -in backup.nezia-backup.enc [-passphrase "..."]
-sudo -u nezia nezia backup restore -in backup.nezia-backup.enc [-data-dir /var/lib/nezia] [-passphrase "..."]
+runuser -u nezia -- nezia backup export [-data-dir /var/lib/nezia] [-passphrase "..."] [-out backup.nezia-backup.enc]
+runuser -u nezia -- nezia backup verify -in backup.nezia-backup.enc [-passphrase "..."]
+nezia backup restore -in backup.nezia-backup.enc [-data-dir /var/lib/nezia] [-passphrase "..."] [-promote-cp] [-mtls-addr :8443]
 
 # Clean uninstall (preserves active VPN tunnels when --keep-vpn is passed)
 sudo nezia uninstall --keep-vpn [--purge-data]

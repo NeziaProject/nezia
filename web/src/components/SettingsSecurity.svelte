@@ -85,7 +85,7 @@
     await app.logout();
   }
 
-  const jumpCmd = 'ssh -J root@<RU-RELAY-IP> -L 8443:127.0.0.1:8443 root@<EXIT-SERVER-IP>';
+  const jumpCmd = 'ssh -J root@<RU-RELAY-IP> -L 8000:127.0.0.1:8000 root@<EXIT-SERVER-IP>';
 
   async function copyJumpCmd(): Promise<void> {
     if (await copyText(jumpCmd)) app.toast(app.t('copied'));
