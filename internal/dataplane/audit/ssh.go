@@ -114,6 +114,57 @@ func ParseSSHEffectiveConfig(raw string, sa *agentv1.SystemAudit) {
 	sa.SSHPasswordAuthOff = passAuth == "no" && kbdAuth != "yes"
 }
 
+// CollectSSHPorts returns all active OpenSSH listening ports discovered via ssh.socket,
+// `sshd -T`, and /etc/ssh/sshd_config* so default-deny firewalls never lock out operators.
+func CollectSSHPorts(ctx context.Context) []int {
+	var ports []int
+	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "ssh.socket").Run() == nil {
+		if out, err := exec.CommandContext(ctx, "systemctl", "show", "-p", "Listen", "--value", "ssh.socket").Output(); err == nil {
+			ports = append(ports, parseSystemdSocketPorts(string(out))...)
+		}
+	}
+	if sshdPath, err := findSSHDBinary(); err == nil {
+		if out, runErr := exec.CommandContext(ctx, sshdPath, "-T").Output(); runErr == nil { //nolint:gosec // fixed sshd -T probe
+			ports = append(ports, parseAllSSHPorts(string(out))...)
+		}
+	}
+	if len(ports) == 0 {
+		var sa agentv1.SystemAudit
+		parseSSHConfigFiles(&sa)
+		if sa.SSHPort > 0 {
+			ports = append(ports, sa.SSHPort)
+		}
+	}
+	return uniqueValidPorts(ports)
+}
+
+func parseAllSSHPorts(raw string) []int {
+	var ports []int
+	for line := range strings.SplitSeq(raw, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.EqualFold(fields[0], "port") {
+			if n, err := strconv.Atoi(fields[1]); err == nil && n > 0 && n <= 65535 {
+				ports = append(ports, n)
+			}
+		}
+	}
+	return ports
+}
+
+func parseSystemdSocketPorts(raw string) []int {
+	var ports []int
+	for tok := range strings.FieldsSeq(raw) {
+		s := tok
+		if _, after, ok := strings.CutLast(tok, ":"); ok {
+			s = after
+		}
+		if n, err := strconv.Atoi(strings.Trim(s, "[]()")); err == nil && n > 0 && n <= 65535 {
+			ports = append(ports, n)
+		}
+	}
+	return ports
+}
+
 func parseSSHConfigFiles(sa *agentv1.SystemAudit) {
 	var paths []string
 	if matches, err := filepath.Glob("/etc/ssh/sshd_config.d/*.conf"); err == nil {

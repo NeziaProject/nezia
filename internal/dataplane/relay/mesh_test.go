@@ -29,9 +29,9 @@ func TestRenderMeshNFTValidRoamAndHomeLAN(t *testing.T) {
 	}
 	for _, want := range []string{
 		"table inet nezia_mesh",
-		`iifname "awg-roam" oifname "awg-roam" accept`,
-		`iifname "awg-roam" oifname "awg-home" ip daddr { 192.168.1.0/24 } accept`,
-		`iifname "awg-home" oifname "awg-roam" ct state established,related accept`,
+		`iifname "awg-roam" oifname "awg-roam" meta mark set 0x4e5a accept`,
+		`iifname "awg-roam" oifname "awg-home" ip daddr { 192.168.1.0/24 } meta mark set 0x4e5a accept`,
+		`iifname "awg-home" oifname "awg-roam" ct state established,related meta mark set 0x4e5a accept`,
 		"tcp flags syn tcp option maxseg size set rt mtu",
 	} {
 		if !strings.Contains(doc, want) {

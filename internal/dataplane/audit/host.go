@@ -35,13 +35,16 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 	if _, err := exec.LookPath("docker"); err == nil {
 		sa.DockerPresent = true
 	}
+	var nftRuleset string
 	if out, err := exec.CommandContext(ctx, "nft", "list", "ruleset").Output(); err == nil {
-		sa.CVE202698432Protected = strings.Contains(string(out), "hdrlength != 5")
+		nftRuleset = string(out)
+		sa.CVE202698432Protected = strings.Contains(nftRuleset, "hdrlength != 5")
 	}
 	if err := exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "fail2ban").Run(); err == nil {
 		sa.Fail2banActive = true
 	}
 	inspectSSH(ctx, &sa)
+	inspectHostNetworkSecurity(nftRuleset, &sa)
 
 	fillHostResources(&sa)
 	if !sa.BBREnabled {
@@ -58,6 +61,9 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 
 // ComputeScore derives "optimal", "warning", or "critical" from system and instance findings.
 func ComputeScore(rep *agentv1.AuditReport) string {
+	if len(rep.System.CriticalIssues) > 0 {
+		return "critical"
+	}
 	for i := range rep.Instances {
 		if len(rep.Instances[i].Errors) > 0 {
 			return "critical"

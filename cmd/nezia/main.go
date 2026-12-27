@@ -20,6 +20,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/cli"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 	"github.com/NeziaProject/nezia/internal/dataplane/audit"
+	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 	"github.com/NeziaProject/nezia/internal/dataplane/runner"
 	"github.com/NeziaProject/nezia/internal/platform/logger"
 )
@@ -72,7 +73,25 @@ func runDoctor(stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	sys := audit.InspectSystem(ctx)
-	rep := &agentv1.AuditReport{System: sys}
+	adopted := driver.DiscoverAdopted(ctx)
+	insts := make([]agentv1.VPNInstanceAudit, 0, len(adopted))
+	for i := range adopted {
+		a := &adopted[i]
+		ia := agentv1.VPNInstanceAudit{
+			Name:       a.Container,
+			Runtime:    a.Engine,
+			ListenPort: a.ListenPort,
+			PeersCount: len(a.Peers),
+		}
+		if a.Protocol == "xray" {
+			ia.Protocol = "xray"
+		} else {
+			ia.Protocol = audit.DetectAWGMode(a.Interface)
+			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
+		}
+		insts = append(insts, ia)
+	}
+	rep := &agentv1.AuditReport{System: sys, Instances: insts}
 	rep.Score = audit.ComputeScore(rep)
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")

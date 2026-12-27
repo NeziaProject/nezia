@@ -5,6 +5,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -36,7 +37,8 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 	}
 	if st.HardeningProfile == "enforce-d47" || st.HardeningProfile == "D-47+D-50" || st.HardeningProfile == "docker-safe" {
 		dockerSafe := hasDocker || st.HardeningProfile == "docker-safe"
-		if fixed := audit.ApplyBaselineD47(ctx, dockerSafe, a.Log); len(fixed) > 0 {
+		d47Opts := collectD47Options(st, dockerSafe)
+		if fixed := audit.ApplyBaselineD47WithOptions(ctx, d47Opts, a.Log); len(fixed) > 0 {
 			details = append(details, "d47:"+strings.Join(fixed, ","))
 		}
 	}
@@ -82,6 +84,14 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 		details = append(details, fmt.Sprintf("mesh:%d", rules))
 	}
 
+	if st.MTLSFirewall != nil {
+		allowed, err := relay.SyncMTLSFirewall(ctx, st.MTLSFirewall, a.Log)
+		if err != nil {
+			return nil, fmt.Errorf("reconcile mtls firewall: %w", err)
+		}
+		details = append(details, fmt.Sprintf("mtls:%d", allowed))
+	}
+
 	out.Detail = strings.Join(details, "; ")
 	return out, nil
 }
@@ -120,4 +130,41 @@ func (a *HostApplier) applyXray(ctx context.Context, cs *agentv1.ContainerSpec, 
 	}
 	detail := fmt.Sprintf("%s +%d/-%d clients", cs.Name, res.Added, res.Removed)
 	return agentv1.ContainerStatus{Name: cs.Name, Status: st}, detail, res.ExternalClients, nil
+}
+
+func collectD47Options(st *agentv1.DesiredState, dockerSafe bool) *audit.D47Options {
+	opts := &audit.D47Options{
+		DockerSafe:   dockerSafe,
+		PublicDomain: st.PublicDomain,
+		HasMTLS:      st.MTLSFirewall != nil && st.MTLSFirewall.Enabled,
+	}
+	if st.SetupAWG != nil && st.SetupAWG.ListenPort > 0 {
+		opts.ExtraUDPPorts = append(opts.ExtraUDPPorts, st.SetupAWG.ListenPort)
+	}
+	for i := range st.Containers {
+		cs := &st.Containers[i]
+		if cs.Protocol == "awg" {
+			if sc, err := awg.ParseServerConfig(cs.ServerConfig); err == nil && sc.ListenPort > 0 {
+				opts.ExtraUDPPorts = append(opts.ExtraUDPPorts, sc.ListenPort)
+			}
+		} else if cs.Protocol == "xray" {
+			var xcfg struct {
+				ListenPort int `json:"listen_port"`
+			}
+			if json.Unmarshal(cs.ServerConfig, &xcfg) == nil && xcfg.ListenPort > 0 {
+				opts.ExtraTCPPorts = append(opts.ExtraTCPPorts, xcfg.ListenPort)
+			}
+		}
+	}
+	for _, rl := range st.Relays {
+		if rl.ListenPort <= 0 {
+			continue
+		}
+		if rl.Protocol == "tcp" {
+			opts.ExtraTCPPorts = append(opts.ExtraTCPPorts, rl.ListenPort)
+		} else {
+			opts.ExtraUDPPorts = append(opts.ExtraUDPPorts, rl.ListenPort)
+		}
+	}
+	return opts
 }

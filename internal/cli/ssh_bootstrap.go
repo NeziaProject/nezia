@@ -92,7 +92,7 @@ func ProbeSSHHostKey(ctx context.Context, host string, port int, allowPrivate bo
 	var gotFP string
 	stopErr := errors.New("probe-complete")
 	cfg := &ssh.ClientConfig{
-		User:    "nezia-probe",
+		User:    "root",
 		Timeout: 8 * time.Second,
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			gotFP = ssh.FingerprintSHA256(key)

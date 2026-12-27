@@ -20,6 +20,7 @@ var (
 	reSpan      = regexp.MustCompile(`^(\d+)(?:-(\d+))?$`)
 	reLoneRand  = regexp.MustCompile(`^<r\s+\d+>$`)
 	reRealHex   = regexp.MustCompile(`<b\s+0x[0-9a-fA-F]{200,}>`)
+	reHexTag    = regexp.MustCompile(`<b\s+0x([0-9a-fA-F]+)>`)
 )
 
 // DetectAWGMode classifies an [Interface] map into "3.1-mode-a", "3.1-mode-b", "2.0", "1.5", or "1.0".
@@ -83,11 +84,17 @@ func LintAWGInterface(k map[string]string) (errs, warnings []string) {
 		hPairs[i] = [2]int64{lo, hi}
 	}
 
-	hErrs, hWarns := lintAWGModeAndHeaders(k, s, hPairs)
+	hErrs, hWarns := lintAWGModeAndHeaders(k, s, hPairs, jmax)
 	errs = append(errs, hErrs...)
 	warnings = append(warnings, hWarns...)
 
-	i1 := strings.TrimSpace(k["I1"])
+	i1Errs, i1Warns := lintI1Payload(strings.TrimSpace(k["I1"]))
+	errs = append(errs, i1Errs...)
+	warnings = append(warnings, i1Warns...)
+	return errs, warnings
+}
+
+func lintI1Payload(i1 string) (errs, warnings []string) {
 	switch {
 	case i1 == "":
 		warnings = append(warnings, "no I1 signature packet (vulnerable to UDP protocol fingerprinting)")
@@ -96,10 +103,20 @@ func LintAWGInterface(k map[string]string) (errs, warnings []string) {
 	case !reRealHex.MatchString(i1):
 		warnings = append(warnings, "I1 has no real capture of >= 100 bytes")
 	}
+	if m := reHexTag.FindStringSubmatch(i1); len(m) == 2 {
+		hexStr := strings.ToLower(m[1])
+		// QUIC v1 Long Header: first byte 0xc0..0xcf followed by version 0x00000001 (RFC 9000 §14.1).
+		if len(hexStr) >= 10 && hexStr[0] == 'c' && hexStr[2:10] == "00000001" {
+			byteLen := len(hexStr) / 2
+			if byteLen < 1200 {
+				warnings = append(warnings, fmt.Sprintf("QUIC v1 Initial I1 is %d bytes (< 1200 B RFC 9000 §14.1 minimum — regenerate CPS I1)", byteLen))
+			}
+		}
+	}
 	return errs, warnings
 }
 
-func lintAWGModeAndHeaders(k map[string]string, s []int, h [4][2]int64) (errs, warnings []string) {
+func lintAWGModeAndHeaders(k map[string]string, s []int, h [4][2]int64, jmax int) (errs, warnings []string) {
 	if hpk, ok := k["HeaderProtectionKey"]; ok {
 		raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(hpk))
 		if err != nil || len(raw) != 32 {
@@ -120,6 +137,13 @@ func lintAWGModeAndHeaders(k map[string]string, s []int, h [4][2]int64) (errs, w
 		}
 		if _, hasRekey := k["RekeyAfterTime"]; !hasRekey {
 			warnings = append(warnings, "RekeyAfterTime range not set (120s rekey rhythm exposed)")
+		}
+		cpa := strings.TrimSpace(k["ContentPaddingAddition"])
+		if cpa == "" {
+			warnings = append(warnings, "ContentPaddingAddition is missing on AWG 3.1 Mode A (packet-size variance reduced)")
+		}
+		if s[0] == 12 && jmax == 50 && cpa == "" {
+			warnings = append(warnings, "legacy static AWG 3.1 defaults detected (S1=12, Jmax=50, no ContentPaddingAddition) — rotate to randomized per-node params")
 		}
 		return errs, warnings
 	}

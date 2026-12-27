@@ -80,7 +80,7 @@ func RenderAgentUnit(cfg *AgentUnitConfig) string {
 	if strings.TrimSpace(cfg.Subcommand) != "" {
 		execLine = bin + " " + strings.TrimSpace(cfg.Subcommand)
 	}
-	after := "network-online.target"
+	after := "network-online.target nftables.service"
 	if !cfg.Remote {
 		after += " nezia.service"
 	}
@@ -120,8 +120,8 @@ WantedBy=multi-user.target
 func BuildRemoteAgentInstallCmd(scriptURL string) (string, error) {
 	clean := strings.TrimSpace(scriptURL)
 	u, err := url.Parse(clean)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", errors.New("invalid agent install script URL")
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("agent install script URL must be valid https")
 	}
 	if strings.ContainsAny(clean, " \t\r\n'\"`$;&|<>\\") {
 		return "", errors.New("invalid characters in agent install script URL")
@@ -141,7 +141,7 @@ if ! command -v curl >/dev/null 2>&1; then
 fi
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-curl -fsSL '%s' -o "$tmp"
+curl --proto '=https' --tlsv1.2 -fsSL '%s' -o "$tmp"
 bash "$tmp" --agent-only
 systemctl daemon-reload
 systemctl enable nezia-agent.service

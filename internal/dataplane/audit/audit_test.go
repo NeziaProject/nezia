@@ -14,14 +14,15 @@ func TestLintAWG31ModeAAndLegacy(t *testing.T) {
 	t.Parallel()
 
 	modeA := map[string]string{
-		"HeaderProtectionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
-		"RandomTrailers":      "on",
-		"DisableCookies":      "on",
-		"RekeyAfterTime":      "90-150",
-		"Jc":                  "6",
-		"Jmin":                "40",
-		"Jmax":                "200",
-		"S1":                  "41", "S2": "41", "S3": "41", "S4": "41",
+		"HeaderProtectionKey":    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"ContentPaddingAddition": "0-48",
+		"RandomTrailers":         "on",
+		"DisableCookies":         "on",
+		"RekeyAfterTime":         "90-150",
+		"Jc":                     "6",
+		"Jmin":                   "40",
+		"Jmax":                   "200",
+		"S1":                     "41", "S2": "41", "S3": "41", "S4": "41",
 		"H1": "1", "H2": "2", "H3": "3", "H4": "4",
 		"I1": "<b 0x" + strings.Repeat("ab", 120) + ">",
 	}
@@ -31,6 +32,25 @@ func TestLintAWG31ModeAAndLegacy(t *testing.T) {
 	errs, warns := LintAWGInterface(modeA)
 	if len(errs) != 0 || len(warns) != 0 {
 		t.Fatalf("valid AWG 3.1 Mode A should have 0 issues, got errs=%v warns=%v", errs, warns)
+	}
+
+	// Short QUIC v1 Initial (< 1200 B) and legacy static defaults (S1=12, Jmax=50, no ContentPaddingAddition).
+	shortStatic := map[string]string{
+		"HeaderProtectionKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		"RandomTrailers":      "on",
+		"DisableCookies":      "on",
+		"RekeyAfterTime":      "100-120",
+		"Jc":                  "6", "Jmin": "10", "Jmax": "50",
+		"S1": "12", "S2": "12", "S3": "12", "S4": "12",
+		"H1": "1", "H2": "2", "H3": "3", "H4": "4",
+		"I1": "<b 0xc300000001" + strings.Repeat("aa", 195) + ">",
+	}
+	_, sWarns := LintAWGInterface(shortStatic)
+	joined := strings.Join(sWarns, " | ")
+	for _, want := range []string{"ContentPaddingAddition", "legacy static AWG 3.1 defaults", "< 1200 B"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected warning containing %q, got %v", want, sWarns)
+		}
 	}
 
 	legacy := map[string]string{
@@ -84,5 +104,53 @@ func TestParseSSHEffectiveConfig(t *testing.T) {
 	ParseSSHEffectiveConfig("port 22\npasswordauthentication yes\n", &saWeak)
 	if saWeak.SSHPasswordAuthOff {
 		t.Fatalf("password auth yes must not pass key-only check: %+v", saWeak)
+	}
+}
+
+func TestEvaluateHostNetworkSecurityCritical8443AndMeshConflict(t *testing.T) {
+	t.Parallel()
+
+	// 00000000:20FB == 0.0.0.0:8443 in LISTEN (0A) state.
+	procOpen := "  0: 00000000:20FB 00000000:0000 0A 00000000:00000000\n"
+	procLoop := "  0: 0100007F:20FB 00000000:0000 0A 00000000:00000000\n"
+
+	var saCrit agentv1.SystemAudit
+	EvaluateHostNetworkSecurity(procOpen, "", "table inet filter { chain input { policy accept; } }", &saCrit)
+	if len(saCrit.CriticalIssues) == 0 {
+		t.Fatal("expected CRITICAL issue for unprotected non-loopback :8443")
+	}
+	if s := ComputeScore(&agentv1.AuditReport{System: saCrit}); s != "critical" {
+		t.Fatalf("expected critical score, got %q", s)
+	}
+
+	var saLoop agentv1.SystemAudit
+	EvaluateHostNetworkSecurity(procLoop, "", "", &saLoop)
+	if len(saLoop.CriticalIssues) != 0 {
+		t.Fatalf("loopback :8443 must not trigger critical alert, got %v", saLoop.CriticalIssues)
+	}
+
+	protectedNFT := `table inet nezia_mtls {
+	chain input {
+		type filter hook input priority -100; policy accept;
+		ip saddr { 198.51.100.10 } tcp dport 8443 meta mark set 0x4e5a4d54 accept
+		tcp dport 8443 drop
+	}
+}`
+	var saOK agentv1.SystemAudit
+	EvaluateHostNetworkSecurity(procOpen, "", protectedNFT, &saOK)
+	if len(saOK.CriticalIssues) != 0 {
+		t.Fatalf("allowlisted :8443 should pass, got %v", saOK.CriticalIssues)
+	}
+
+	meshConflictNFT := `table inet nezia_mesh {
+	chain forward { type filter hook forward priority -5; policy accept; }
+}
+table inet filter {
+	chain forward { type filter hook forward priority 0; policy drop; }
+}`
+	var saMesh agentv1.SystemAudit
+	EvaluateHostNetworkSecurity("", "", meshConflictNFT, &saMesh)
+	if len(saMesh.Issues) == 0 || !strings.Contains(saMesh.Issues[0], "meta mark 0x4e5a accept") {
+		t.Fatalf("expected mesh/filter drop conflict warning, got %v", saMesh.Issues)
 	}
 }

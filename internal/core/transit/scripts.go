@@ -40,11 +40,16 @@ if [ "${1:-}" = "--uninstall" ]; then
   exit 0
 fi
 sysctl -w net.ipv4.ip_forward=1 >/dev/null
-mkdir -p /etc/nftables.d
+mkdir -p /etc/sysctl.d /etc/nftables.d
+printf 'net.ipv4.ip_forward=1\n' > /etc/sysctl.d/99-nezia-forward.conf
 cat <<'EOF' > /etc/nftables.d/nezia-relay.nft
 table ip nezia_relay
 delete table ip nezia_relay
 table ip nezia_relay {
+  chain d47_pre {
+    type filter hook prerouting priority -150; policy accept;
+    ip hdrlength != 5 drop
+  }
   chain prerouting {
     type nat hook prerouting priority -101; policy accept;
     fib daddr type local %s dport %d counter dnat to %s:%d
@@ -56,6 +61,33 @@ table ip nezia_relay {
 }
 EOF
 nft -f /etc/nftables.d/nezia-relay.nft
+nft list ruleset 2>/dev/null | awk '
+  /^table / { fam=$2; tbl=$3; in_ch=0; has_fwd=0; has_drop=0 }
+  /^[[:space:]]*chain / { ch=$2; in_ch=1; has_fwd=0; has_drop=0 }
+  in_ch && /hook forward/ { has_fwd=1 }
+  in_ch && /policy drop/ { has_drop=1 }
+  in_ch && /^[[:space:]]*}/ {
+    if (has_fwd && has_drop && (fam=="inet" || fam=="ip")) print fam, tbl, ch
+    in_ch=0
+  }
+' | while read -r fam tbl ch; do
+  nft insert rule "$fam" "$tbl" "$ch" ct status dnat ip daddr %s %s dport %d counter accept comment '"nezia-relay-managed"' 2>/dev/null || true
+done
+cat <<'UNIT' > /etc/systemd/system/nezia-relay.service
+[Unit]
+Description=Nezia Mode A L4 nftables Relay
+After=nftables.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/nftables.d/nezia-relay.nft
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload && systemctl enable nezia-relay.service
 echo "Nezia L4 relay active: :%d/%s -> %s:%d"
-`, proto, listenPort, addr.String(), targetPort, listenPort, addr.String(), proto, targetPort, listenPort, proto, addr.String(), targetPort), nil
+`, proto, listenPort, addr.String(), targetPort, listenPort, addr.String(), proto, targetPort, addr.String(), proto, targetPort, listenPort, proto, addr.String(), targetPort), nil
 }

@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	defaultSSHDropInPath = "/etc/ssh/sshd_config.d/99-nezia-hardening.conf"
+	defaultSSHDropInPath = "/etc/ssh/sshd_config.d/00-nezia-hardening.conf"
+	legacySSHDropInPath  = "/etc/ssh/sshd_config.d/99-nezia-hardening.conf"
 	defaultFail2banJail  = "/etc/fail2ban/jail.d/99-nezia-ssh.conf"
 )
 
@@ -28,7 +29,7 @@ type SSHHardenHooks struct {
 	Fail2banJailPath   string
 	ValidateSSHD       func(ctx context.Context) error
 	ReloadSSHD         func(ctx context.Context) error
-	SyncFirewallPort   func(ctx context.Context, port int)
+	SyncFirewallPort   func(ctx context.Context, port int) error
 }
 
 // ApplySSHHardening applies Zero-SSH OpenSSH hardening with fail-closed validation.
@@ -70,6 +71,12 @@ func ApplySSHHardening(ctx context.Context, spec *agentv1.SSHHardenSpec, hooks *
 	}
 
 	if spec.DisablePasswordAuth || spec.SSHPort > 0 {
+		// Fail-closed: open new SSH port in UFW/nftables BEFORE reloading sshd (H-06).
+		if spec.SSHPort > 0 && h.SyncFirewallPort != nil {
+			if fwErr := h.SyncFirewallPort(ctx, spec.SSHPort); fwErr != nil {
+				return "", fmt.Errorf("sync firewall before ssh port change: %w", fwErr)
+			}
+		}
 		if err := applySSHDDropIn(ctx, spec, h); err != nil {
 			return "", err
 		}
@@ -77,11 +84,11 @@ func ApplySSHHardening(ctx context.Context, spec *agentv1.SSHHardenSpec, hooks *
 			changes = append(changes, "password_auth:off")
 		}
 		if spec.SSHPort > 0 {
+			if h.DropInPath == defaultSSHDropInPath {
+				_ = syncSSHSocketUnit(ctx, spec.SSHPort)
+			}
 			changes = append(changes, "port:"+strconv.Itoa(spec.SSHPort))
 			syncFail2banSSHPort(ctx, h.Fail2banJailPath, spec.SSHPort)
-			if h.SyncFirewallPort != nil {
-				h.SyncFirewallPort(ctx, spec.SSHPort)
-			}
 		}
 	}
 
@@ -109,7 +116,7 @@ func resolveSSHHardenHooks(in *SSHHardenHooks) SSHHardenHooks {
 		h.ReloadSSHD = defaultReloadSSHD
 	}
 	if h.SyncFirewallPort == nil {
-		h.SyncFirewallPort = defaultSyncUFWPort
+		h.SyncFirewallPort = defaultSyncFirewallPort
 	}
 	return h
 }
@@ -165,6 +172,12 @@ func applySSHDDropIn(ctx context.Context, spec *agentv1.SSHHardenSpec, h SSHHard
 	if err := os.WriteFile(h.DropInPath, []byte(doc.String()), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", h.DropInPath, err)
 	}
+	// Clean up superseded 99-nezia-hardening.conf so 00-nezia-hardening.conf wins over 50-cloud-init.conf.
+	if h.DropInPath == defaultSSHDropInPath {
+		if leg, legErr := os.ReadFile(legacySSHDropInPath); legErr == nil && strings.Contains(string(leg), "Managed by Nezia") {
+			_ = os.Remove(legacySSHDropInPath)
+		}
+	}
 	if err := h.ValidateSSHD(ctx); err != nil {
 		rollbackFile(h.DropInPath, prev, hadPrev)
 		return fmt.Errorf("sshd -t validation failed (rolled back): %w", err)
@@ -208,25 +221,4 @@ func defaultReloadSSHD(ctx context.Context) error {
 		}
 	}
 	return errors.New("failed to reload ssh/sshd systemd unit")
-}
-
-func syncFail2banSSHPort(ctx context.Context, jailPath string, port int) {
-	if _, err := os.Stat(filepath.Dir(jailPath)); err != nil {
-		return
-	}
-	content := fmt.Sprintf("[sshd]\nenabled = true\nport = %d\n", port)
-	if err := os.WriteFile(jailPath, []byte(content), 0o644); err == nil {
-		_ = exec.CommandContext(ctx, "systemctl", "reload-or-restart", "fail2ban").Run()
-	}
-}
-
-func defaultSyncUFWPort(ctx context.Context, port int) {
-	if _, err := exec.LookPath("ufw"); err != nil {
-		return
-	}
-	out, err := exec.CommandContext(ctx, "ufw", "status").Output()
-	if err != nil || !strings.Contains(string(out), "Status: active") {
-		return
-	}
-	_ = exec.CommandContext(ctx, "ufw", "allow", strconv.Itoa(port)+"/tcp").Run() //nolint:gosec // validated integer port
 }

@@ -32,7 +32,7 @@ func TestApplySSHHardeningFailClosedWithoutKeys(t *testing.T) {
 		Fail2banJailPath:   filepath.Join(dir, "f2b.conf"),
 		ValidateSSHD:       func(context.Context) error { return nil },
 		ReloadSSHD:         func(context.Context) error { return nil },
-		SyncFirewallPort:   func(context.Context, int) {},
+		SyncFirewallPort:   func(context.Context, int) error { return nil },
 	})
 	if err == nil || !strings.Contains(err.Error(), "no authorized SSH keys") {
 		t.Fatalf("expected fail-closed error when no keys exist, got: %v", err)
@@ -51,6 +51,7 @@ func TestApplySSHHardeningInstallsKeyAndWritesDropIn(t *testing.T) {
 	reloaded := false
 	fwPort := 0
 
+	var order []string
 	detail, err := ApplySSHHardening(context.Background(), &agentv1.SSHHardenSpec{
 		RequestID:           "req-2",
 		DisablePasswordAuth: true,
@@ -60,15 +61,18 @@ func TestApplySSHHardeningInstallsKeyAndWritesDropIn(t *testing.T) {
 		AuthorizedKeysPath: authKeys,
 		DropInPath:         dropIn,
 		Fail2banJailPath:   filepath.Join(dir, "f2b", "99-nezia-ssh.conf"),
-		ValidateSSHD:       func(context.Context) error { validated = true; return nil },
-		ReloadSSHD:         func(context.Context) error { reloaded = true; return nil },
-		SyncFirewallPort:   func(_ context.Context, port int) { fwPort = port },
+		ValidateSSHD:       func(context.Context) error { validated = true; order = append(order, "validate"); return nil },
+		ReloadSSHD:         func(context.Context) error { reloaded = true; order = append(order, "reload"); return nil },
+		SyncFirewallPort:   func(_ context.Context, port int) error { fwPort = port; order = append(order, "fw"); return nil },
 	})
 	if err != nil {
 		t.Fatalf("ApplySSHHardening failed: %v", err)
 	}
 	if !validated || !reloaded || fwPort != 5559 {
 		t.Fatalf("expected validate=true reload=true fwPort=5559, got %v/%v/%d", validated, reloaded, fwPort)
+	}
+	if strings.Join(order, "->") != "fw->validate->reload" {
+		t.Fatalf("expected firewall sync BEFORE sshd reload, got %v", order)
 	}
 	if !strings.Contains(detail, "key:added") || !strings.Contains(detail, "password_auth:off") || !strings.Contains(detail, "port:5559") {
 		t.Fatalf("unexpected detail: %q", detail)
@@ -110,7 +114,7 @@ func TestApplySSHHardeningRollsBackOnInvalidSSHD(t *testing.T) {
 		Fail2banJailPath:   filepath.Join(dir, "f2b.conf"),
 		ValidateSSHD:       func(context.Context) error { return errors.New("syntax error") },
 		ReloadSSHD:         func(context.Context) error { t.Fatal("reload must not run on invalid sshd -t"); return nil },
-		SyncFirewallPort:   func(context.Context, int) {},
+		SyncFirewallPort:   func(context.Context, int) error { return nil },
 	})
 	if err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("expected rollback error, got: %v", err)
@@ -118,5 +122,65 @@ func TestApplySSHHardeningRollsBackOnInvalidSSHD(t *testing.T) {
 	after, _ := os.ReadFile(dropIn)
 	if !bytes.Equal(after, orig) {
 		t.Fatalf("drop-in not restored: got %q, want %q", string(after), string(orig))
+	}
+}
+
+func TestSSHHardeningAbortsOnFirewallFailureAndD47Rendering(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	authKeys := filepath.Join(dir, "authorized_keys")
+	dropIn := filepath.Join(dir, "00-nezia-hardening.conf")
+	_ = os.WriteFile(authKeys, []byte(testED25519Key+"\n"), 0o600)
+
+	_, err := ApplySSHHardening(context.Background(), &agentv1.SSHHardenSpec{
+		RequestID: "req-4",
+		SSHPort:   5559,
+	}, &SSHHardenHooks{
+		AuthorizedKeysPath: authKeys,
+		DropInPath:         dropIn,
+		Fail2banJailPath:   filepath.Join(dir, "f2b.conf"),
+		ValidateSSHD:       func(context.Context) error { t.Fatal("must not write/validate sshd when firewall fails"); return nil },
+		ReloadSSHD:         func(context.Context) error { t.Fatal("must not reload sshd when firewall fails"); return nil },
+		SyncFirewallPort:   func(context.Context, int) error { return errors.New("nft blocked") },
+	})
+	if err == nil || !strings.Contains(err.Error(), "nft blocked") {
+		t.Fatalf("expected fail-closed firewall error, got %v", err)
+	}
+
+	ruleset := `table inet filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+		tcp dport 22 accept
+	}
+}
+table ip6 filter {
+	chain input {
+		type filter hook input priority 0; policy drop;
+	}
+}`
+	if got := FindDropInputChainsWithoutPort(ruleset, 22); len(got) != 0 {
+		t.Fatalf("port 22 already allowed, got %+v", got)
+	}
+	if got := FindDropInputChainsWithoutPort(ruleset, 5559); len(got) != 1 || got[0].table != "filter" {
+		t.Fatalf("expected 1 inet drop chain missing 5559, got %+v", got)
+	}
+
+	d47 := RenderD47NFT()
+	if !strings.Contains(d47, "hook input priority -150") || !strings.Contains(d47, "hook forward priority -150") {
+		t.Fatalf("D-47 nft must guard both input and forward:\n%s", d47)
+	}
+	if _, rErr := RenderDefaultDenyInputNFT(&InputFirewallConfig{}); rErr == nil {
+		t.Fatal("default-deny input MUST refuse empty SSHPorts")
+	}
+	inDoc, err := RenderDefaultDenyInputNFT(&InputFirewallConfig{
+		SSHPorts: []int{5559}, UDPPorts: []int{443, 41234}, AllowHTTP: true, HasMTLS: true,
+	})
+	if err != nil {
+		t.Fatalf("RenderDefaultDenyInputNFT: %v", err)
+	}
+	for _, want := range []string{"policy drop;", "tcp dport { 5559 } accept", "udp dport { 443, 41234 } accept", "tcp dport { 80, 443 } accept", "meta mark 0x4e5a4d54 accept"} {
+		if !strings.Contains(inDoc, want) {
+			t.Fatalf("missing %q in nezia_input:\n%s", want, inDoc)
+		}
 	}
 }

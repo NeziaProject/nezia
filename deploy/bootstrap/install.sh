@@ -77,16 +77,16 @@ trap 'rm -rf "$TMPDIR"' EXIT
 if [ "$VERSION" = "latest" ]; then
     REL_URL="${API_BASE}/repos/${REPO}/releases/latest"
     echo "==> Resolving ${BIN_NAME} release (${REPO} ${VERSION}, linux/${GOARCH})..."
-    REL_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL" 2>/dev/null || true)"
+    REL_JSON="$(curl --proto '=https' --tlsv1.2 -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL" 2>/dev/null || true)"
     if [ -z "$REL_JSON" ]; then
         echo "==> No GA release yet; falling back to latest pre-release..."
         REL_URL="${API_BASE}/repos/${REPO}/releases?per_page=1"
-        REL_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL")"
+        REL_JSON="$(curl --proto '=https' --tlsv1.2 -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL")"
     fi
 else
     REL_URL="${API_BASE}/repos/${REPO}/releases/tags/${VERSION}"
     echo "==> Resolving ${BIN_NAME} release (${REPO} ${VERSION}, linux/${GOARCH})..."
-    REL_JSON="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL")"
+    REL_JSON="$(curl --proto '=https' --tlsv1.2 -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL")"
 fi
 TAG="$(printf '%s' "$REL_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
 if [ -z "$TAG" ]; then
@@ -100,13 +100,13 @@ ASSET_URL="${DL_BASE}/${REPO}/releases/download/${TAG}/${ASSET_NAME}"
 CHECKSUMS_URL="${DL_BASE}/${REPO}/releases/download/${TAG}/checksums.txt"
 
 echo "==> Downloading ${ASSET_NAME} (${TAG})..."
-curl -fsSL "$ASSET_URL" -o "${TMPDIR}/${ASSET_NAME}"
-curl -fsSL "$CHECKSUMS_URL" -o "${TMPDIR}/checksums.txt"
+curl --proto '=https' --tlsv1.2 -fsSL "$ASSET_URL" -o "${TMPDIR}/${ASSET_NAME}"
+curl --proto '=https' --tlsv1.2 -fsSL "$CHECKSUMS_URL" -o "${TMPDIR}/checksums.txt"
 
 echo "==> Verifying SHA-256 checksum (fail-closed)..."
 (
     cd "$TMPDIR"
-    grep -E "[[:space:]]+${ASSET_NAME}\$" checksums.txt | sha256sum -c -
+    awk -v f="$ASSET_NAME" '$2 == f || $2 == "*"f' checksums.txt | sha256sum -c -
 )
 
 tar -xzf "${TMPDIR}/${ASSET_NAME}" -C "$TMPDIR"

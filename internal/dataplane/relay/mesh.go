@@ -8,11 +8,20 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
+)
+
+const (
+	// MeshAllowMark marks approved mesh/AWG flows in priority -5 so downstream forward policy drop chains accept them (H-08).
+	MeshAllowMark  = "0x4e5a"
+	meshNFTPath    = "/etc/nftables.d/nezia-mesh.nft"
+	meshFwdComment = "nezia-mesh-managed"
 )
 
 var reMeshIface = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
@@ -20,8 +29,11 @@ var reMeshIface = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
 // SyncMesh reconciles isolated `table inet nezia_mesh` for native Roam P2P,
 // Home LAN interface bridges, and TCP MSS clamping without touching user or Docker tables.
 func SyncMesh(ctx context.Context, pol *agentv1.MeshPolicy, log *slog.Logger) (int, error) {
+	run := execRunner{}
 	if pol == nil || (!pol.MSSClamping && len(pol.P2PIfaces) == 0 && len(pol.Bridges) == 0) {
 		_ = exec.CommandContext(ctx, "nft", "delete", "table", "inet", "nezia_mesh").Run()
+		removeRulesByComment(ctx, run, meshFwdComment)
+		_ = os.Remove(meshNFTPath)
 		return 0, nil
 	}
 	doc, rules, err := RenderMeshNFT(pol)
@@ -36,6 +48,10 @@ func SyncMesh(ctx context.Context, pol *agentv1.MeshPolicy, log *slog.Logger) (i
 		}
 		return 0, fmt.Errorf("apply nezia_mesh nftables: %w (%s)", runErr, strings.TrimSpace(string(out)))
 	}
+	if os.MkdirAll(filepath.Dir(meshNFTPath), 0o750) == nil {
+		_ = os.WriteFile(meshNFTPath, []byte(doc), 0o644)
+	}
+	applyMeshForwardDropHooks(ctx, run, log)
 	return rules, nil
 }
 
@@ -50,7 +66,7 @@ func RenderMeshNFT(pol *agentv1.MeshPolicy) (doc string, ruleCount int, err erro
 		if !reMeshIface.MatchString(iface) {
 			return "", 0, fmt.Errorf("invalid mesh p2p interface %q", raw)
 		}
-		fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q accept\n", iface, iface)
+		fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q meta mark set %s accept\n", iface, iface, MeshAllowMark)
 		ruleCount++
 	}
 	for _, br := range pol.Bridges {
@@ -65,19 +81,19 @@ func RenderMeshNFT(pol *agentv1.MeshPolicy) (doc string, ruleCount int, err erro
 		}
 		switch {
 		case len(v4) == 0 && len(v6) == 0:
-			fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q accept\n", from, to)
+			fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q meta mark set %s accept\n", from, to, MeshAllowMark)
 			ruleCount++
 		default:
 			if len(v4) > 0 {
-				fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ip daddr { %s } accept\n", from, to, strings.Join(v4, ", "))
+				fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ip daddr { %s } meta mark set %s accept\n", from, to, strings.Join(v4, ", "), MeshAllowMark)
 				ruleCount++
 			}
 			if len(v6) > 0 {
-				fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ip6 daddr { %s } accept\n", from, to, strings.Join(v6, ", "))
+				fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ip6 daddr { %s } meta mark set %s accept\n", from, to, strings.Join(v6, ", "), MeshAllowMark)
 				ruleCount++
 			}
 		}
-		fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ct state established,related accept\n", to, from)
+		fmt.Fprintf(&fwd, "\t\tiifname %q oifname %q ct state established,related meta mark set %s accept\n", to, from, MeshAllowMark)
 	}
 
 	var b strings.Builder
@@ -94,6 +110,23 @@ func RenderMeshNFT(pol *agentv1.MeshPolicy) (doc string, ruleCount int, err erro
 	}
 	b.WriteString("}\n")
 	return b.String(), ruleCount, nil
+}
+
+func applyMeshForwardDropHooks(ctx context.Context, run Runner, log *slog.Logger) {
+	removeRulesByComment(ctx, run, meshFwdComment)
+	out, err := run.Run(ctx, "", "nft", "list", "ruleset")
+	if err != nil {
+		return
+	}
+	for _, c := range findDropForwardChains(string(out)) {
+		if strings.HasPrefix(c.table, "nezia_") {
+			continue
+		}
+		if _, err := run.Run(ctx, "", "nft", "insert", "rule", c.family, c.table, c.chain,
+			"meta", "mark", MeshAllowMark, "accept", "comment", `"`+meshFwdComment+`"`); err != nil && log != nil {
+			log.Warn("failed to insert mesh mark accept into drop forward chain", "table", c.table, "chain", c.chain, "error", err)
+		}
+	}
 }
 
 func splitValidCIDRs(raw []string) (v4, v6 []string, err error) {

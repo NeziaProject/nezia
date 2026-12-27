@@ -15,36 +15,56 @@ import (
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
-// ApplyBaselineD47 applies safe host-level D-47 hardening (persistent BBR, IP forwarding,
-// CVE-2026-98432 nftables rule, low-RAM 1G swapfile, and Fail2Ban brute-force protection).
-// When dockerSafe is true (Nezia Lite), Docker iptables-nft chains are preserved untouched.
+// ApplyBaselineD47 applies safe host-level D-47 hardening with default options.
 func ApplyBaselineD47(ctx context.Context, dockerSafe bool, log *slog.Logger) []string {
-	var applied []string
-	sysctlPairs := []string{
-		"net.core.default_qdisc=fq",
-		"net.ipv4.tcp_congestion_control=bbr",
-		"net.ipv4.ip_forward=1",
-	}
-	for _, kv := range sysctlPairs {
-		if err := exec.CommandContext(ctx, "sysctl", "-w", kv).Run(); err == nil { //nolint:gosec // fixed sysctl constants
-			applied = append(applied, kv)
-		}
-	}
-	_ = os.WriteFile("/etc/sysctl.d/99-nezia-d47.conf", []byte(strings.Join(sysctlPairs, "\n")+"\n"), 0o644)
+	return ApplyBaselineD47WithOptions(ctx, &D47Options{DockerSafe: dockerSafe}, log)
+}
 
-	nftDoc := "table inet nezia_d47\ndelete table inet nezia_d47\ntable inet nezia_d47 {\n" +
-		"\tchain input {\n\t\ttype filter hook input priority -150; policy accept;\n" +
-		"\t\tip hdrlength != 5 drop\n\t}\n}\n"
+// ApplyBaselineD47WithOptions applies persistent D-47 hardening (sysctl baseline, journald cap,
+// persistent CVE-2026-98432 input+forward nftables table, fail-closed default-deny input on
+// clean non-Docker VDS hosts, low-RAM 1G swapfile, and Fail2Ban).
+func ApplyBaselineD47WithOptions(ctx context.Context, opts *D47Options, log *slog.Logger) []string {
+	if opts == nil {
+		opts = &D47Options{}
+	}
+	applied := applyD47SysctlAndJournald(ctx)
+
+	nftDoc := RenderD47NFT()
 	cmd := exec.CommandContext(ctx, "nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(nftDoc)
 	if err := cmd.Run(); err == nil {
-		if dockerSafe {
+		persistNFTAndBootRestore(ctx, d47NFTPath, nftDoc)
+		if opts.DockerSafe {
 			applied = append(applied, "nft:d47-docker-safe")
 		} else {
 			applied = append(applied, "nft:d47-cve-2026-98432")
 		}
 	} else if log != nil {
-		log.Warn("d47 nftables baseline skipped", "docker_safe", dockerSafe, "error", err)
+		log.Warn("d47 nftables baseline skipped", "docker_safe", opts.DockerSafe, "error", err)
+	}
+
+	if !opts.DockerSafe && !hasBin("docker") && hasBin("nft") {
+		sshPorts := CollectSSHPorts(ctx)
+		udpPorts := append(collectLocalVPNPorts(), opts.ExtraUDPPorts...)
+		inCfg := &InputFirewallConfig{
+			SSHPorts:  sshPorts,
+			UDPPorts:  udpPorts,
+			TCPPorts:  opts.ExtraTCPPorts,
+			AllowHTTP: strings.TrimSpace(opts.PublicDomain) != "",
+			HasMTLS:   opts.HasMTLS,
+		}
+		if inDoc, err := RenderDefaultDenyInputNFT(inCfg); err == nil {
+			inCmd := exec.CommandContext(ctx, "nft", "-f", "-")
+			inCmd.Stdin = strings.NewReader(inDoc)
+			if runErr := inCmd.Run(); runErr == nil {
+				persistNFTAndBootRestore(ctx, inputNFTPath, inDoc)
+				applied = append(applied, "nft:default-deny-input")
+			} else if log != nil {
+				log.Warn("d47 default-deny input skipped", "error", runErr)
+			}
+		} else if log != nil {
+			log.Warn("d47 default-deny input refused (fail-closed)", "reason", err)
+		}
 	}
 
 	if ok, reason := ensureLowRAMSwap(ctx, log); ok {

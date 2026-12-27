@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -22,6 +24,7 @@ const (
 	// TableName is the isolated nftables table owned exclusively by Nezia.
 	TableName      = "nezia_relay"
 	forwardComment = "nezia-relay-managed"
+	relayNFTPath   = "/etc/nftables.d/nezia-relay.nft"
 )
 
 // Runner abstracts external command execution for hermetic unit testing.
@@ -106,6 +109,9 @@ func SyncWith(ctx context.Context, run Runner, rules []agentv1.RelayRule, draini
 	if draining || len(rules) == 0 {
 		_, _ = run.Run(ctx, "", "nft", "delete", "table", "ip", TableName)
 		removeForwardHooks(ctx, run)
+		if _, ok := run.(execRunner); ok {
+			_ = os.Remove(relayNFTPath)
+		}
 		return 0, nil
 	}
 	doc, err := BuildNFTDocument(rules)
@@ -118,6 +124,14 @@ func SyncWith(ctx context.Context, run Runner, rules []agentv1.RelayRule, draini
 	if _, err := run.Run(ctx, doc, "nft", "-f", "-"); err != nil {
 		return 0, fmt.Errorf("apply nftables relay table: %w", err)
 	}
+	if _, ok := run.(execRunner); ok {
+		if os.MkdirAll(filepath.Dir(relayNFTPath), 0o750) == nil {
+			_ = os.WriteFile(relayNFTPath, []byte(doc), 0o644)
+		}
+		if os.MkdirAll("/etc/sysctl.d", 0o750) == nil {
+			_ = os.WriteFile("/etc/sysctl.d/99-nezia-forward.conf", []byte("net.ipv4.ip_forward=1\n"), 0o644)
+		}
+	}
 	applyForwardHooks(ctx, run, rules, log)
 	if log != nil {
 		log.Info("nftables relays reconciled", "table", TableName, "rules", len(rules))
@@ -128,29 +142,54 @@ func SyncWith(ctx context.Context, run Runner, rules []agentv1.RelayRule, draini
 type chainRef struct{ family, table, chain string }
 
 func findDropForwardChains(ruleset string) []chainRef {
-	var chains []chainRef
-	var fam, tbl, chn string
+	var (
+		chains     []chainRef
+		fam, tbl   string
+		chn        string
+		inChain    bool
+		isForward  bool
+		policyDrop bool
+	)
+	flush := func() {
+		if inChain && isForward && policyDrop && (fam == "ip" || fam == "inet") && tbl != "" && chn != "" {
+			chains = append(chains, chainRef{family: fam, table: tbl, chain: chn})
+		}
+		inChain, isForward, policyDrop = false, false, false
+	}
 	for line := range strings.SplitSeq(ruleset, "\n") {
 		trim := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(trim, "table "):
+			flush()
 			if p := strings.Fields(trim); len(p) >= 3 {
 				fam, tbl = p[1], p[2]
 			}
 		case strings.HasPrefix(trim, "chain "):
+			flush()
 			if p := strings.Fields(trim); len(p) >= 2 {
 				chn = p[1]
+				inChain = true
 			}
-		case strings.Contains(trim, "hook forward") && strings.Contains(trim, "policy drop"):
-			if fam != "" && tbl != "" && chn != "" {
-				chains = append(chains, chainRef{family: fam, table: tbl, chain: chn})
+		case inChain && trim == "}":
+			flush()
+		case inChain:
+			if strings.Contains(trim, "hook forward") {
+				isForward = true
+			}
+			if strings.Contains(trim, "policy drop") {
+				policyDrop = true
 			}
 		}
 	}
+	flush()
 	return chains
 }
 
 func removeForwardHooks(ctx context.Context, run Runner) {
+	removeRulesByComment(ctx, run, forwardComment)
+}
+
+func removeRulesByComment(ctx context.Context, run Runner, comment string) {
 	out, err := run.Run(ctx, "", "nft", "-a", "list", "ruleset")
 	if err != nil {
 		return
@@ -167,7 +206,7 @@ func removeForwardHooks(ctx context.Context, run Runner) {
 			if p := strings.Fields(trim); len(p) >= 2 {
 				chn = p[1]
 			}
-		case strings.Contains(trim, forwardComment):
+		case strings.Contains(trim, comment):
 			if _, after, ok := strings.Cut(trim, "# handle "); ok {
 				handle := strings.Fields(after)[0]
 				_, _ = run.Run(ctx, "", "nft", "delete", "rule", fam, tbl, chn, "handle", handle)

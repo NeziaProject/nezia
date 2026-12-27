@@ -109,12 +109,14 @@ func (r *Runner) executeSetupAWG(ctx context.Context, st *agentv1.DesiredState, 
 		return "", err
 	}
 
-	// Re-register immediately so Control Plane discovers the newly created AWG 3.1+ interface.
+	// Re-register immediately so Control Plane discovers the newly created AWG 3.1+ interface
+	// while preserving cp-ota capability and CPInstanceID locality proof.
 	adopted := r.cfg.Discover(ctx)
 	_, _ = r.client.Register(ctx, &agentv1.RegisterRequest{
 		AgentVersion:   buildinfo.Version,
 		SchemaVersions: []string{"1"},
-		Capabilities:   agentCapabilities,
+		Capabilities:   r.cfg.Capabilities(),
+		CPInstanceID:   r.cfg.CPInstanceID(),
 		Adopted:        adopted,
 	})
 	return detail, nil
