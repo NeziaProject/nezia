@@ -37,7 +37,8 @@ func (m *Manager) dispatchBusEvent(ctx context.Context, ev *plugins.Event) {
 	}
 
 	switch ev.Type {
-	case "node.offline", "node.online", "node.reconcile_error", "node.reconcile_recovered", "node.audit_warn":
+	case "node.offline", "node.online", "node.reconcile_error", "node.reconcile_recovered", "node.audit_warn",
+		"uplink.failover", "uplink.recovered", "smartentry.sync_failed":
 		m.notifyAdminFleetAlert(ctx, b, &cfg, ev)
 	case "backup.s3_failed":
 		if !cfg.AlertsEnabled || !m.allowAlert("backup.s3_failed") {
@@ -120,9 +121,9 @@ func (m *Manager) notifyAdminFleetAlert(ctx context.Context, b *bot.Bot, cfg *Ru
 	switch {
 	case ev.Type == "node.offline" || ev.Type == "node.reconcile_error" || ev.Severity == "crit":
 		icon = "🔴"
-	case ev.Type == "node.online" || ev.Type == "node.reconcile_recovered":
+	case ev.Type == "node.online" || ev.Type == "node.reconcile_recovered" || ev.Type == "uplink.recovered":
 		icon = "🟢"
-	case ev.Severity == "warn":
+	case ev.Type == "uplink.failover" || ev.Type == "smartentry.sync_failed" || ev.Severity == "warn":
 		icon = "⚠️"
 	}
 	for _, chatID := range m.collectAdminChatIDs(ctx, cfg) {

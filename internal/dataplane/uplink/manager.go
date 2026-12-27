@@ -1,0 +1,143 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package uplink
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"strconv"
+	"strings"
+
+	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
+)
+
+// CommandRunner abstracts ip / awg-quick / awg execution for hermetic unit tests.
+type CommandRunner interface {
+	Run(ctx context.Context, name string, args ...string) (string, error)
+}
+
+type osCommandRunner struct{}
+
+func (osCommandRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // controlled fixed network binaries and validated uplink names
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	return strings.TrimSpace(out.String()), err
+}
+
+// Manager reconciles backbone AWG interfaces (Table = off) and Linux policy routing (table 100 + kill-switch).
+type Manager struct {
+	ConfDir string
+	Runner  CommandRunner
+	Log     *slog.Logger
+}
+
+// NewManager creates a Manager backed by host ip/awg-quick tools.
+func NewManager(log *slog.Logger) *Manager {
+	return &Manager{
+		ConfDir: defaultAWGConfDir,
+		Runner:  osCommandRunner{},
+		Log:     log,
+	}
+}
+
+// EnsureInterfaces provisions on-host configs/keys and brings up enabled uplinks.
+// Returns a map of uplink name -> derived public key (for Zero-Trust CP registration).
+func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPolicy) (map[string]string, error) {
+	pubKeys := make(map[string]string, len(pol.Uplinks))
+	for i := range pol.Uplinks {
+		u := &pol.Uplinks[i]
+		pub, changed, err := EnsureOnHostConfig(m.ConfDir, u)
+		if err != nil {
+			if m.Log != nil {
+				m.Log.Warn("uplink config sync failed", "uplink", u.Name, "error", err)
+			}
+			continue
+		}
+		if pub != "" {
+			pubKeys[u.Name] = pub
+		}
+		if !u.Managed {
+			continue
+		}
+		if !u.Enabled {
+			_, _ = m.Runner.Run(ctx, "awg-quick", "down", u.Name)
+			continue
+		}
+		if !m.interfaceExists(ctx, u.Name) {
+			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil && m.Log != nil {
+				m.Log.Warn("awg-quick up failed", "uplink", u.Name, "error", upErr, "output", out)
+			}
+		} else if changed {
+			// Restart interface cleanly so updated AWG 3.1+ obfuscation/endpoint takes effect.
+			_, _ = m.Runner.Run(ctx, "awg-quick", "down", u.Name)
+			if out, upErr := m.Runner.Run(ctx, "awg-quick", "up", u.Name); upErr != nil && m.Log != nil {
+				m.Log.Warn("awg-quick reload failed", "uplink", u.Name, "error", upErr, "output", out)
+			}
+		}
+	}
+	return pubKeys, nil
+}
+
+// EnsurePolicyRouting configures `ip rule fwmark <mark> lookup <table>` and the fail-closed
+// `blackhole default metric 100` kill-switch inside routing table 100.
+func (m *Manager) EnsurePolicyRouting(ctx context.Context, pol *agentv1.UplinksPolicy) error {
+	table := pol.RoutingTable
+	if table <= 0 {
+		table = 100
+	}
+	mark := strings.TrimSpace(pol.FWMark)
+	if mark == "" {
+		mark = "0x10"
+	}
+	tableStr := strconv.Itoa(table)
+
+	if !pol.Enabled {
+		_, _ = m.Runner.Run(ctx, "ip", "rule", "del", "fwmark", mark+"/"+mark, "lookup", tableStr, "pref", "100")
+		_, _ = m.Runner.Run(ctx, "ip", "route", "flush", "table", tableStr)
+		return nil
+	}
+
+	rulesOut, _ := m.Runner.Run(ctx, "ip", "rule", "show")
+	if !strings.Contains(rulesOut, "lookup "+tableStr) || !strings.Contains(rulesOut, "fwmark "+mark) {
+		if out, err := m.Runner.Run(ctx, "ip", "rule", "add", "fwmark", mark+"/"+mark, "lookup", tableStr, "pref", "100"); err != nil {
+			return fmt.Errorf("add ip rule fwmark %s -> table %s: %w (%s)", mark, tableStr, err, out)
+		}
+	}
+	if pol.KillSwitch {
+		if out, err := m.Runner.Run(ctx, "ip", "route", "replace", "blackhole", "default", "table", tableStr, "metric", "100"); err != nil {
+			return fmt.Errorf("set blackhole kill-switch table %s: %w (%s)", tableStr, err, out)
+		}
+	} else {
+		_, _ = m.Runner.Run(ctx, "ip", "route", "del", "blackhole", "default", "table", tableStr, "metric", "100")
+	}
+	return nil
+}
+
+// SwitchActive switches the active default route in routing table 100 to activeIface (metric 10).
+// When activeIface is empty, the metric-10 default route is removed so traffic falls into blackhole metric 100.
+func (m *Manager) SwitchActive(ctx context.Context, table int, activeIface string) error {
+	if table <= 0 {
+		table = 100
+	}
+	tableStr := strconv.Itoa(table)
+	if strings.TrimSpace(activeIface) == "" {
+		_, _ = m.Runner.Run(ctx, "ip", "route", "del", "default", "table", tableStr, "metric", "10")
+		return nil
+	}
+	if out, err := m.Runner.Run(ctx, "ip", "route", "replace", "default", "dev", activeIface, "table", tableStr, "metric", "10"); err != nil {
+		return fmt.Errorf("switch table %s active dev %s: %w (%s)", tableStr, activeIface, err, out)
+	}
+	return nil
+}
+
+func (m *Manager) interfaceExists(ctx context.Context, iface string) bool {
+	_, err := m.Runner.Run(ctx, "ip", "link", "show", "dev", iface)
+	return err == nil
+}
