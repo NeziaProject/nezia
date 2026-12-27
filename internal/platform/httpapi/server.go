@@ -28,7 +28,7 @@ import (
 
 // Config configures the multi-contour built-in HTTP/TLS listeners (ADR-0011).
 type Config struct {
-	LoopbackAddr        string // Default 127.0.0.1:8443 (emergency ssh -L / nezia-helper)
+	LoopbackAddr        string // Default 127.0.0.1:8000 (emergency ssh -L / nezia-helper)
 	UnixSocketPath      string // Optional privilege-separated /agent/v1 socket for local nezia-agent
 	VPNGatewayAddr      string // Optional VPN-First HTTPS bind (e.g. 10.8.1.1:443)
 	PublicDomain        string // Optional Let's Encrypt ACME domain
@@ -80,7 +80,7 @@ func New(cfg *Config, st store.Store, sealer *auth.Sealer, bus *plugins.Bus, log
 		c = *cfg
 	}
 	if c.LoopbackAddr == "" {
-		c.LoopbackAddr = "127.0.0.1:8443"
+		c.LoopbackAddr = "127.0.0.1:8000"
 	}
 	if c.BackupDir == "" {
 		c.BackupDir = "/var/lib/nezia/backups"
@@ -177,6 +177,18 @@ func (s *Server) Run(ctx context.Context) error {
 				errCh <- fmt.Errorf("%s listener: %w", name, err)
 			}
 		})
+	}
+
+	if s.cfg.MTLSAddr != "" && s.cfg.PKIDir != "" {
+		nextLoop, nextMTLS, shifted := resolveListenerOverlap(s.cfg.LoopbackAddr, s.cfg.MTLSAddr, detectLocalHostPublicIPs())
+		if shifted {
+			if s.log != nil {
+				s.log.Warn("resolved loopback/fleet-mtls port overlap", "loopback", nextLoop, "mtls", nextMTLS)
+			}
+			s.cfg.LoopbackAddr = nextLoop
+			s.cfg.MTLSAddr = nextMTLS
+			s.fleet.MTLSAddr = nextMTLS
+		}
 	}
 
 	// 1. Always-on loopback listener (ssh -L & nezia-helper)

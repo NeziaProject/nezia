@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -69,7 +70,7 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 
 	// 4. On-Demand Fleet mTLS listener (:8443, /agent/v1 only).
 	if s.cfg.MTLSAddr != "" && s.cfg.PKIDir != "" {
-		sans := s.buildMTLSSANs(ctx)
+		sans := s.buildMTLSSANs()
 		tlsCfg, _, tErr := s.pki.ServerTLSConfig("nezia-fleet-mtls", sans, true)
 		if tErr != nil {
 			return fmt.Errorf("init fleet mtls: %w", tErr)
@@ -83,25 +84,32 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 	return nil
 }
 
-func (s *Server) buildMTLSSANs(ctx context.Context) []string {
+func (s *Server) buildMTLSSANs() []string {
+	return buildMTLSSANsFrom(s.cfg.MTLSAddr, s.cfg.PublicDomain, detectLocalHostPublicIPs())
+}
+
+// buildMTLSSANsFrom derives Fleet mTLS server cert SANs strictly from live host addresses
+// and configured PublicDomain, never trusting stale rows from the restored nodes table (P0-1).
+func buildMTLSSANsFrom(mtlsAddr, publicDomain string, localIPs []string) []string {
 	seen := map[string]bool{"127.0.0.1": true}
 	add := func(v string) {
 		v = strings.TrimSpace(v)
-		if v != "" && v != "0.0.0.0" && v != "::" {
+		if v != "" && !isWildcardHost(v) {
 			seen[v] = true
 		}
 	}
-	if host, _, err := net.SplitHostPort(s.cfg.MTLSAddr); err == nil {
+	if host, _, err := net.SplitHostPort(mtlsAddr); err == nil {
 		add(host)
 	}
-	add(s.cfg.PublicDomain)
-	if ip := s.detectServerPublicIP(ctx); ip != "" {
+	add(publicDomain)
+	for _, ip := range localIPs {
 		add(ip)
 	}
 	out := make([]string, 0, len(seen))
 	for k := range seen {
 		out = append(out, k)
 	}
+	sort.Strings(out)
 	return out
 }
 

@@ -108,6 +108,12 @@ ExecStart=%s
 Restart=on-failure
 RestartSec=5s
 PrivateTmp=yes
+ProtectSystem=no
+ProtectHome=no
+NoNewPrivileges=no
+CapabilityBoundingSet=
+CapabilityBoundingSet=~
+ReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 
 [Install]

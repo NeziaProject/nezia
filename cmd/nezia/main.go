@@ -63,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cli.RunMigratePG(args[1:], stdout, stderr)
 	case "setup-token":
 		return runSetupToken(args[1:], stdout, stderr)
+	case "service-token":
+		return cli.RunServiceToken(args[1:], stdout, stderr)
 	case "doctor":
 		return runDoctor(stdout, stderr)
 	case "cps-gen":
@@ -164,15 +166,17 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  agent        Run pull-only local/remote node agent (/agent/v1)")
 	_, _ = fmt.Fprintln(w, "  bootstrap    Install Nezia Core (greenfield) or Nezia Lite (--lite / --adopt)")
 	_, _ = fmt.Fprintln(w, "  uninstall    Remove Nezia services (--keep-vpn preserves native Amnezia)")
-	_, _ = fmt.Fprintln(w, "  status       Show service health, security audit score, and VPN instances")
-	_, _ = fmt.Fprintln(w, "  enrol-ssh    One-shot TOFU SSH bootstrap for a remote fleet/relay node")
-	_, _ = fmt.Fprintln(w, "  promote-cp   Promote a restored backup onto a new Control Plane host")
-	_, _ = fmt.Fprintln(w, "  uplinks      Manage Multi-Exit backbone uplinks and failover")
-	_, _ = fmt.Fprintln(w, "  smart-entry  Manage Mode B Smart Entry ULM lists and embedded Go DNS")
-	_, _ = fmt.Fprintln(w, "  doctor       Run D-47 host & D-50 AmneziaWG 3.1+ security audit")
-	_, _ = fmt.Fprintln(w, "  cps-gen      Generate an offline RFC-valid AmneziaWG CPS I1 signature")
-	_, _ = fmt.Fprintln(w, "  setup-token  Issue a fresh one-time /setup admin onboarding token")
-	_, _ = fmt.Fprintln(w, "  migrate-pg   Migrate a Nezia v1 PostgreSQL database to v2 SQLite")
-	_, _ = fmt.Fprintln(w, "  update       Fail-closed SHA-256 OTA upgrade with rollback")
-	_, _ = fmt.Fprintln(w, "  version      Print build version information")
+	_, _ = fmt.Fprintln(w, "  status         Show service health, security audit score, and VPN instances")
+	_, _ = fmt.Fprintln(w, "  backup         Export, verify, or restore encrypted Control Plane bundles")
+	_, _ = fmt.Fprintln(w, "  enrol-ssh      One-shot TOFU SSH bootstrap for a remote fleet/relay node")
+	_, _ = fmt.Fprintln(w, "  promote-cp     Promote a restored backup onto a new Control Plane host")
+	_, _ = fmt.Fprintln(w, "  uplinks        Manage Multi-Exit backbone uplinks and failover")
+	_, _ = fmt.Fprintln(w, "  smart-entry    Manage Mode B Smart Entry ULM lists and embedded Go DNS")
+	_, _ = fmt.Fprintln(w, "  doctor         Run D-47 host & D-50 AmneziaWG 3.1+ security audit")
+	_, _ = fmt.Fprintln(w, "  cps-gen        Generate an offline RFC-valid AmneziaWG CPS I1 signature")
+	_, _ = fmt.Fprintln(w, "  setup-token    Issue a fresh one-time /setup admin onboarding token")
+	_, _ = fmt.Fprintln(w, "  service-token  Show, ensure, or rotate local X-Service-Token in serve.env")
+	_, _ = fmt.Fprintln(w, "  migrate-pg     Migrate a Nezia v1 PostgreSQL database to v2 SQLite")
+	_, _ = fmt.Fprintln(w, "  update         Fail-closed SHA-256 OTA upgrade with rollback")
+	_, _ = fmt.Fprintln(w, "  version        Print build version information")
 }

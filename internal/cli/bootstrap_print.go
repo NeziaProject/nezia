@@ -25,9 +25,9 @@ func formatSSHTunnelCmd(probe *LocalProbe) string {
 		}
 	}
 	if port != 22 {
-		return fmt.Sprintf("ssh -N -p %d -L 8443:127.0.0.1:8443 root@%s", port, host)
+		return fmt.Sprintf("ssh -N -p %d -L 8000:%s root@%s", port, defaultLoopback, host)
 	}
-	return "ssh -N -L 8443:127.0.0.1:8443 root@" + host
+	return fmt.Sprintf("ssh -N -L 8000:%s root@%s", defaultLoopback, host)
 }
 
 func printTerminalQR(out io.Writer, title, payload string) {
@@ -48,7 +48,7 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 		)
 		p.KV(trText(lang, "SSH-туннель", "SSH Tunnel"), formatSSHTunnelCmd(probe))
 		if !adminCreated && setupTok != "" {
-			p.KV("Setup URL", "http://127.0.0.1:8443/setup?token="+setupTok)
+			p.KV("Setup URL", "http://"+defaultLoopback+"/setup?token="+setupTok)
 		}
 		return
 	}
@@ -81,7 +81,9 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 		if len(peerInfo.VPNURI) <= vpn.MaxSingleQRBytes {
 			printTerminalQR(out, trText(lang, "1) Отсканируйте в DefaultVPN / AmneziaVPN:", "1) Scan in DefaultVPN / AmneziaVPN:"), peerInfo.VPNURI)
 		} else {
-			p.Warn("%s", trText(lang, "Ключ слишком длинный для 1 QR — скопируйте строку VPN URI выше или файл "+peerInfo.ConfPath, "Key exceeds single QR capacity — copy VPN URI above or file "+peerInfo.ConfPath))
+			p.OK("%s", trText(lang,
+				"RFC 9000 QUIC I1 (~1.2 КБ) превышает лимит 1 QR — скопируйте строку VPN URI выше, выполните `cat "+peerInfo.ConfPath+"` или откройте 2-частевой Multi-QR в Web-панели",
+				"RFC 9000 QUIC I1 (~1.2 KB) exceeds single QR capacity — copy VPN URI above, run `cat "+peerInfo.ConfPath+"`, or scan the 2-part Multi-QR in WebUI"))
 		}
 	} else if opts.Lite || opts.SafeMerge {
 		p.Warn("%s", trText(lang,
@@ -107,7 +109,7 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 	}
 	p.KV(trText(lang, "Резервный SSH", "Emergency SSH"), formatSSHTunnelCmd(probe))
 	if !adminCreated && setupTok != "" {
-		p.KV("Setup URL (SSH)", "http://127.0.0.1:8443/setup?token="+setupTok)
+		p.KV("Setup URL (SSH)", "http://"+defaultLoopback+"/setup?token="+setupTok)
 	}
 	p.KV(trText(lang, "Новый токен", "Fresh Token"), "nezia setup-token")
 	p.KV(trText(lang, "Статус", "Status"), "nezia status")

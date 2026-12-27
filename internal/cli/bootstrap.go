@@ -19,7 +19,7 @@ const (
 	defaultDataDir   = "/var/lib/nezia"
 	defaultConfigDir = "/etc/nezia"
 	defaultUnixSock  = "/run/nezia/agent.sock"
-	defaultLoopback  = "127.0.0.1:8443"
+	defaultLoopback  = "127.0.0.1:8000"
 )
 
 // BootstrapOptions configures single-VDS Control Plane or Agent-Only installation.

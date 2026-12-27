@@ -28,6 +28,9 @@ func RunBackup(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "help", "-h", "--help":
+		_, _ = fmt.Fprintln(stdout, "Usage: nezia backup <export|verify|restore> [flags]")
+		return 0
 	case "export":
 		return runBackupExport(args[1:], p, stderr)
 	case "verify":
@@ -126,9 +129,10 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 	pass := fs.String("passphrase", os.Getenv("NEZIA_BACKUP_PASSPHRASE"), "Passphrase for encrypted .enc bundles")
 	promoteCP := fs.Bool("promote-cp", false, "Promote this host as the new Control Plane (clear cp_ota_node_id & rotate leaf mTLS cert)")
 	mtlsAddr := fs.String("mtls-addr", "", "Optional Fleet mTLS address to persist when --promote-cp is set (e.g. :8443)")
+	enrolLocal := fs.Bool("enrol-local", true, "Re-enrol local nezia-agent when --promote-cp is set and agent.env exists")
 	noRestart := fs.Bool("no-restart", false, "Do not restart nezia.service after restore")
 	if err := fs.Parse(args); err != nil || strings.TrimSpace(*inPath) == "" {
-		_, _ = fmt.Fprintln(stderr, "Usage: nezia backup restore -in <bundle> [-data-dir /var/lib/nezia] [-passphrase <secret>] [-promote-cp] [-mtls-addr :8443]")
+		_, _ = fmt.Fprintln(stderr, "Usage: nezia backup restore -in <bundle> [-data-dir /var/lib/nezia] [-passphrase <secret>] [-promote-cp] [-mtls-addr :8443] [-enrol-local=true]")
 		return 2
 	}
 	raw, err := os.ReadFile(*inPath)
@@ -146,17 +150,27 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 		return 1
 	}
 	p.OK("Restored %d files from %s (version=%s)", len(man.Files), man.CreatedAt.Format(time.RFC3339), man.NeziaVersion)
+	var promoted *PromoteResult
 	if *promoteCP {
-		res, pErr := PromoteControlPlane(ctx, *dataDir, strings.TrimSpace(*mtlsAddr))
+		res, pErr := PromoteControlPlaneWithOptions(ctx, *dataDir, &PromoteOptions{
+			MTLSAddr:   strings.TrimSpace(*mtlsAddr),
+			EnrolLocal: *enrolLocal,
+		})
 		if pErr != nil {
 			p.Err("promote-cp failed after restore: %v", pErr)
 			return 1
 		}
+		promoted = res
 		printPromoteSummary(p, res)
 	}
+	fixDataDirOwnerIfRoot(ctx, *dataDir)
 	if !*noRestart && os.Geteuid() == 0 {
 		_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia.service").Run()
 		p.OK("Restarted nezia.service")
+		if promoted != nil && promoted.EnrolledLocalAgent {
+			_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia-agent.service").Run()
+			p.OK("Restarted nezia-agent.service")
+		}
 	}
 	return 0
 }

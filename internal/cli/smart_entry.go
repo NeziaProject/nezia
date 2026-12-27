@@ -21,9 +21,12 @@ import (
 // RunSmartEntry implements `nezia smart-entry <status|enable|sync|lists>` (F-05).
 func RunSmartEntry(args []string, stdout, stderr io.Writer) int {
 	p := NewPrinter(stdout)
-	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "Usage: nezia smart-entry <status|enable|sync|lists> [flags]")
-		return 2
+	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+		_, _ = fmt.Fprintln(stdout, "Usage: nezia smart-entry <status|enable|sync|lists> [flags]")
+		if len(args) == 0 {
+			return 2
+		}
+		return 0
 	}
 	switch args[0] {
 	case "status":

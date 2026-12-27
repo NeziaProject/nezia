@@ -7,8 +7,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -122,5 +124,76 @@ func TestSettingsMTLSAndInterfaceStealthACL(t *testing.T) {
 	ifaces, err := db.ListNodeInterfaces(ctx, exitNode.ID)
 	if err != nil || len(ifaces) != 1 || len(ifaces[0].AllowedSources) != 2 {
 		t.Fatalf("expected AllowedSources to survive adopt upsert, got %+v err=%v", ifaces, err)
+	}
+}
+
+func TestListenerOverlapAndMTLSSANsIgnoreStaleNodes(t *testing.T) {
+	t.Parallel()
+
+	// Legacy serve.env 127.0.0.1:8443 vs wildcard :8443 resolves to <localIP>:8443 when host IP exists.
+	loop, mtls, shifted := resolveListenerOverlap("127.0.0.1:8443", ":8443", []string{"198.51.100.5"})
+	if !shifted || loop != "127.0.0.1:8443" || mtls != "198.51.100.5:8443" {
+		t.Fatalf("expected scoped mTLS bind, got loop=%q mtls=%q shifted=%v", loop, mtls, shifted)
+	}
+
+	// Without local public IP (e.g. NAT VDS), loopback shifts to 127.0.0.1:8000 instead of crash-looping.
+	loop2, mtls2, shifted2 := resolveListenerOverlap("127.0.0.1:8443", ":8443", nil)
+	if !shifted2 || loop2 != "127.0.0.1:8000" || mtls2 != ":8443" {
+		t.Fatalf("expected loopback shift to 8000, got loop=%q mtls=%q shifted=%v", loop2, mtls2, shifted2)
+	}
+
+	// Default 127.0.0.1:8000 + :8443 has no overlap.
+	loop3, mtls3, shifted3 := resolveListenerOverlap("127.0.0.1:8000", ":8443", []string{"198.51.100.5"})
+	if shifted3 || loop3 != "127.0.0.1:8000" || mtls3 != ":8443" {
+		t.Fatalf("unexpected overlap shift: loop=%q mtls=%q shifted=%v", loop3, mtls3, shifted3)
+	}
+
+	// extractPublicIPs skips loopback/private/link-local and keeps public IPv4/IPv6.
+	addrs := []net.Addr{
+		&net.IPNet{IP: net.ParseIP("127.0.0.1"), Mask: net.CIDRMask(8, 32)},
+		&net.IPNet{IP: net.ParseIP("10.8.1.1"), Mask: net.CIDRMask(24, 32)},
+		&net.IPNet{IP: net.ParseIP("198.51.100.5"), Mask: net.CIDRMask(24, 32)},
+		&net.IPNet{IP: net.ParseIP("2001:db8::5"), Mask: net.CIDRMask(64, 128)},
+	}
+	pubIPs := extractPublicIPs(addrs)
+	if !slices.Equal(pubIPs, []string{"198.51.100.5", "2001:db8::5"}) {
+		t.Fatalf("extractPublicIPs = %v, want [198.51.100.5 2001:db8::5]", pubIPs)
+	}
+
+	// buildMTLSSANsFrom includes live local host IPs and PublicDomain, never stale restored DB IPs.
+	sans := buildMTLSSANsFrom(":8443", "vpn.example.com", []string{"198.51.100.5"})
+	if !slices.Contains(sans, "198.51.100.5") || !slices.Contains(sans, "vpn.example.com") || slices.Contains(sans, "203.0.113.99") {
+		t.Fatalf("unexpected mTLS SANs: %v", sans)
+	}
+}
+
+func TestULMPreviewAcceptsRawContent(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	db, err := sqlite.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	srv := New(&Config{ServiceToken: "svc-preview"}, db, nil, nil, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/tools/ulm-preview",
+		bytes.NewBufferString(`{"name":"inline-test","content":"openai.com\n198.51.100.0/24\n"}`))
+	req.Header.Set("X-Service-Token", "svc-preview")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /tools/ulm-preview raw content status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Domains int `json:"domains_count"`
+		CIDRs   int `json:"cidrs_count"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Domains != 1 || out.CIDRs != 1 {
+		t.Fatalf("expected 1 domain + 1 CIDR, got %+v", out)
 	}
 }

@@ -32,7 +32,7 @@ import (
 func RunStatus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nezia status", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	loopback := fs.String("loopback", defaultLoopback, "Control Plane loopback address")
+	loopback := fs.String("loopback", detectConfiguredLoopback(defaultServeEnvPath), "Control Plane loopback address")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -84,6 +84,17 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+func detectConfiguredLoopback(envPath string) string {
+	if v := strings.TrimSpace(os.Getenv("NEZIA_LOOPBACK_ADDR")); v != "" {
+		return v
+	}
+	vals, _ := readKeyValFile(envPath)
+	if v := strings.TrimSpace(vals["NEZIA_LOOPBACK_ADDR"]); v != "" {
+		return v
+	}
+	return defaultLoopback
 }
 
 func systemdState(ctx context.Context, unit string) string {

@@ -82,6 +82,13 @@ func (s *Server) handlePutMTLSSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		_, resolvedMTLS, shifted := resolveListenerOverlap(s.cfg.LoopbackAddr, nextAddr, detectLocalHostPublicIPs())
+		if shifted && resolvedMTLS != nextAddr {
+			nextAddr = resolvedMTLS
+		} else if shifted {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("Fleet mTLS %s collides with loopback %s — bind mTLS to <public_ip>:8443 or move NEZIA_LOOPBACK_ADDR to 127.0.0.1:8000", nextAddr, s.cfg.LoopbackAddr))
+			return
+		}
 	}
 	if s.cfg.MTLSAddrFromEnv && nextAddr != s.cfg.MTLSAddr {
 		writeError(w, http.StatusConflict, "Fleet mTLS address is pinned by NEZIA_MTLS_ADDR in /etc/nezia/serve.env; remove it there to manage mTLS from WebUI")

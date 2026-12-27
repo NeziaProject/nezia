@@ -29,6 +29,9 @@ func (s *Server) detectServerPublicIP(ctx context.Context) string {
 			}
 		}
 	}
+	if localIPs := detectLocalHostPublicIPs(); len(localIPs) > 0 {
+		return localIPs[0]
+	}
 	nodes, err := s.store.ListNodes(ctx)
 	if err != nil {
 		return ""

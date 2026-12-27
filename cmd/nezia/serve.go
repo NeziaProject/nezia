@@ -31,7 +31,7 @@ func runServe(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nezia serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", envOr("NEZIA_DATA_DIR", "/var/lib/nezia"), "Persistent data directory")
-	loopback := fs.String("loopback", envOr("NEZIA_LOOPBACK_ADDR", "127.0.0.1:8443"), "Loopback HTTP listen address")
+	loopback := fs.String("loopback", envOr("NEZIA_LOOPBACK_ADDR", "127.0.0.1:8000"), "Loopback HTTP listen address")
 	unixSock := fs.String("agent-sock", envOr("NEZIA_AGENT_SOCK", ""), "Unix socket for privilege-separated local agent")
 	vpnAddr := fs.String("vpn-addr", os.Getenv("NEZIA_VPN_ADDR"), "VPN-First HTTPS listen address (e.g. 10.8.1.1:443)")
 	domainName := fs.String("domain", os.Getenv("NEZIA_DOMAIN"), "Optional public domain for Let's Encrypt ACME")
