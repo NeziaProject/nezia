@@ -68,6 +68,12 @@
         case 'nft:d47-docker-safe':
           labels.push('nftables Docker-safe');
           break;
+        case 'nft:default-deny-input':
+          labels.push('Default-Deny Firewall');
+          break;
+        case 'journald:200M':
+          labels.push('Journald 200M');
+          break;
         case 'swap:1G':
           labels.push('Swap 1 GB');
           break;

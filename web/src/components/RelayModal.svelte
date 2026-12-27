@@ -23,13 +23,19 @@
     { id: 'amnis-music', label: 'Music' },
   ];
 
+  function pickRandomRelayPort(): number {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return 30000 + (buf[0]! % 30001);
+  }
+
   let mode = $state<'relay' | 'smart_entry'>('relay');
   let targetNodeId = $state('');
   let relayNodeId = $state('');
   let protocol = $state<'udp' | 'tcp'>('udp');
   let listenHost = $state('');
-  let listenPort = $state(51820);
-  let targetPort = $state(51820);
+  let listenPort = $state(pickRandomRelayPort());
+  let targetPort = $state(443);
   let label = $state('RU Relay');
   let region = $state('RU');
   let selectedLists = $state<string[]>(['amnis-ai-dev', 'amnis-dev-tools', 'amnis-youtube', 'amnis-telegram']);
@@ -41,6 +47,11 @@
     if (open && !targetNodeId && nodes.length > 0) {
       const target = nodes.find((n) => n.role === 'exit') ?? nodes.find((n) => n.role !== 'relay') ?? nodes[0];
       targetNodeId = target?.id ?? '';
+      const epPort = Number((target?.endpoint ?? '').split(':')[1]);
+      if (Number.isFinite(epPort) && epPort > 0 && epPort <= 65535) {
+        targetPort = epPort;
+        listenPort = epPort;
+      }
     }
   });
 

@@ -4,6 +4,34 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-12-27
+
+### Added
+
+- **RFC 9000 §14.1 + §7.3 Compliant QUIC Initial `I1` & Neutral SNI Pool (H-01, A-03):**
+  - Upgraded `internal/core/vpn/cps_quic.go` to emit full-sized QUIC v1 Initial packets padded with QUIC `PADDING` (`0x00`) frames to random **`1200..1248` bytes** (compliant with RFC 9000 §14.1), adding `ALPN ("h3")`, `psk_key_exchange_modes`, realistic `quic_transport_parameters` (`max_idle_timeout`, `max_udp_payload_size=1472`, `initial_max_data`, stream limits), and a non-zero 8-byte `SCID` matching `initial_source_connection_id` (RFC 9000 §7.3).
+  - Replaced the single hardcoded `www.google.com` default SNI with random selection from a neutral global HTTP/3 pool (`cloudflare.com`, `www.microsoft.com`, `www.apple.com`, `cdn.jsdelivr.net`, `www.mozilla.org`), removed Russian domestic domains from WebUI `<datalist>` suggestions, and added `vpn.IsRussianSNI` warnings across API, CLI (`nezia cps-gen`), and WebUI (`CpsGeneratorBar`).
+- **Per-Node Randomized AWG 3.1+ Mode A Parameters & Port↔CPS Alignment (H-02, H-04):**
+  - Replaced static `Jc=6, Jmin=10, Jmax=50, S1..S4=12` defaults with per-node `crypto/rand` generation (`internal/core/vpn/awg31_params.go`): `Jc ∈ [4,8]`, `Jmin ∈ [16,64]`, `Jmax ∈ [160,640]`, `S1=S2=S3=S4 ∈ [16,56]`, `ContentPaddingAddition = 0-<32..64>`, auto-generated `I2`–`I5`, and jittered timers, rendered from a single source of truth (`awg31_conf.go`) and mirrored into Day-1 `Admin-1` configs (`vpn.AWGParamsFromPlan`).
+  - Allowed `UDP 443` alongside `1024–65535` across `BuildAWG31Plan`, CLI `nezia bootstrap`, turnkey SSH (`applyBootstrapTurnkey`), WebUI modals (`SetupAWGModal`, `EnrolNodeModal`, `LegacyUpgradeModal`), and `nezia-helper`; auto-aligns `I1` to **QUIC (1200–1248 B)** on `UDP 443` and **DTLS 1.2** on random high ports (`30000–60000`).
+- **Anti-Probing Neutral PKI, Privilege-Separated `:8443` `nezia_mtls` Allowlist & Public `:443` Stealth (H-03, A-01, A-02):**
+  - Removed `"Nezia"` brand strings from newly issued X.509 CA, server, and client certificates (`O="Internal Services"`, `CN="Root CA <hex6>"`, `CN="node-<hex6>"`, `CN="agent-<hex6>"`) while preserving full backward compatibility with existing certificates on disk; added public IP / `PublicDomain` SAN population for wildcard `:8443` binds.
+  - Added privilege-separated `table inet nezia_mtls` (`priority -100`, `meta mark set 0x4e5a4d54`, persisted in `/etc/nftables.d/nezia-mtls.nft`) reconciled by the local Control Plane `nezia-agent` from `DesiredState.MTLSFirewall`, with automatic pre-enrolment IP admission during `enrol-ssh` / SSH bootstrap and ETag content-hashing for `MTLSFirewall` and `MeshPolicy`.
+  - Hardened `public_sub_only=true` on `:443` (`TLS 1.3`, strict route whitelist for `/sub/{token}(/conf)?` and `/invite/{code}`, removed `/health` & `/api/v1/health` from public exposure, blocked SPA fallback on `/sub/` and `/invite/`, unified stealth `404` without brand/SVG/JSON oracles, closed reverse-proxy/CGNAT bypass and `:80` open redirect).
+- **Persistent D-47 Hardening, Fail-Closed Default-Deny Input, SSH `nftables`/`ssh.socket` & Mesh/Relay `policy drop` Safety (H-05, H-06, H-07, H-08):**
+  - Extended `table inet nezia_d47` with `chain forward` (`priority -150`, `ip hdrlength != 5 drop`), persisted all Nezia nftables tables in `/etc/nftables.d/nezia-*.nft` with `nezia-nftables.service` boot restore and `After=nftables.service` in `nezia-agent.service`, added sysctl baseline + `journald` `SystemMaxUse=200M`, and added fail-closed `table inet nezia_input` (`policy drop`) on clean non-Docker VDS hosts preserving all active SSH ports, `readonly` AWG/WG interfaces, relays, VPN interfaces, and `nezia_mtls` marks.
+  - Upgraded Zero-SSH OpenSSH hardening (`00-nezia-hardening.conf` winning over `50-cloud-init.conf`, Debian 13 `ssh.socket` drop-in sync, `backend = systemd` + `banaction = nftables-multiport` in Fail2Ban, fail-closed `nftables`/`UFW` port sync executed **before** `sshd` reload).
+  - Set `MTU = 1340` across server, client (`DefaultClientMTU`), and Docker `nezia-awg`, persisted `net.ipv4.ip_forward=1`, switched AWG `PostUp`/`PostDown` to native `nftables` with bidirectional TCP MSS clamping (`rt mtu`) and `0x4e5a` mark integration with external `forward policy drop` chains (`nezia_mesh` and `nezia_relay` updated identically, fixing `ip6` chain filtering and unmanaged `nezia-relay.service` boot persistence).
+- **Pinned Supply Chain, HTTP/TLS Hygiene & Expanded `nezia doctor` / WebUI Audit (H-09, H-10):**
+  - Pinned upstream `amneziawg-tools` (`v3.1.20260812`), `amneziawg-linux-kernel-module` (`v3.1.20261113`), `amneziawg-go` (`v3.1.20261221`), and `go1.27.5` tarballs with fail-closed SHA-256 verification (env-overridable), enforced HTTPS-only `--proto '=https' --tlsv1.2` across `install.sh` and SSH bootstrap.
+  - Added `ReadTimeout`, `MaxHeaderBytes` (`1 MiB`), `WriteTimeout` on non-SSE listeners (`agent-unix`, `fleet-mtls`, `public-acme-http`), bounded `rateLimiter` eviction, cloud-metadata SSRF blocking in S3 backup client, and `update_check_enabled=false` enforcement in `runReleaseNotifier` with a neutral `User-Agent`.
+  - Extended `nezia doctor`, `audit.LintAWGInterface`, `SystemAudit.CriticalIssues`, and `NodeTelemetryCard.svelte` to surface exposed `:8443` (**CRITICAL**), short QUIC `I1` (< 1200 B), missing `ContentPaddingAddition`, legacy static AWG 3.1 defaults, and `nezia_mesh` vs external `forward policy drop` conflicts.
+
+### Fixed
+
+- **Adopt & Protocol Sync (`adopt_params_client.go`, `reissue.go`, `routes_updates.go`):** fixed `MTU`/`DNS`/`FwMark` in server `.conf` files causing `SanitizeExtraParams` to silently drop all `extra_params`, synchronized `PATCH /protocol` and disk updates between `node.AWGClientParams` and `node_interfaces.ClientParams`, switched `ReissuePeer` to `resolveAWGParams`, and preserved `cp-ota` / `CPInstanceID` on `awg_setup` re-registration.
+- **WebUI & Relay Polish:** fixed emergency jump command port (`127.0.0.1:8000` → `127.0.0.1:8443` in `SettingsSecurity.svelte`), replaced default WireGuard port `51820` in `RelayModal.svelte`, ensured removing the last relay on an `entry` node cleans `nezia_relay`, and fixed case-insensitive `[peer]` parsing in `awg/reconcile.go`.
+
 ## [1.9.1] - 2026-12-27
 
 ### Added

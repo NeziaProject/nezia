@@ -95,6 +95,7 @@ export interface SystemAudit {
   disk_total_gb?: number;
   disk_percent?: number;
   uptime_sec?: number;
+  critical_issues?: string[];
   issues?: string[];
 }
 

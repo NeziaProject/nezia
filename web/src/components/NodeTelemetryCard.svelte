@@ -84,13 +84,16 @@
 
   const checks = $derived.by(() => {
     if (!sys) return [] as Array<{ id: string; label: string; detail?: string; ok: boolean }>;
-    return [
-      {
+    const list: Array<{ id: string; label: string; detail?: string; ok: boolean }> = [];
+    if (node.role !== 'relay' && node.engine !== 'userspace') {
+      list.push({
         id: 'kmod',
         label: app.t('sec_kmod'),
         detail: sys.awg_kmod_version ? `v${sys.awg_kmod_version}` : undefined,
         ok: Boolean(sys.awg_kmod_loaded),
-      },
+      });
+    }
+    list.push(
       { id: 'bbr', label: app.t('sec_bbr'), ok: Boolean(sys.bbr_enabled) },
       {
         id: 'cve',
@@ -105,8 +108,23 @@
         ok: Boolean(sys.ssh_password_auth_off),
       },
       { id: 'f2b', label: app.t('sec_fail2ban'), ok: Boolean(sys.fail2ban_active) },
-      { id: 'dpkg', label: app.t('sec_dpkg'), ok: Boolean(sys.dpkg_clean) },
-    ];
+      { id: 'dpkg', label: app.t('sec_dpkg'), ok: Boolean(sys.dpkg_clean) }
+    );
+    return list;
+  });
+
+  const instanceAlerts = $derived.by(() => {
+    const out: Array<{ iface: string; severity: 'err' | 'warn'; msg: string }> = [];
+    for (const inst of instances) {
+      const name = inst.name.replace(/^host:/, '');
+      for (const e of inst.errors ?? []) {
+        out.push({ iface: name, severity: 'err', msg: e });
+      }
+      for (const w of inst.warnings ?? []) {
+        out.push({ iface: name, severity: 'warn', msg: w });
+      }
+    }
+    return out;
   });
 
   const scoreInfo = $derived(scoreLabel(audit?.score));
@@ -229,12 +247,32 @@
           </div>
         {/each}
       </div>
+      {#if sys?.critical_issues && sys.critical_issues.length > 0}
+        <div class="stack" style="gap:4px">
+          {#each sys.critical_issues as crit (crit)}
+            <div class="crit-row">
+              <Icon name="warn" size={13} />
+              <span>{crit}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
       {#if sys?.issues && sys.issues.length > 0}
         <div class="stack" style="gap:4px">
           {#each sys.issues as issue (issue)}
             <div class="issue-row">
               <Icon name="warn" size={13} />
               <span>{issue}</span>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      {#if instanceAlerts.length > 0}
+        <div class="stack" style="gap:4px">
+          {#each instanceAlerts as item (`${item.iface}-${item.msg}`)}
+            <div class={item.severity === 'err' ? 'crit-row' : 'issue-row'}>
+              <Icon name="warn" size={13} />
+              <span><strong class="mono">{item.iface}:</strong> {item.msg}</span>
             </div>
           {/each}
         </div>
@@ -365,6 +403,18 @@
     border-radius: 8px;
     background: var(--warn-soft);
     color: var(--warn);
+    font-size: 12px;
+  }
+
+  .crit-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--err-soft);
+    border: 1px solid rgba(239, 68, 68, 0.32);
+    color: var(--err);
     font-size: 12px;
   }
 </style>

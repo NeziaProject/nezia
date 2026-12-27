@@ -93,8 +93,8 @@
     <form class="stack" style="gap:14px" onsubmit={submit}>
       <p class="muted" style="margin:0;font-size:12.5px;line-height:1.45">
         {ru
-          ? 'Агент безопасно настроит /etc/ssh/sshd_config.d/99-nezia-hardening.conf, проверит конфигурацию через sshd -t и откатит файл при любой ошибке. Блокировка доступа исключена: вход по паролю не отключится без хотя бы одного SSH-ключа.'
-          : 'The agent safely writes /etc/ssh/sshd_config.d/99-nezia-hardening.conf, validates it with sshd -t, and rolls back automatically on any syntax error. Password auth is never disabled unless at least one root SSH key is present.'}
+          ? 'Агент безопасно настроит /etc/ssh/sshd_config.d/00-nezia-hardening.conf, проверит конфигурацию через sshd -t и откатит файл при любой ошибке. Блокировка доступа исключена: вход по паролю не отключится без хотя бы одного SSH-ключа.'
+          : 'The agent safely writes /etc/ssh/sshd_config.d/00-nezia-hardening.conf, validates it with sshd -t, and rolls back automatically on any syntax error. Password auth is never disabled unless at least one root SSH key is present.'}
       </p>
 
       {#if !agentSupportsSSHHarden}
@@ -166,8 +166,8 @@
           </div>
           <p class="muted" style="margin:0;font-size:11.5px">
             {ru
-              ? 'Агент также обновит порт в Fail2Ban и UFW (если активен). Убедитесь, что внешний файрвол хостера не блокирует этот порт.'
-              : 'The agent also updates Fail2Ban and UFW (if active). Make sure your VPS provider firewall allows this port.'}
+              ? 'Агент сначала откроет порт в nftables / UFW (fail-closed) и обновит Fail2Ban + ssh.socket. Убедитесь, что внешний файрвол хостера не блокирует этот порт.'
+              : 'The agent opens the port in nftables / UFW first (fail-closed) and syncs Fail2Ban + ssh.socket. Make sure your VPS provider firewall allows this port.'}
           </p>
         {/if}
       </div>

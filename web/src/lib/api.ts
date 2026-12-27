@@ -493,8 +493,8 @@ export const api = {
       '/api/v1/system/updates/upgrade-control-plane',
       { method: 'POST', body: version ? { version } : {} }
     ),
-  generateCPS: (preset: 'quic' | 'dtls' | 'dns' | 'stun' = 'quic', sni = 'www.google.com') =>
-    request<{ i1: string; preset: string; sni?: string; bytes: number }>('/api/v1/tools/cps-generate', {
+  generateCPS: (preset: 'quic' | 'dtls' | 'dns' | 'stun' = 'dtls', sni = '') =>
+    request<{ i1: string; preset: string; sni?: string; bytes: number; warning?: string }>('/api/v1/tools/cps-generate', {
       method: 'POST',
       body: { preset, sni },
     }),

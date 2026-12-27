@@ -57,14 +57,14 @@ wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/boots
 
 *(Non-root users or `curl` users: `curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | sudo bash`.)*
 
-The bilingual **RU/EN** interactive wizard inspects your server (OS, kernel headers, Docker/Amnezia containers, host AWG configs) and guides you through choosing the role (`Standalone`, `Exit`, `Entry`, `Relay`, or `Agent-Only`), engine (`Userspace amneziawg-go` with zero reboot, `Kernel DKMS`, `Nezia Lite Docker`, or `Host Safe-Merge`), random UDP port (`30000–60000`), built-in RFC QUIC CPS `I1`, and prints terminal QR codes for instant Zero-`ssh -L` Day-1 access.
+The bilingual **RU/EN** interactive wizard inspects your server (OS, kernel headers, Docker/Amnezia containers, host AWG configs) and guides you through choosing the role (`Standalone`, `Exit`, `Entry`, `Relay`, or `Agent-Only`), engine (`Userspace amneziawg-go` with zero reboot, `Kernel DKMS`, `Nezia Lite Docker`, or `Host Safe-Merge`), per-node randomized AWG 3.1+ Mode A (`ContentPaddingAddition`, `I1`–`I5`, `MTU 1340`, native `nftables` + MSS clamping), port-aligned CPS mimicry (`UDP 443` + RFC 9000 1200–1248 B QUIC or random `30000–60000` + DTLS 1.2), and prints terminal QR codes for instant Zero-`ssh -L` Day-1 access.
 
 Non-interactive / scripted flags (pass after `bash -s --`):
 - `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** adopt existing `amnezia-awg*`/`amnezia-xray` Docker containers or host configs with zero downtime, `D-47 docker-safe`, and clean `sudo nezia uninstall --keep-vpn`.
 - `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — scripted unattended deployment (add `--upgrade-kernel` to explicitly approve kernel upgrade & reboot when headers are missing).
 - `--agent-only --cp-url https://<cp>:8443 --token <tok>` — connect a secondary node directly to an existing Control Plane.
 - `--domain vpn.example.com` — enable automatic Let's Encrypt HTTPS (default is VPN-first Zero-Exposure access).
-- `--port 45921` — pin a custom UDP port (default `0` picks a conflict-free random port in `30000–60000`).
+- `--port 443` — pin `UDP 443` (auto-pairs with 1200–1248 B QUIC CPS `I1`) or any port in `1024–65535` (default `0` picks a conflict-free random port in `30000–60000` paired with DTLS 1.2).
 
 ### Choose Your Guide
 

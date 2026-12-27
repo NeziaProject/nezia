@@ -56,14 +56,14 @@ wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/boots
 
 *(Если вы не под `root` или предпочитаете `curl`: `curl -fsSL https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/bootstrap/install.sh | sudo bash`.)*
 
-Двуязычный **RU/EN** интерактивный мастер сам проверяет сервер (ОС, наличие заголовков ядра, Docker-контейнеры Amnezia, хостовые конфиги AWG) и пошагово помогает выбрать роль (`Standalone`, `Exit`, `Entry`, `Relay` или `Только агент`), движок (`Userspace amneziawg-go` без перезагрузки, `Kernel DKMS`, `Nezia Lite Docker` или `Host Safe-Merge`), случайный UDP-порт (`30000–60000`), встроенный RFC QUIC CPS `I1` — и сразу выводит QR-коды в терминал для входа без `ssh -L`.
+Двуязычный **RU/EN** интерактивный мастер сам проверяет сервер (ОС, наличие заголовков ядра, Docker-контейнеры Amnezia, хостовые конфиги AWG) и пошагово помогает выбрать роль (`Standalone`, `Exit`, `Entry`, `Relay` или `Только агент`), движок (`Userspace amneziawg-go` без перезагрузки, `Kernel DKMS`, `Nezia Lite Docker` или `Host Safe-Merge`), уникальные рандомизированные параметры AWG 3.1+ Mode A (`ContentPaddingAddition`, `I1`–`I5`, `MTU 1340`, нативный `nftables` + MSS clamping), согласованную с портом CPS-мимикрию (`UDP 443` + RFC 9000 QUIC 1200–1248 Б или случайный порт `30000–60000` + DTLS 1.2) — и сразу выводит QR-коды в терминал для входа без `ssh -L`.
 
 Флаги для неинтерактивной/скриптовой установки (передаются после `bash -s --`):
 - `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** бережное подключение к уже работающему Docker-контейнеру `amnezia-awg*`/`amnezia-xray` или хостовому AWG без простоя, правила `D-47 docker-safe`, и чистое удаление `sudo nezia uninstall --keep-vpn`.
 - `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — автоматическая установка (добавьте `--upgrade-kernel` для явного согласия на обновление ядра и перезагрузку, если заголовки текущего ядра недоступны).
 - `--agent-only --cp-url https://<cp>:8443 --token <tok>` — подключить дополнительный сервер к уже существующей панели Nezia.
 - `--domain vpn.example.com` — автоматический HTTPS через Let's Encrypt (по умолчанию включён Zero-Exposure доступ по VPN).
-- `--port 45921` — задать конкретный UDP-порт (по умолчанию `0` выбирает случайный свободный порт в `30000–60000`).
+- `--port 443` — задать `UDP 443` (автоматически включает QUIC CPS `I1` 1200–1248 Б) или любой порт `1024–65535` (по умолчанию `0` выбирает случайный порт в `30000–60000` в паре с DTLS 1.2).
 
 ### Выберите ваш сценарий
 

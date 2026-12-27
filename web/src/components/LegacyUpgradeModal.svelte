@@ -228,8 +228,8 @@
           </strong>
           <p class="muted" style="margin:4px 0 0;font-size:12px">
             {ru
-              ? 'Nezia сгенерирует безопасный HeaderProtectionKey, S1–S4=12, RandomTrailers=on и таймеры Rekey. Приватный ключ сервера создаётся прямо на VDS.'
-              : 'Nezia generates a fresh HeaderProtectionKey, S1–S4=12, RandomTrailers=on, and jittered Rekey timers. The server private key is generated directly on the VDS.'}
+              ? 'Nezia сгенерирует уникальный HeaderProtectionKey, рандомизированные S1–S4, ContentPaddingAddition, I1–I5, RandomTrailers=on, MTU 1340 и таймеры Rekey. Приватный ключ сервера создаётся прямо на VDS.'
+              : 'Nezia generates a fresh HeaderProtectionKey, per-node randomized S1–S4, ContentPaddingAddition, I1–I5, RandomTrailers=on, MTU 1340, and jittered Rekey timers. The server private key is generated directly on the VDS.'}
           </p>
         </div>
 
@@ -258,7 +258,15 @@
           <div class="field">
             <label for="u31-port">UDP Port</label>
             <div class="row" style="gap:6px">
-              <input id="u31-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+              <input id="u31-port" class="input mono" type="number" min="443" max="65535" bind:value={listenPort} required />
+              <button
+                type="button"
+                class="btn btn-sm"
+                title={ru ? 'UDP 443 + QUIC 1200+ Б' : 'UDP 443 + QUIC 1200+ B'}
+                onclick={() => (listenPort = 443)}
+              >
+                443
+              </button>
               <button
                 type="button"
                 class="btn btn-sm"
@@ -280,15 +288,15 @@
           <strong style="font-size:12.5px">
             {ru ? 'I1 (CPS-пакет мимикрии — встроенный RFC-генератор)' : 'I1 (CPS Protocol Mimicry — Built-In RFC Generator)'}
           </strong>
-          <CpsGeneratorBar ongenerated={(val) => (i1 = val)} />
+          <CpsGeneratorBar {listenPort} ongenerated={(val) => (i1 = val)} />
           <p class="muted" style="margin:0;font-size:12px;line-height:1.45">
             {ru
-              ? 'I1 маскирует первый UDP-пакет под реальный QUIC Initial / DTLS / DNS / STUN. НЕ используйте одинокий <r N> (режется ТСПУ) — нажмите кнопку генерации выше или оставьте пустым.'
-              : 'I1 disguises the first UDP packet as a genuine QUIC Initial / DTLS / DNS / STUN packet. NEVER use a lone <r N> random blob — use the generator above or leave empty.'}
+              ? 'UDP 443 → QUIC Initial (1200–1248 Б); высокий порт → DTLS/STUN. Если оставить поле пустым, Nezia автоматически подберёт оптимальный CPS I1.'
+              : 'UDP 443 → QUIC Initial (1200–1248 B); high port → DTLS/STUN. Leaving this empty auto-generates the matching CPS I1 packet.'}
           </p>
           <div class="field">
-            <label for="u31-i1">I1 (optional CPS signature)</label>
-            <input id="u31-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...>" />
+            <label for="u31-i1">I1 (auto if empty)</label>
+            <input id="u31-i1" class="input mono" bind:value={i1} placeholder={ru ? 'Авто (под порт)' : 'Auto (matched to port)'} />
           </div>
         </div>
 

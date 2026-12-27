@@ -487,7 +487,15 @@
                   <div class="field" style="flex:1">
                     <label for="enr-awg-port">{isRu ? 'UDP-порт AWG 3.1+' : 'AWG 3.1+ UDP Port'}</label>
                     <div class="row" style="gap:6px">
-                      <input id="enr-awg-port" class="input mono" type="number" min="1024" max="65535" bind:value={awgPort} />
+                      <input id="enr-awg-port" class="input mono" type="number" min="443" max="65535" bind:value={awgPort} />
+                      <button
+                        type="button"
+                        class="btn btn-sm"
+                        title={isRu ? 'UDP 443 + QUIC 1200+ Б' : 'UDP 443 + QUIC 1200+ B'}
+                        onclick={() => (awgPort = 443)}
+                      >
+                        443
+                      </button>
                       <button
                         type="button"
                         class="btn btn-sm"
@@ -500,9 +508,9 @@
                   </div>
                 </div>
                 <div class="stack" style="gap:6px">
-                  <span class="muted" style="font-size:11.5px">{isRu ? 'I1 (CPS-мимикрия, опционально):' : 'I1 (CPS mimicry, optional):'}</span>
-                  <CpsGeneratorBar compact ongenerated={(val) => (awgI1 = val)} />
-                  <input class="input mono" bind:value={awgI1} placeholder="<b 0xc000000001...>" />
+                  <span class="muted" style="font-size:11.5px">{isRu ? 'I1 (CPS-мимикрия — авто если пусто):' : 'I1 (CPS mimicry — auto if empty):'}</span>
+                  <CpsGeneratorBar compact listenPort={awgPort} ongenerated={(val) => (awgI1 = val)} />
+                  <input class="input mono" bind:value={awgI1} placeholder={isRu ? 'Авто (под выбранный порт)' : 'Auto (matched to port)'} />
                 </div>
                 {#if needsTurnkeyRebootConsent}
                   <div class="alert-warn" style="flex-direction:column;gap:8px;align-items:stretch">

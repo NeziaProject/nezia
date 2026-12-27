@@ -147,8 +147,8 @@
     <form class="stack" style="gap:14px" onsubmit={deployViaAgent}>
       <p class="muted" style="margin:0;font-size:12.5px;line-height:1.45">
         {ru
-          ? 'Nezia установит amneziawg-tools и DKMS-модуль ядра, создаст приватный ключ прямо на VDS (ключ не покидает сервер), включит безопасные параметры AWG 3.1+ Mode A (HeaderProtectionKey, S1–S4=12, RandomTrailers) и автоматически зарегистрирует интерфейс.'
-          : 'Nezia installs amneziawg-tools and the kernel DKMS module, generates the server private key directly on the VDS (never leaving the host), applies AWG 3.1+ Mode A defaults (HeaderProtectionKey, S1–S4=12, RandomTrailers), and registers the interface automatically.'}
+          ? 'Nezia установит AmneziaWG 3.1+ (Kernel DKMS или Userspace amneziawg-go), создаст приватный ключ прямо на VDS (ключ не покидает сервер), сгенерирует уникальные параметры AWG 3.1+ Mode A (HeaderProtectionKey, рандомизированные S1–S4, ContentPaddingAddition, I1–I5, MTU 1340, nftables + MSS) и автоматически зарегистрирует интерфейс.'
+          : 'Nezia installs AmneziaWG 3.1+ (Kernel DKMS or Userspace amneziawg-go), generates the server private key directly on the VDS (never leaving the host), applies randomized AWG 3.1+ Mode A parameters (HeaderProtectionKey, per-node S1–S4, ContentPaddingAddition, I1–I5, MTU 1340, nftables + MSS), and registers the interface automatically.'}
       </p>
 
       {#if !agentSupportsPullSetup}
@@ -244,11 +244,19 @@
         <div class="field">
           <label for="awg-port">UDP Port</label>
           <div class="row" style="gap:6px">
-            <input id="awg-port" class="input mono" type="number" min="1024" max="65535" bind:value={listenPort} required />
+            <input id="awg-port" class="input mono" type="number" min="443" max="65535" bind:value={listenPort} required />
             <button
               type="button"
               class="btn btn-sm"
-              title={ru ? 'Случайный свободный порт (30000–60000)' : 'Random free port (30000–60000)'}
+              title={ru ? 'UDP 443 + QUIC 1200+ Б (если 443 свободен)' : 'UDP 443 + QUIC 1200+ B (when 443 is free)'}
+              onclick={() => (listenPort = 443)}
+            >
+              443
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm"
+              title={ru ? 'Случайный свободный порт (30000–60000) + DTLS/STUN' : 'Random free port (30000–60000) + DTLS/STUN'}
               onclick={() => (listenPort = pickRandomPort(usedPorts))}
             >
               🎲
@@ -265,13 +273,13 @@
         <strong style="font-size:12.5px">
           {ru ? 'I1 (CPS-мимикрия, офлайн-генератор RFC)' : 'I1 (CPS protocol mimicry, built-in RFC generator)'}
         </strong>
-        <CpsGeneratorBar ongenerated={(val) => (i1 = val)} />
+        <CpsGeneratorBar {listenPort} ongenerated={(val) => (i1 = val)} />
         <p class="muted" style="margin:0;font-size:11.5px;line-height:1.45">
           {ru
-            ? 'Можно сгенерировать RFC-валидный QUIC/DTLS/DNS/STUN пакет в 1 клик или оставить пустым (изменить можно позже в «Настройки → Обновления и протокол»).'
-            : 'Generate an RFC-valid QUIC/DTLS/DNS/STUN packet in 1 click or leave empty (editable later in Settings → Updates & Protocol).'}
+            ? 'UDP 443 → QUIC v1 (1200–1248 Б); случайный порт → DTLS/STUN. Если оставить поле пустым, Nezia автоматически сгенерирует оптимальный CPS под выбранный порт.'
+            : 'UDP 443 → QUIC v1 (1200–1248 B); random port → DTLS/STUN. Leaving this empty auto-generates the optimal CPS packet for the selected port.'}
         </p>
-        <input id="awg-i1" class="input mono" bind:value={i1} placeholder="<b 0xc000000001...>" />
+        <input id="awg-i1" class="input mono" bind:value={i1} placeholder={ru ? 'Авто (под выбранный UDP-порт)' : 'Auto (matched to UDP port)'} />
       </div>
 
       <div class="surface muted" style="font-size:11.5px;padding:8px 10px">
