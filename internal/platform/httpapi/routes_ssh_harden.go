@@ -134,7 +134,7 @@ func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, o
 
 	if opts.AutoSetupAWG && node.Role != domain.NodeRoleRelay && node.Engine != domain.EngineDocker {
 		port := opts.AWGPort
-		if port < 1024 || port > 65535 {
+		if port != 443 && (port < 1024 || port > 65535) {
 			port = vpn.RandomAWGPort(nil)
 		}
 		eng := strings.TrimSpace(opts.AWGEngine)

@@ -5,6 +5,7 @@ package httpapi
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -126,6 +127,9 @@ func (s *Server) handleNodeSSHBootstrap(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Pre-admit enrolling host IPs into Control Plane nezia_mtls allowlist before remote agent starts (H-03).
+	s.preAllowNodeMTLS(r.Context(), req.Host, ep)
+
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 	if err := bootstrapRemoteSSH(ctx, &sshBootstrapParams{
@@ -195,4 +199,28 @@ func validateRoleEngine(role domain.NodeRole, rawEngine string, safeMerge bool) 
 		return "", false, "Docker Lite engine is only supported for standalone nodes"
 	}
 	return eng, safeMerge, ""
+}
+
+func (s *Server) preAllowNodeMTLS(ctx context.Context, hosts ...string) {
+	if s.fleet == nil {
+		return
+	}
+	for _, raw := range hosts {
+		h := strings.TrimSpace(raw)
+		if hostOnly, _, err := net.SplitHostPort(h); err == nil {
+			h = hostOnly
+		}
+		if h == "" {
+			continue
+		}
+		s.fleet.PreAllowMTLSIP(h, 15*time.Minute)
+		if ips, err := net.DefaultResolver.LookupIPAddr(ctx, h); err == nil {
+			for _, ip := range ips {
+				s.fleet.PreAllowMTLSIP(ip.IP.String(), 15*time.Minute)
+			}
+		}
+	}
+	if cpID := s.cpOTANodeID(ctx); cpID != "" {
+		_, _ = s.store.BumpNodeGeneration(ctx, cpID)
+	}
 }

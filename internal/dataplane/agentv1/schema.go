@@ -95,22 +95,31 @@ type MeshPolicy struct {
 	Bridges     []MeshRule `json:"bridges,omitempty"`
 }
 
+// MTLSFirewallPolicy declares the source-IP allowlist enforced on the Control Plane mTLS port (H-03).
+type MTLSFirewallPolicy struct {
+	Enabled    bool     `json:"enabled"`
+	Port       int      `json:"port"`
+	AllowedIPs []string `json:"allowed_ips,omitempty"`
+}
+
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
-	SchemaVersion             string          `json:"schema_version"`
-	NodeID                    string          `json:"node_id"`
-	Generation                int64           `json:"generation"`
-	HardeningProfile          string          `json:"hardening_profile,omitempty"`
-	TargetAgentVersion        string          `json:"target_agent_version,omitempty"`
-	TargetControlPlaneVersion string          `json:"target_cp_version,omitempty"`
-	SetupAWG                  *AWGSetupSpec   `json:"setup_awg,omitempty"`
-	HardenSSH                 *SSHHardenSpec  `json:"harden_ssh,omitempty"`
-	MeshPolicy                *MeshPolicy     `json:"mesh_policy,omitempty"`
-	SafeMerge                 bool            `json:"safe_merge,omitempty"`
-	Containers                []ContainerSpec `json:"containers"`
-	Relays                    []RelayRule     `json:"relays,omitempty"`
-	Routes                    json.RawMessage `json:"routes,omitempty"`
-	State                     string          `json:"state"`
+	SchemaVersion             string              `json:"schema_version"`
+	NodeID                    string              `json:"node_id"`
+	Generation                int64               `json:"generation"`
+	HardeningProfile          string              `json:"hardening_profile,omitempty"`
+	PublicDomain              string              `json:"public_domain,omitempty"`
+	TargetAgentVersion        string              `json:"target_agent_version,omitempty"`
+	TargetControlPlaneVersion string              `json:"target_cp_version,omitempty"`
+	SetupAWG                  *AWGSetupSpec       `json:"setup_awg,omitempty"`
+	HardenSSH                 *SSHHardenSpec      `json:"harden_ssh,omitempty"`
+	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
+	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
+	SafeMerge                 bool                `json:"safe_merge,omitempty"`
+	Containers                []ContainerSpec     `json:"containers"`
+	Relays                    []RelayRule         `json:"relays,omitempty"`
+	Routes                    json.RawMessage     `json:"routes,omitempty"`
+	State                     string              `json:"state"`
 }
 
 // ContainerStatus is one VPN instance's observed status in a report.
@@ -161,6 +170,7 @@ type SystemAudit struct {
 	DiskTotalGB            float64  `json:"disk_total_gb,omitempty"`
 	DiskPercent            float64  `json:"disk_percent,omitempty"`
 	UptimeSec              int64    `json:"uptime_sec,omitempty"`
+	CriticalIssues         []string `json:"critical_issues,omitempty"`
 	Issues                 []string `json:"issues,omitempty"`
 }
 

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strings"
@@ -68,6 +69,9 @@ func NewS3Client(cfg *S3Config) (*S3Client, error) {
 	u, err := url.Parse(ep)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("s3 endpoint must be a valid http(s) URL")
+	}
+	if err := validateS3Host(u.Hostname()); err != nil {
+		return nil, err
 	}
 	bucket := strings.TrimSpace(cfg.Bucket)
 	if bucket == "" || strings.ContainsAny(bucket, "/\\?#@ ") {
@@ -207,4 +211,18 @@ func (c *S3Client) UploadAndPrune(ctx context.Context, filename string, data []b
 		}
 	}
 	return key, pruned, nil
+}
+
+func validateS3Host(host string) error {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "metadata.google.internal" || h == "metadata" {
+		return errors.New("s3 endpoint must not target cloud metadata service")
+	}
+	if addr, err := netip.ParseAddr(h); err == nil {
+		a := addr.Unmap()
+		if a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.String() == "fd00:ec2::254" {
+			return errors.New("s3 endpoint must not target link-local or cloud metadata IP")
+		}
+	}
+	return nil
 }

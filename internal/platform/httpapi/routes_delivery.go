@@ -75,7 +75,7 @@ func (s *Server) handlePublicSub(w http.ResponseWriter, r *http.Request) {
 	mode := vpn.RelayURIMode(q.Get("cascade_mode"))
 	payload, err := s.delivery.Resolve(r.Context(), rawTok, q.Get("relay"), mode)
 	if err != nil {
-		writeError(w, http.StatusNotFound, "delivery link is invalid or expired")
+		writeStealthNotFound(w)
 		return
 	}
 
@@ -119,7 +119,7 @@ func (s *Server) handlePublicSubConf(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	payload, err := s.delivery.Resolve(r.Context(), r.PathValue("token"), q.Get("relay"), vpn.RelayURIMode(q.Get("cascade_mode")))
 	if err != nil {
-		writeError(w, http.StatusNotFound, "delivery link is invalid or expired")
+		writeStealthNotFound(w)
 		return
 	}
 	if payload.ConfText == "" {
@@ -226,12 +226,15 @@ func (s *Server) resolvePublicSubURL(r *http.Request, rawTok string) string {
 			return base + "/sub/" + rawTok
 		}
 	}
+	if dom := strings.TrimSpace(s.cfg.PublicDomain); dom != "" {
+		return "https://" + dom + "/sub/" + rawTok
+	}
 	host := strings.TrimSpace(r.Host)
 	if host == "" {
 		return ""
 	}
 	scheme := "https"
-	if r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if r.TLS == nil {
 		scheme = "http"
 	}
 	return scheme + "://" + host + "/sub/" + rawTok

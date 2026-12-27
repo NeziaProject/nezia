@@ -4,7 +4,6 @@
 package httpapi
 
 import (
-	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -24,13 +23,8 @@ func (s *Server) handlePublicInvitePage(w http.ResponseWriter, r *http.Request) 
 	lang := detectPublicLang(r)
 	code := strings.TrimSpace(r.PathValue("code"))
 	inv, err := s.store.GetInviteByCode(r.Context(), code)
-	if err != nil {
-		renderInviteErrorHTML(w, http.StatusNotFound, lang, false)
-		return
-	}
-	if !inv.IsUsable(time.Now().UTC()) {
-		exhausted := inv.RevokedAt == nil && (inv.ExpiresAt == nil || inv.ExpiresAt.After(time.Now().UTC()))
-		renderInviteErrorHTML(w, http.StatusGone, lang, exhausted)
+	if err != nil || !inv.IsUsable(time.Now().UTC()) {
+		writeStealthNotFound(w)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -48,18 +42,14 @@ func (s *Server) handlePublicInviteClaim(w http.ResponseWriter, r *http.Request)
 	lang := detectPublicLang(r)
 	code := strings.TrimSpace(r.PathValue("code"))
 	inv, err := s.store.GetInviteByCode(r.Context(), code)
-	if err != nil {
-		renderInviteErrorHTML(w, http.StatusNotFound, lang, false)
-		return
-	}
-	if !inv.IsUsable(time.Now().UTC()) {
-		exhausted := inv.RevokedAt == nil && (inv.ExpiresAt == nil || inv.ExpiresAt.After(time.Now().UTC()))
-		renderInviteErrorHTML(w, http.StatusGone, lang, exhausted)
+	if err != nil || !inv.IsUsable(time.Now().UTC()) {
+		writeStealthNotFound(w)
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if err = r.ParseForm(); err != nil {
-		renderInviteErrorHTML(w, http.StatusBadRequest, lang, false)
+		writeStealthNotFound(w)
 		return
 	}
 	devName := strings.TrimSpace(r.FormValue("device_name"))
@@ -81,11 +71,7 @@ func (s *Server) handlePublicInviteClaim(w http.ResponseWriter, r *http.Request)
 	res, err := s.fleet.RedeemInvite(r.Context(), code, user, devName, "web-invite")
 	if err != nil {
 		_ = s.store.DeleteUser(r.Context(), user.ID)
-		if errors.Is(err, domain.ErrInviteExhausted) {
-			renderInviteErrorHTML(w, http.StatusGone, lang, true)
-			return
-		}
-		renderInviteErrorHTML(w, http.StatusGone, lang, false)
+		writeStealthNotFound(w)
 		return
 	}
 	rawTok, _, err := s.delivery.IssueOrRotate(r.Context(), res.Peer.ID, user.ID, 24*30)
@@ -141,29 +127,6 @@ func renderInviteClaimHTML(inv *domain.Invite, lang string) string {
 		html.EscapeString(inv.Code), lang,
 		html.EscapeString(fieldLabel), html.EscapeString(placeholder), html.EscapeString(submitLabel),
 	)
-}
-
-func renderInviteErrorHTML(w http.ResponseWriter, status int, lang string, exhausted bool) {
-	title, heading, body := "Invite unavailable", "Invite link is unavailable", "This invite link is invalid, expired, or has been revoked. Please ask the administrator for a new invite."
-	if exhausted {
-		heading = "Invite limit reached"
-		body = "All activations for this invite have already been used. Please ask the administrator for a new invite."
-	}
-	if lang == "ru" {
-		title, heading, body = "Приглашение недоступно", "Ссылка-приглашение недействительна", "Эта ссылка истекла, была отозвана или не существует. Попросите администратора выдать новое приглашение."
-		if exhausted {
-			heading = "Лимит приглашения исчерпан"
-			body = "Все активации по этой ссылке уже использованы. Попросите администратора выдать новое приглашение."
-		}
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
-	w.Header().Set("Content-Security-Policy", invitePageCSP)
-	w.WriteHeader(status)
-	_, _ = fmt.Fprintf(w, `<!doctype html><html lang="%s"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">%s
-<title>%s</title><style>%s</style></head><body><main><div class="brand-row">%s<span class="brand-name">Nezia</span></div><h1>%s</h1><p class="muted">%s</p></main></body></html>`,
-		lang, publicFaviconTag, html.EscapeString(title), inviteBaseCSS, publicBrandMarkSVG, html.EscapeString(heading), html.EscapeString(body))
 }
 
 const inviteBaseCSS = `:root{color-scheme:dark light;--bg:#09090b;--card:#111114;--fg:#f4f4f5;--muted:#a1a1aa;--accent:#f5b400;--border:#27272a}

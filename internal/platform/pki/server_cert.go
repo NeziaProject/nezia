@@ -43,7 +43,7 @@ func (m *Manager) EnsureServerCert(name string, sans []string) (*Bundle, error) 
 		}
 	}
 
-	b, err := issueSigned(caCert, caKey, name, sans, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
+	b, err := issueSigned(caCert, caKey, "node-"+randomHex6(), sans, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
 	if err != nil {
 		return nil, err
 	}

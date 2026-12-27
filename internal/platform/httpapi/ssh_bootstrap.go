@@ -135,7 +135,7 @@ func streamRemoteMTLSCerts(client *ssh.Client, mgr *pki.Manager, nodeName string
 }
 
 func renderRemoteAgentUnit(allowDocker bool) string {
-	after := "network-online.target"
+	after := "network-online.target nftables.service"
 	if allowDocker {
 		after += " docker.service"
 	}
@@ -161,8 +161,8 @@ WantedBy=multi-user.target
 
 func buildRemoteAgentInstallCmd(scriptURL string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(scriptURL))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return "", errors.New("invalid agent install script URL")
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return "", errors.New("agent install script URL must be valid https")
 	}
 	clean := strings.TrimSpace(scriptURL)
 	if strings.ContainsAny(clean, " \t\r\n'\"`$;&|<>\\") {
@@ -183,7 +183,7 @@ if ! command -v curl >/dev/null 2>&1; then
 fi
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
-curl -fsSL '%s' -o "$tmp"
+curl --proto '=https' --tlsv1.2 -fsSL '%s' -o "$tmp"
 bash "$tmp" --agent-only
 systemctl daemon-reload
 systemctl enable nezia-agent.service

@@ -191,6 +191,27 @@ func (s *Server) handlePatchNodeProtocol(w http.ResponseWriter, r *http.Request)
 		writeDomainError(w, err)
 		return
 	}
+	if ifaces, lErr := s.store.ListNodeInterfaces(r.Context(), node.ID); lErr == nil {
+		for i := range ifaces {
+			ni := &ifaces[i]
+			if ni.Protocol != domain.ProtocolAWG || !ni.IsPrimary {
+				continue
+			}
+			var niMap map[string]any
+			if len(ni.ClientParams) > 0 && json.Unmarshal(ni.ClientParams, &niMap) == nil {
+				if req.MTU != nil {
+					niMap["mtu"] = params.MTU
+				}
+				if req.ExtraParams != nil {
+					niMap["extra_params"] = params.ExtraParams
+				}
+				if updatedNI, mErr := json.Marshal(niMap); mErr == nil {
+					ni.ClientParams = updatedNI
+					_ = s.store.UpsertNodeInterface(r.Context(), ni)
+				}
+			}
+		}
+	}
 	_, _ = s.store.BumpNodeGeneration(r.Context(), node.ID)
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
 		ActorID: actorFrom(r.Context()).AdminID, Action: "update_node_protocol", TargetID: node.ID,

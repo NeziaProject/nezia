@@ -45,24 +45,53 @@ func TestDomainValidationAndPublicSubOnlyMiddleware(t *testing.T) {
 	cases := []struct {
 		path   string
 		remote string
+		xff    string
 		want   int
 	}{
-		{"/sub/tok123", "198.51.100.5:41234", http.StatusOK},
-		{"/health", "198.51.100.5:41234", http.StatusOK},
-		{"/", "198.51.100.5:41234", http.StatusNotFound},
-		{"/api/v1/peers", "198.51.100.5:41234", http.StatusNotFound},
-		{"/", "10.200.10.2:41234", http.StatusOK},
-		{"/api/v1/peers", "100.64.0.5:41234", http.StatusOK},
-		{"/api/v1/peers", "127.0.0.1:41234", http.StatusOK},
+		{"/sub/tok123", "198.51.100.5:41234", "", http.StatusOK},
+		{"/sub/tok123/conf", "198.51.100.5:41234", "", http.StatusOK},
+		{"/invite/code123", "198.51.100.5:41234", "", http.StatusOK},
+		{"/sub/", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/invite/", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/sub/a/b", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/sub/../api/v1/auth/login", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/health", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/api/v1/health", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/api/v1/peers", "198.51.100.5:41234", "", http.StatusNotFound},
+		{"/", "10.200.10.2:41234", "", http.StatusOK},
+		{"/api/v1/peers", "100.64.0.5:41234", "", http.StatusNotFound},
+		{"/api/v1/peers", "127.0.0.1:41234", "", http.StatusOK},
+		{"/api/v1/peers", "127.0.0.1:41234", "198.51.100.99", http.StatusNotFound},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
 		req.RemoteAddr = tc.remote
+		if tc.xff != "" {
+			req.Header.Set("X-Forwarded-For", tc.xff)
+		}
 		rec := httptest.NewRecorder()
 		protected.ServeHTTP(rec, req)
 		if rec.Code != tc.want {
-			t.Fatalf("path=%s remote=%s got=%d want=%d", tc.path, tc.remote, rec.Code, tc.want)
+			t.Fatalf("path=%s remote=%s xff=%s got=%d want=%d", tc.path, tc.remote, tc.xff, rec.Code, tc.want)
 		}
+	}
+
+	// Verify :80 strict redirect blocks open redirect on foreign Host / raw IP.
+	redir := strictHTTPSRedirectHandler("example.test")
+	badReq := httptest.NewRequest(http.MethodGet, "/test", http.NoBody)
+	badReq.Host = "evil.example"
+	badRec := httptest.NewRecorder()
+	redir.ServeHTTP(badRec, badReq)
+	if badRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 on mismatched Host, got %d", badRec.Code)
+	}
+	okReq := httptest.NewRequest(http.MethodGet, "/sub/abc", http.NoBody)
+	okReq.Host = "example.test"
+	okRec := httptest.NewRecorder()
+	redir.ServeHTTP(okRec, okReq)
+	if okRec.Code != http.StatusMovedPermanently || okRec.Header().Get("Location") != "https://example.test/sub/abc" {
+		t.Fatalf("unexpected valid redirect: code=%d loc=%q", okRec.Code, okRec.Header().Get("Location"))
 	}
 }
 

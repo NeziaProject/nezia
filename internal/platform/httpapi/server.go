@@ -89,10 +89,16 @@ func New(cfg *Config, st store.Store, sealer *auth.Sealer, bus *plugins.Bus, log
 	}
 	cpID, _ := auth.RandomToken(16)
 	return &Server{
-		cfg:      c,
-		store:    st,
-		sealer:   sealer,
-		fleet:    &fleet.Service{Store: st, Bus: bus, CPInstanceID: cpID},
+		cfg:    c,
+		store:  st,
+		sealer: sealer,
+		fleet: &fleet.Service{
+			Store:        st,
+			Bus:          bus,
+			CPInstanceID: cpID,
+			MTLSAddr:     c.MTLSAddr,
+			PublicDomain: c.PublicDomain,
+		},
 		delivery: &delivery.Service{Store: st},
 		bus:      bus,
 		pki:      &pki.Manager{Dir: c.PKIDir},
@@ -151,7 +157,12 @@ func (s *Server) Run(ctx context.Context) error {
 		srv := &http.Server{
 			Handler:           h,
 			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       15 * time.Second,
 			IdleTimeout:       90 * time.Second,
+			MaxHeaderBytes:    1 << 20,
+		}
+		if name == "agent-unix" || name == "fleet-mtls" || name == "public-acme-http" {
+			srv.WriteTimeout = 30 * time.Second
 		}
 		srvMu.Lock()
 		servers = append(servers, srv)

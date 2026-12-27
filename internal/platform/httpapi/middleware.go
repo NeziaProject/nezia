@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -55,13 +56,17 @@ func nodeFrom(ctx context.Context) *domain.Node {
 	return nil
 }
 
+var reSafeCorrelationID = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
 func (s *Server) withCorrelation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cid := strings.TrimSpace(r.Header.Get("X-Correlation-ID"))
-		if cid == "" || len(cid) > 64 {
+		if !reSafeCorrelationID.MatchString(cid) {
 			cid = uuid.NewString()
 		}
-		w.Header().Set("X-Correlation-ID", cid)
+		if !strings.HasPrefix(r.URL.Path, "/sub/") && !strings.HasPrefix(r.URL.Path, "/invite/") {
+			w.Header().Set("X-Correlation-ID", cid)
+		}
 		next.ServeHTTP(w, r.WithContext(logger.WithCorrelation(r.Context(), cid)))
 	})
 }
@@ -182,9 +187,12 @@ func clientIP(r *http.Request) string {
 	return strings.TrimSpace(r.RemoteAddr)
 }
 
+const maxRateLimiterBuckets = 10000
+
 type rateLimiter struct {
-	mu      sync.Mutex
-	buckets map[string][]time.Time
+	mu          sync.Mutex
+	buckets     map[string][]time.Time
+	lastCleanup time.Time
 }
 
 func newRateLimiter() *rateLimiter {
@@ -197,6 +205,17 @@ func (rl *rateLimiter) allowPerMinute(bucket string, limit int) bool {
 
 	rl.mu.Lock()
 	defer rl.mu.Unlock()
+	if now.Sub(rl.lastCleanup) > 2*time.Minute || len(rl.buckets) > maxRateLimiterBuckets {
+		for k, hits := range rl.buckets {
+			if len(hits) == 0 || !hits[len(hits)-1].After(cutoff) {
+				delete(rl.buckets, k)
+			}
+		}
+		if len(rl.buckets) > maxRateLimiterBuckets {
+			clear(rl.buckets)
+		}
+		rl.lastCleanup = now
+	}
 	hits := rl.buckets[bucket]
 	kept := hits[:0]
 	for _, ts := range hits {

@@ -61,9 +61,10 @@ func (m *Manager) EnsureCA() (cert *x509.Certificate, key *ecdsa.PrivateKey, cer
 		return nil, nil, nil, err
 	}
 	now := time.Now().UTC()
+	caHex := randomHex6()
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "Nezia Internal CA", Organization: []string{"Nezia"}},
+		Subject:               pkix.Name{CommonName: "Root CA " + caHex, Organization: []string{"Internal Services"}},
 		NotBefore:             now.Add(-5 * time.Minute),
 		NotAfter:              now.AddDate(10, 0, 0),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
@@ -95,22 +96,22 @@ func (m *Manager) EnsureCA() (cert *x509.Certificate, key *ecdsa.PrivateKey, cer
 	return cert, key, certPEM, nil
 }
 
-// IssueServerCert issues a TLS server certificate for the given IP/DNS SANs.
-func (m *Manager) IssueServerCert(name string, sans []string) (*Bundle, error) {
+// IssueServerCert issues a neutral TLS server certificate for the given IP/DNS SANs.
+func (m *Manager) IssueServerCert(_ string, sans []string) (*Bundle, error) {
 	caCert, caKey, _, err := m.EnsureCA()
 	if err != nil {
 		return nil, err
 	}
-	return issueSigned(caCert, caKey, name, sans, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
+	return issueSigned(caCert, caKey, "node-"+randomHex6(), sans, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
 }
 
-// IssueClientCert issues a Fleet mTLS client certificate bound to nodeName.
-func (m *Manager) IssueClientCert(nodeName string) (*Bundle, error) {
+// IssueClientCert issues a neutral Fleet mTLS client certificate (no brand or node-name leakage).
+func (m *Manager) IssueClientCert(_ string) (*Bundle, error) {
 	caCert, caKey, _, err := m.EnsureCA()
 	if err != nil {
 		return nil, err
 	}
-	return issueSigned(caCert, caKey, "node-"+nodeName, nil, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
+	return issueSigned(caCert, caKey, "agent-"+randomHex6(), nil, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth})
 }
 
 // ServerTLSConfig builds a hardened TLS 1.3 tls.Config (optional strict mTLS client verification).
@@ -152,7 +153,7 @@ func issueSigned(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, cn string, s
 	now := time.Now().UTC()
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		Subject:      pkix.Name{CommonName: cn, Organization: []string{"Nezia"}},
+		Subject:      pkix.Name{CommonName: cn, Organization: []string{"Internal Services"}},
 		NotBefore:    now.Add(-5 * time.Minute),
 		NotAfter:     now.AddDate(3, 0, 0),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -201,4 +202,12 @@ func parsePair(certPEM, keyPEM []byte) (*x509.Certificate, *ecdsa.PrivateKey, er
 func randomSerial() (*big.Int, error) {
 	limit := new(big.Int).Lsh(big.NewInt(1), 128)
 	return rand.Int(rand.Reader, limit)
+}
+
+func randomHex6() string {
+	b := make([]byte, 3)
+	if _, err := rand.Read(b); err != nil {
+		return "000000"
+	}
+	return hex.EncodeToString(b)
 }

@@ -186,8 +186,12 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 			node.Name = next
 		}
 	}
+	endpointChanged := false
+	safeMergeChanged := false
 	if req.Endpoint != nil {
-		node.Endpoint = strings.TrimSpace(*req.Endpoint)
+		nextEP := strings.TrimSpace(*req.Endpoint)
+		endpointChanged = nextEP != node.Endpoint
+		node.Endpoint = nextEP
 	}
 	if req.Status != nil {
 		node.Status = domain.NodeStatus(*req.Status)
@@ -196,12 +200,14 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 		node.PollIntervalSec = *req.PollIntervalSec
 	}
 	if req.SafeMerge != nil {
+		safeMergeChanged = *req.SafeMerge != node.SafeMerge
 		node.SafeMerge = *req.SafeMerge
 	}
 	if err = s.store.UpdateNode(r.Context(), node); err != nil {
 		writeDomainError(w, err)
 		return
 	}
+	s.bumpDependentsAfterNodePatch(r.Context(), node.ID, safeMergeChanged, endpointChanged)
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "update_node", TargetID: node.ID})
 	writeJSON(w, http.StatusOK, node)
 }

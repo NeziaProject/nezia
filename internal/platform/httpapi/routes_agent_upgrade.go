@@ -4,6 +4,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -205,4 +206,23 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{ActorID: actorFrom(r.Context()).AdminID, Action: "delete_node", TargetID: id})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) bumpDependentsAfterNodePatch(ctx context.Context, nodeID string, safeMergeChanged, endpointChanged bool) {
+	if safeMergeChanged || endpointChanged {
+		_, _ = s.store.BumpNodeGeneration(ctx, nodeID)
+	}
+	if !endpointChanged {
+		return
+	}
+	if relays, err := s.store.ListRelays(ctx, nodeID); err == nil {
+		for i := range relays {
+			if relays[i].RelayNodeID != nil && *relays[i].RelayNodeID != "" {
+				_, _ = s.store.BumpNodeGeneration(ctx, *relays[i].RelayNodeID)
+			}
+		}
+	}
+	if cpID := s.cpOTANodeID(ctx); cpID != "" && cpID != nodeID {
+		_, _ = s.store.BumpNodeGeneration(ctx, cpID)
+	}
 }

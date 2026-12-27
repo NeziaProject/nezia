@@ -79,7 +79,7 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, apiURL string)
 		return out
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "Nezia/"+buildinfo.Version)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; ReleaseCheck/1.0)")
 	resp, err := client.Do(req)
 	if err != nil {
 		return out
@@ -166,6 +166,9 @@ func (s *Server) runReleaseNotifier(ctx context.Context) {
 }
 
 func (s *Server) checkAndNotifyRelease(ctx context.Context) {
+	if st, err := s.store.GetSetting(ctx, "update_check_enabled"); err == nil && strings.TrimSpace(st.Value) == "false" {
+		return
+	}
 	cur := strings.TrimSpace(buildinfo.Version)
 	if cur == "" || cur == "dev" {
 		return

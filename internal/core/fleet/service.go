@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,19 +58,21 @@ type DesiredRelay struct {
 
 // DesiredState is the ADR-0005 declarative payload delivered to agents.
 type DesiredState struct {
-	SchemaVersion             string             `json:"schema_version"`
-	NodeID                    string             `json:"node_id"`
-	Generation                int64              `json:"generation"`
-	HardeningProfile          string             `json:"hardening_profile,omitempty"`
-	TargetAgentVersion        string             `json:"target_agent_version,omitempty"`
-	TargetControlPlaneVersion string             `json:"target_cp_version,omitempty"`
-	SetupAWG                  *AWGSetupSpec      `json:"setup_awg,omitempty"`
-	HardenSSH                 *SSHHardenSpec     `json:"harden_ssh,omitempty"`
-	MeshPolicy                *MeshPolicy        `json:"mesh_policy,omitempty"`
-	SafeMerge                 bool               `json:"safe_merge,omitempty"`
-	Containers                []DesiredContainer `json:"containers"`
-	Relays                    []DesiredRelay     `json:"relays,omitempty"`
-	State                     string             `json:"state"`
+	SchemaVersion             string              `json:"schema_version"`
+	NodeID                    string              `json:"node_id"`
+	Generation                int64               `json:"generation"`
+	HardeningProfile          string              `json:"hardening_profile,omitempty"`
+	PublicDomain              string              `json:"public_domain,omitempty"`
+	TargetAgentVersion        string              `json:"target_agent_version,omitempty"`
+	TargetControlPlaneVersion string              `json:"target_cp_version,omitempty"`
+	SetupAWG                  *AWGSetupSpec       `json:"setup_awg,omitempty"`
+	HardenSSH                 *SSHHardenSpec      `json:"harden_ssh,omitempty"`
+	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
+	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
+	SafeMerge                 bool                `json:"safe_merge,omitempty"`
+	Containers                []DesiredContainer  `json:"containers"`
+	Relays                    []DesiredRelay      `json:"relays,omitempty"`
+	State                     string              `json:"state"`
 }
 
 // Service orchestrates fleet desired-state generation and report ingestion.
@@ -77,12 +80,15 @@ type Service struct {
 	Store        store.Store
 	Bus          *plugins.Bus
 	CPInstanceID string
+	MTLSAddr     string
+	PublicDomain string
 
-	snapMu      sync.Mutex
-	lastSnap    map[string]time.Time
-	stateMu     sync.Mutex
-	errNodes    map[string]bool
-	auditScores map[string]string
+	snapMu       sync.Mutex
+	lastSnap     map[string]time.Time
+	stateMu      sync.Mutex
+	errNodes     map[string]bool
+	auditScores  map[string]string
+	mtlsPreAllow map[string]time.Time
 }
 
 // BuildDesiredState constructs the declarative desired-state and ETag for node.
@@ -126,16 +132,23 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	setupAWG := s.pendingAWGSetup(ctx, node)
 	hardenSSH := s.pendingSSHHarden(ctx, node)
 	meshPolicy := s.GetMeshPolicy(ctx, node.ID)
+	mtlsFW := s.buildMTLSFirewall(ctx, node)
+	pubDomain := ""
+	if s.settingValue(ctx, SettingCPOTANodeID) == node.ID {
+		pubDomain = strings.TrimSpace(s.PublicDomain)
+	}
 	ds := &DesiredState{
 		SchemaVersion:             "1.0",
 		NodeID:                    node.Name,
 		Generation:                node.DesiredGeneration,
 		HardeningProfile:          node.HardeningProfile,
+		PublicDomain:              pubDomain,
 		TargetAgentVersion:        targetAgentVer,
 		TargetControlPlaneVersion: targetCPVer,
 		SetupAWG:                  setupAWG,
 		HardenSSH:                 hardenSSH,
 		MeshPolicy:                meshPolicy,
+		MTLSFirewall:              mtlsFW,
 		SafeMerge:                 node.SafeMerge,
 		Containers:                containers,
 		Relays:                    relays,
@@ -156,6 +169,12 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	}
 	if hardenSSH != nil {
 		etag += "-ssh-" + hardenSSH.RequestID
+	}
+	if mtlsFW != nil {
+		etag += "-mtls-" + shortJSONHash(mtlsFW)
+	}
+	if meshPolicy != nil {
+		etag += "-mesh-" + shortJSONHash(meshPolicy)
 	}
 	return ds, etag, nil
 }
@@ -190,7 +209,7 @@ func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role 
 			TargetPort: r.TargetPort,
 		})
 	}
-	if len(out) == 0 && role == domain.NodeRoleRelay {
+	if len(out) == 0 && (role == domain.NodeRoleRelay || role == domain.NodeRoleEntry) {
 		return []DesiredRelay{}, nil
 	}
 	return out, nil

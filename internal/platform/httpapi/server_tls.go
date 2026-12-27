@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path"
 	"strings"
 	"time"
 
@@ -29,7 +30,7 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 			Cache:      autocert.DirCache(s.cfg.CertCacheDir),
 		}
 		tlsCfg := mgr.TLSConfig()
-		tlsCfg.MinVersion = tls.VersionTLS12
+		tlsCfg.MinVersion = tls.VersionTLS13
 		ln, lErr := tls.Listen("tcp", ":443", tlsCfg)
 		if lErr != nil {
 			return fmt.Errorf("listen acme :443: %w", lErr)
@@ -40,10 +41,9 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 		}
 		start("public-acme", ln, handler)
 
-		// Best-effort :80 listener for ACME HTTP-01 challenge + 301 HTTP->HTTPS redirect.
-		// If :80 is unavailable, TLS-ALPN-01 on :443 continues working seamlessly.
+		// Best-effort :80 listener strictly for ACME HTTP-01 + exact-host HTTPS redirect (no open redirect).
 		if ln80, err80 := lc.Listen(ctx, "tcp", ":80"); err80 == nil {
-			start("public-acme-http", ln80, mgr.HTTPHandler(nil))
+			start("public-acme-http", ln80, mgr.HTTPHandler(strictHTTPSRedirectHandler(s.cfg.PublicDomain)))
 		} else if s.log != nil {
 			s.log.Warn("acme :80 listener skipped (using TLS-ALPN-01 on :443)", "error", err80)
 		}
@@ -69,11 +69,7 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 
 	// 4. On-Demand Fleet mTLS listener (:8443, /agent/v1 only).
 	if s.cfg.MTLSAddr != "" && s.cfg.PKIDir != "" {
-		host, _, _ := net.SplitHostPort(s.cfg.MTLSAddr)
-		sans := []string{"127.0.0.1"}
-		if host != "" {
-			sans = append(sans, host)
-		}
+		sans := s.buildMTLSSANs(ctx)
 		tlsCfg, _, tErr := s.pki.ServerTLSConfig("nezia-fleet-mtls", sans, true)
 		if tErr != nil {
 			return fmt.Errorf("init fleet mtls: %w", tErr)
@@ -85,6 +81,45 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 		start("fleet-mtls", ln, s.AgentHandler())
 	}
 	return nil
+}
+
+func (s *Server) buildMTLSSANs(ctx context.Context) []string {
+	seen := map[string]bool{"127.0.0.1": true}
+	add := func(v string) {
+		v = strings.TrimSpace(v)
+		if v != "" && v != "0.0.0.0" && v != "::" {
+			seen[v] = true
+		}
+	}
+	if host, _, err := net.SplitHostPort(s.cfg.MTLSAddr); err == nil {
+		add(host)
+	}
+	add(s.cfg.PublicDomain)
+	if ip := s.detectServerPublicIP(ctx); ip != "" {
+		add(ip)
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	return out
+}
+
+func strictHTTPSRedirectHandler(allowedDomain string) http.Handler {
+	want := strings.ToLower(strings.TrimSpace(allowedDomain))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqHost := strings.ToLower(strings.TrimSpace(r.Host))
+		if h, _, err := net.SplitHostPort(reqHost); err == nil {
+			reqHost = h
+		}
+		if want == "" || reqHost != want {
+			writeStealthNotFound(w)
+			return
+		}
+		cleanPath := path.Clean("/" + strings.TrimLeft(r.URL.Path, "/"))
+		target := "https://" + want + cleanPath
+		http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // redirect host is pinned to configured PublicDomain and path is cleaned
+	})
 }
 
 func (s *Server) waitVPNFirstListener(ctx context.Context, addr string, tlsCfg *tls.Config, fp string, start listenerStarter) {
@@ -109,27 +144,51 @@ func (s *Server) waitVPNFirstListener(ctx context.Context, addr string, tlsCfg *
 }
 
 // publicSubOnlyMiddleware enforces Zero-Exposure on the public :443 listener when
-// public_sub_only=true: public internet clients may only access /sub/* and health
-// probes, while private/VPN/loopback clients retain full Admin WebUI access.
+// public_sub_only=true: public internet clients may only access exact /sub/{token}
+// and /invite/{code} routes; all other paths return an identical stealth 404.
 func (s *Server) publicSubOnlyMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isPublicSubAllowedPath(r.URL.Path) || isPrivateOrLoopbackRemote(r.RemoteAddr) {
+		if isPublicSubAllowedPath(r.URL.Path) || isDirectPrivateAdminRemote(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
-		http.NotFound(w, r)
+		writeStealthNotFound(w)
 	})
 }
 
-func isPublicSubAllowedPath(p string) bool {
-	return p == "/health" || p == "/api/v1/health" || strings.HasPrefix(p, "/sub/") || strings.HasPrefix(p, "/invite/")
+func writeStealthNotFound(w http.ResponseWriter) {
+	w.Header().Del("X-Correlation-ID")
+	w.Header().Del("X-Robots-Tag")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusNotFound)
+	_, _ = w.Write([]byte("404 page not found\n"))
 }
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+func isPublicSubAllowedPath(p string) bool {
+	if p == "" || strings.Contains(p, "..") || path.Clean(p) != p {
+		return false
+	}
+	if rest, ok := strings.CutPrefix(p, "/sub/"); ok && rest != "" {
+		if !strings.Contains(rest, "/") {
+			return true
+		}
+		tok, suf, hasSlash := strings.Cut(rest, "/")
+		return hasSlash && tok != "" && suf == "conf"
+	}
+	if rest, ok := strings.CutPrefix(p, "/invite/"); ok && rest != "" {
+		return !strings.Contains(rest, "/")
+	}
+	return false
+}
 
-func isPrivateOrLoopbackRemote(remoteAddr string) bool {
-	host := remoteAddr
-	if h, _, err := net.SplitHostPort(remoteAddr); err == nil {
+func isDirectPrivateAdminRemote(r *http.Request) bool {
+	// Refuse private-IP bypass when request traversed a reverse proxy (prevents Caddy/Nginx/CF bypass).
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != "" {
+		return false
+	}
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		host = h
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(host))
@@ -137,5 +196,5 @@ func isPrivateOrLoopbackRemote(remoteAddr string) bool {
 		return false
 	}
 	addr = addr.Unmap()
-	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || cgnatPrefix.Contains(addr)
+	return addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast()
 }

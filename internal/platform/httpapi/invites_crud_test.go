@@ -154,14 +154,14 @@ func TestInvitesLifecycleAndPublicRedeem(t *testing.T) {
 		t.Fatalf("expected redirect to /sub/*, got %q", loc)
 	}
 
-	// 4. Exhausted invite now returns 410 Gone on second attempt.
+	// 4. Exhausted invite now returns stealth 404 (no brand/existence oracle).
 	postAgain, err := noRedirect.PostForm(ts.URL+"/invite/"+created.Invite.Code, form)
 	if err != nil {
 		t.Fatalf("POST exhausted /invite: %v", err)
 	}
 	_ = postAgain.Body.Close()
-	if postAgain.StatusCode != http.StatusGone {
-		t.Fatalf("exhausted POST /invite = %d, want 410", postAgain.StatusCode)
+	if postAgain.StatusCode != http.StatusNotFound {
+		t.Fatalf("exhausted POST /invite = %d, want 404", postAgain.StatusCode)
 	}
 
 	// 5. Redemptions list contains 1 entry.

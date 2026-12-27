@@ -20,6 +20,11 @@ func (s *Server) registerSPARoutes(mux *http.ServeMux) {
 	fileSrv := http.FileServer(http.FS(dist))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/sub/") || r.URL.Path == "/sub" ||
+			strings.HasPrefix(r.URL.Path, "/invite/") || r.URL.Path == "/invite" {
+			writeStealthNotFound(w)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/agent/") {
 			writeError(w, http.StatusNotFound, "not found")
 			return
