@@ -8,6 +8,16 @@ import (
 	"strings"
 )
 
+// Pinned tested upstream refs and Go toolchain SHA-256 checksums (H-09, overridable via env).
+const (
+	PinnedAWGToolsRef   = "v3.1.20260812"
+	PinnedAWGKmodRef    = "v3.1.20261113"
+	PinnedAWGGoRef      = "v3.1.20261221"
+	PinnedGoVersion     = "go1.27.5"
+	PinnedGoSHA256AMD64 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+	PinnedGoSHA256ARM64 = "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+)
+
 func writeKernelInstallScript(b *strings.Builder, upgradeKernelAndReboot bool) {
 	b.WriteString("if ! command -v awg >/dev/null 2>&1 || ! modprobe amneziawg 2>/dev/null; then\n")
 	b.WriteString("  if [ \"$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 2048)\" -le 1536 ] && [ \"$(awk '/SwapTotal:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 1)\" -eq 0 ] && [ ! -f /swapfile ]; then\n")
@@ -30,17 +40,19 @@ func writeKernelInstallScript(b *strings.Builder, upgradeKernelAndReboot bool) {
 	}
 	b.WriteString("  fi\n")
 	b.WriteString("  if [ -d \"/lib/modules/$(uname -r)/build\" ]; then\n")
-	b.WriteString("    apt-get install -y -qq dkms build-essential git pkg-config iproute2 iptables\n")
+	b.WriteString("    apt-get install -y -qq dkms build-essential git pkg-config iproute2 nftables iptables\n")
 	b.WriteString("  else\n")
-	b.WriteString("    apt-get install -y -qq \"linux-headers-$(uname -r)\" dkms build-essential git pkg-config iproute2 iptables\n")
+	b.WriteString("    apt-get install -y -qq \"linux-headers-$(uname -r)\" dkms build-essential git pkg-config iproute2 nftables iptables\n")
 	b.WriteString("  fi\n")
 	b.WriteString("  if ! command -v awg >/dev/null 2>&1; then\n")
-	b.WriteString("    rm -rf /tmp/awg-tools && git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/awg-tools\n")
+	fmt.Fprintf(b, "    AWG_TOOLS_REF=\"${NEZIA_AWG_TOOLS_REF:-%s}\"\n", PinnedAWGToolsRef)
+	b.WriteString("    rm -rf /tmp/awg-tools && git clone --depth 1 --branch \"${AWG_TOOLS_REF}\" https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/awg-tools\n")
 	b.WriteString("    make -C /tmp/awg-tools/src WITH_WGQUICK=yes WITH_SYSTEMDUNITS=yes -j\"$(nproc)\" && make -C /tmp/awg-tools/src WITH_WGQUICK=yes WITH_SYSTEMDUNITS=yes install\n")
 	b.WriteString("    rm -rf /tmp/awg-tools\n")
 	b.WriteString("  fi\n")
 	b.WriteString("  if ! modprobe amneziawg 2>/dev/null; then\n")
-	b.WriteString("    rm -rf /tmp/awg-kmod && git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git /tmp/awg-kmod\n")
+	fmt.Fprintf(b, "    AWG_KMOD_REF=\"${NEZIA_AWG_KMOD_REF:-%s}\"\n", PinnedAWGKmodRef)
+	b.WriteString("    rm -rf /tmp/awg-kmod && git clone --depth 1 --branch \"${AWG_KMOD_REF}\" https://github.com/amnezia-vpn/amneziawg-linux-kernel-module.git /tmp/awg-kmod\n")
 	b.WriteString("    mkdir -p /usr/src/amneziawg-1.0.0 && cp -r /tmp/awg-kmod/src/* /usr/src/amneziawg-1.0.0/\n")
 	b.WriteString("    ln -sfn \"/lib/modules/$(uname -r)/build\" /usr/src/amneziawg-1.0.0/kernel\n")
 	b.WriteString("    dkms remove -m amneziawg -v 1.0.0 --all 2>/dev/null || true\n")
@@ -66,19 +78,24 @@ func writeUserspaceInstallScript(b *strings.Builder) {
 	b.WriteString("    (fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none) && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile || true\n")
 	b.WriteString("  fi\n")
 	b.WriteString("  apt-get update -qq\n")
-	b.WriteString("  apt-get install -y -qq ca-certificates curl git build-essential iproute2 iptables\n")
+	b.WriteString("  apt-get install -y -qq ca-certificates curl git build-essential iproute2 nftables iptables\n")
 	b.WriteString("fi\n")
 	b.WriteString("if ! command -v awg >/dev/null 2>&1 || ! command -v awg-quick >/dev/null 2>&1; then\n")
-	b.WriteString("  rm -rf /tmp/awg-tools && git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/awg-tools\n")
+	fmt.Fprintf(b, "  AWG_TOOLS_REF=\"${NEZIA_AWG_TOOLS_REF:-%s}\"\n", PinnedAWGToolsRef)
+	b.WriteString("  rm -rf /tmp/awg-tools && git clone --depth 1 --branch \"${AWG_TOOLS_REF}\" https://github.com/amnezia-vpn/amneziawg-tools.git /tmp/awg-tools\n")
 	b.WriteString("  make -C /tmp/awg-tools/src WITH_WGQUICK=yes WITH_SYSTEMDUNITS=yes -j\"$(nproc)\" && make -C /tmp/awg-tools/src WITH_WGQUICK=yes WITH_SYSTEMDUNITS=yes install\n")
 	b.WriteString("  rm -rf /tmp/awg-tools\n")
 	b.WriteString("fi\n")
 	b.WriteString("if ! command -v amneziawg-go >/dev/null 2>&1; then\n")
 	b.WriteString("  GOARCH=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')\n")
-	b.WriteString("  GOVER=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -n1 | tr -d '\\r\\n')\n")
+	fmt.Fprintf(b, "  GOVER=\"${NEZIA_GO_VERSION:-%s}\"\n", PinnedGoVersion)
+	fmt.Fprintf(b, "  case \"$GOARCH\" in amd64) GOSHA=\"${NEZIA_GO_SHA256:-%s}\" ;; arm64) GOSHA=\"${NEZIA_GO_SHA256:-%s}\" ;; *) echo \"unsupported arch: $GOARCH\" >&2; exit 1 ;; esac\n", PinnedGoSHA256AMD64, PinnedGoSHA256ARM64)
 	b.WriteString("  rm -rf /tmp/nezia-go /tmp/awg-go && mkdir -p /tmp/nezia-go\n")
-	b.WriteString("  curl -fsSL \"https://go.dev/dl/${GOVER}.linux-${GOARCH}.tar.gz\" | tar -xz -C /tmp/nezia-go\n")
-	b.WriteString("  git clone --depth 1 https://github.com/amnezia-vpn/amneziawg-go.git /tmp/awg-go\n")
+	b.WriteString("  curl --proto '=https' --tlsv1.2 -fsSL \"https://go.dev/dl/${GOVER}.linux-${GOARCH}.tar.gz\" -o /tmp/nezia-go/go.tgz\n")
+	b.WriteString("  printf '%s  /tmp/nezia-go/go.tgz\\n' \"$GOSHA\" | sha256sum -c -\n")
+	b.WriteString("  tar -xzf /tmp/nezia-go/go.tgz -C /tmp/nezia-go && rm -f /tmp/nezia-go/go.tgz\n")
+	fmt.Fprintf(b, "  AWG_GO_REF=\"${NEZIA_AWG_GO_REF:-%s}\"\n", PinnedAWGGoRef)
+	b.WriteString("  git clone --depth 1 --branch \"${AWG_GO_REF}\" https://github.com/amnezia-vpn/amneziawg-go.git /tmp/awg-go\n")
 	b.WriteString("  (cd /tmp/awg-go && CGO_ENABLED=0 GOTOOLCHAIN=local PATH=\"/tmp/nezia-go/go/bin:${PATH}\" go build -trimpath -ldflags='-s -w' -o /usr/local/bin/amneziawg-go .)\n")
 	b.WriteString("  chmod 0755 /usr/local/bin/amneziawg-go\n")
 	b.WriteString("  rm -rf /tmp/nezia-go /tmp/awg-go\n")
@@ -90,40 +107,4 @@ func writeUserspaceInstallScript(b *strings.Builder) {
 	b.WriteString("Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n")
 	b.WriteString("DROPIN\n")
 	b.WriteString("systemctl daemon-reload\n")
-}
-
-func writeAWGConfAndStart(b *strings.Builder, mode, engine, iface, subnet string, listenPort int, hpk, i1 string) {
-	var i1Line string
-	if i1 != "" {
-		i1Line = fmt.Sprintf("I1 = %s\n", i1)
-	}
-	b.WriteString("mkdir -p /etc/amnezia/amneziawg && chmod 700 /etc/amnezia/amneziawg\n")
-	fmt.Fprintf(b, "CONF=\"/etc/amnezia/amneziawg/%s.conf\"\n", iface)
-	if mode == "inplace" {
-		fmt.Fprintf(b, "systemctl stop awg-quick@%s 2>/dev/null || true\n", iface)
-		b.WriteString("[ -f \"$CONF\" ] && cp -a \"$CONF\" \"${CONF}.legacy.$(date +%s).bak\"\n")
-	} else {
-		b.WriteString("[ -f \"$CONF\" ] && { echo \"$CONF already exists — choose another interface name\"; exit 1; }\n")
-	}
-	b.WriteString("PRIV=$(awg genkey)\n")
-	b.WriteString("WAN=$(ip route show default | awk '/default/ {print $5; exit}')\n")
-	b.WriteString("cat > \"$CONF\" <<EOF\n[Interface]\n")
-	b.WriteString("PrivateKey = ${PRIV}\n")
-	fmt.Fprintf(b, "Address = %s.1/24\n", subnet)
-	fmt.Fprintf(b, "ListenPort = %d\n", listenPort)
-	b.WriteString("Jc = 6\nJmin = 10\nJmax = 50\n")
-	b.WriteString("S1 = 12\nS2 = 12\nS3 = 12\nS4 = 12\n")
-	b.WriteString("H1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n")
-	b.WriteString("HeaderProtectionKey = " + hpk + "\n")
-	b.WriteString("RekeyAfterTime = 100-120\nRekeyTimeout = 3-7\nRejectAfterTime = 150-180\n")
-	b.WriteString("KeepaliveTimeout = 5-15\nMaxHandshakeAttempts = 15-20\n")
-	b.WriteString("RandomTrailers = on\nDisableCookies = on\n")
-	b.WriteString(i1Line)
-	fmt.Fprintf(b, "PostUp = iptables -A FORWARD -i %%i -j ACCEPT; iptables -A FORWARD -o %%i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -A POSTROUTING -s %s.0/24 -o ${WAN} -j MASQUERADE\n", subnet)
-	fmt.Fprintf(b, "PostDown = iptables -D FORWARD -i %%i -j ACCEPT; iptables -D FORWARD -o %%i -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT; iptables -t nat -D POSTROUTING -s %s.0/24 -o ${WAN} -j MASQUERADE\n", subnet)
-	b.WriteString("EOF\nchmod 600 \"$CONF\"\n")
-	b.WriteString("sysctl -w net.ipv4.ip_forward=1 >/dev/null\n")
-	fmt.Fprintf(b, "systemctl enable --now awg-quick@%s\n", iface)
-	b.WriteString("[ \"${NEZIA_AGENT_SELF_EXEC:-0}\" = \"1\" ] || systemctl restart nezia-agent 2>/dev/null || true\n")
-	fmt.Fprintf(b, "echo 'OK: AWG 3.1+ Mode A (%s) interface %s is up on UDP/%d.'\n", engine, iface, listenPort)
 }

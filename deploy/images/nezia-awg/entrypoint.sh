@@ -6,7 +6,7 @@ set -euo pipefail
 
 IFACE="${AWG_INTERFACE:-awg0}"
 CONF="${AWG_CONFIG:-/opt/amnezia/awg/${IFACE}.conf}"
-MTU="${AWG_MTU:-1376}"
+MTU="${AWG_MTU:-1340}"
 
 if [ ! -f "$CONF" ]; then
     echo "ERROR: AmneziaWG 3.1 config not found at $CONF" >&2
@@ -54,6 +54,7 @@ cleanup() {
         iptables -D FORWARD -i "$IFACE" -j ACCEPT 2>/dev/null || true
         iptables -D FORWARD -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
         iptables -t mangle -D FORWARD -i "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
+        iptables -t mangle -D FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
     fi
     kill -TERM "$AWG_PID" 2>/dev/null || true
     wait "$AWG_PID" 2>/dev/null || true
@@ -93,6 +94,8 @@ if [ -n "$DEFAULT_DEV" ]; then
         || iptables -A FORWARD -o "$IFACE" -m state --state RELATED,ESTABLISHED -j ACCEPT
     iptables -t mangle -C FORWARD -i "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null \
         || iptables -t mangle -A FORWARD -i "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+    iptables -t mangle -C FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null \
+        || iptables -t mangle -A FORWARD -o "$IFACE" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
 fi
 
 echo "[nezia-awg] Interface ${IFACE} ready (AWG 3.1 Mode A)."

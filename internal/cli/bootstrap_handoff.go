@@ -73,18 +73,21 @@ func ExecuteAgentOnlyBootstrap(ctx context.Context, opts *BootstrapOptions, out 
 	return nil
 }
 
-func resolveBootstrapI1(raw string) (string, error) {
+func resolveBootstrapI1(raw string, listenPort int) (string, error) {
 	v := strings.TrimSpace(raw)
 	low := strings.ToLower(v)
 	switch low {
-	case "", "none", "off":
-		return "", nil
-	case "auto", "quic", "dtls", "dns", "stun":
-		preset := low
-		if preset == "auto" {
-			preset = "quic"
+	case "none", "off":
+		return "none", nil
+	case "", "auto":
+		preset := vpn.RecommendCPSPresetForPort(listenPort)
+		res, err := vpn.GenerateCPS(string(preset), "")
+		if err != nil {
+			return "", err
 		}
-		res, err := vpn.GenerateCPS(preset, "www.google.com")
+		return res.I1, nil
+	case "quic", "dtls", "dns", "stun":
+		res, err := vpn.GenerateCPS(low, "")
 		if err != nil {
 			return "", err
 		}
@@ -92,6 +95,30 @@ func resolveBootstrapI1(raw string) (string, error) {
 	default:
 		return vpn.ValidateI1Signature(v)
 	}
+}
+
+func buildBootstrapAWGPlan(opts *BootstrapOptions, engine domain.DataplaneEngine) (*vpn.AWG31UpgradePlan, error) {
+	port := opts.Port
+	if port == 0 {
+		port = vpn.RandomAWGPort(nil)
+	}
+	i1Val, err := resolveBootstrapI1(opts.I1, port)
+	if err != nil {
+		return nil, err
+	}
+	awgEngine := "kernel"
+	if engine == domain.EngineUserspace {
+		awgEngine = "userspace"
+	}
+	return vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
+		Mode:                   "parallel",
+		Engine:                 awgEngine,
+		InterfaceName:          "awg0",
+		ListenPort:             port,
+		SubnetPrefix:           "10.8.1",
+		I1:                     i1Val,
+		UpgradeKernelAndReboot: opts.UpgradeKernel,
+	})
 }
 
 func runLocalAWGSetup(ctx context.Context, plan *vpn.AWG31UpgradePlan, out io.Writer) (rebootNeeded bool, err error) {

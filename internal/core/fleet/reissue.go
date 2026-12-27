@@ -39,9 +39,9 @@ func (s *Service) ReissuePeer(ctx context.Context, peerID string, mode vpn.Migra
 	if err != nil {
 		return nil, err
 	}
-	var params vpn.AWGParams
-	if len(node.AWGClientParams) == 0 || json.Unmarshal(node.AWGClientParams, &params) != nil {
-		return nil, fmt.Errorf("%w: node has no AWG client parameters configured", domain.ErrInvalidInput)
+	params, _, err := s.resolveAWGParams(ctx, node, peer.InterfaceName)
+	if err != nil {
+		return nil, err
 	}
 	if mode == "" {
 		mode = vpn.MigrationRerender
@@ -84,7 +84,8 @@ func (s *Service) ReissuePeer(ctx context.Context, peerID string, mode vpn.Migra
 	if err != nil {
 		return nil, err
 	}
-	protoProfile, paramsHash := vpn.NodeParamsHash(node.AWGClientParams)
+	paramsRaw, _ := json.Marshal(&params)
+	protoProfile, paramsHash := vpn.NodeParamsHash(paramsRaw)
 	peer.RawConf = rawConf
 	peer.VPNURI = vpnURI
 	peer.ProtocolProfile = protoProfile

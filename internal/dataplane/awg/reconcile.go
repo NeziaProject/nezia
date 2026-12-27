@@ -127,7 +127,7 @@ func Sync(
 
 // ParsePeerBlocks splits a WireGuard/AWG INI config into the [Interface] prefix and parsed [Peer] entries.
 func ParsePeerBlocks(conf string) (ifaceBlock string, peers []agentv1.Peer) {
-	idx := strings.Index(conf, "[Peer]")
+	idx := strings.Index(strings.ToLower(conf), "[peer]")
 	if idx == -1 {
 		return conf, nil
 	}
@@ -234,8 +234,8 @@ func renderPeers(peers []agentv1.Peer) string {
 
 func applySyncConf(ctx context.Context, target Target, sc *ServerConfig) error {
 	iface := IfaceName(sc.ConfigPath)
-	cmd := fmt.Sprintf("%s syncconf %s <(%s-quick strip %s)", sc.Tool, iface, sc.Tool, sc.ConfigPath)
-	if _, err := target.Exec(ctx, "bash", "-c", cmd); err != nil {
+	script := fmt.Sprintf("%s syncconf \"$1\" <(%s-quick strip \"$2\")", sc.Tool, sc.Tool)
+	if _, err := target.Exec(ctx, "bash", "-c", script, "_", iface, sc.ConfigPath); err != nil {
 		return fmt.Errorf("syncconf %s: %w", iface, err)
 	}
 	return nil

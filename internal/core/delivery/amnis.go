@@ -45,9 +45,12 @@ func (p *Payload) AttachSubURL(subURL string) {
 }
 
 func buildAmnisMetadata(peer *domain.Peer, routes []RouteOption, vpnURI, selectedRouteID string) *AmnisMetadata {
-	mtu := vpn.DefaultClientMTU
-	if peer.DeviceType == domain.DeviceRouter {
-		mtu = vpn.RouterDefaultMTU
+	mtu := vpn.ExtractConfMTU(peer.RawConf)
+	if mtu == 0 {
+		mtu = vpn.DefaultClientMTU
+		if peer.DeviceType == domain.DeviceRouter {
+			mtu = vpn.RouterDefaultMTU
+		}
 	}
 
 	cidrs := splitCSV(peer.RoutedCIDRs)

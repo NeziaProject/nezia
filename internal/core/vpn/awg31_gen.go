@@ -142,8 +142,8 @@ func BuildAWG31Plan(opts *AWG31PlanOptions) (*AWG31UpgradePlan, error) {
 	if listenPort == 0 {
 		listenPort = RandomAWGPort(nil)
 	}
-	if listenPort < 1024 || listenPort > 65535 {
-		return nil, fmt.Errorf("%w: listen_port must be between 1024 and 65535", domain.ErrInvalidInput)
+	if listenPort != 443 && (listenPort < 1024 || listenPort > 65535) {
+		return nil, fmt.Errorf("%w: listen_port must be 443 or between 1024 and 65535", domain.ErrInvalidInput)
 	}
 	subnet := strings.TrimSpace(opts.SubnetPrefix)
 	if subnet == "" {
@@ -152,7 +152,7 @@ func BuildAWG31Plan(opts *AWG31PlanOptions) (*AWG31UpgradePlan, error) {
 	if !reSafeSubnetPfx.MatchString(subnet) {
 		return nil, fmt.Errorf("%w: subnet_prefix must look like 10.x.y", domain.ErrInvalidInput)
 	}
-	i1, err := ValidateI1Signature(opts.I1)
+	i1, i1Warn, err := resolvePlanI1(opts.I1, listenPort)
 	if err != nil {
 		return nil, err
 	}
@@ -161,11 +161,7 @@ func BuildAWG31Plan(opts *AWG31PlanOptions) (*AWG31UpgradePlan, error) {
 		return nil, err
 	}
 
-	params := defaultAWG31Params(hpk, i1)
-	var i1Warn string
-	if i1 == "" {
-		i1Warn = "I1 is empty: recommended to generate an RFC-valid QUIC Initial CPS packet using the built-in generator before running in strict DPI regions."
-	}
+	params := generateAWG31Params(hpk, i1)
 
 	var b strings.Builder
 	b.WriteString("#!/usr/bin/env bash\nset -euo pipefail\n")
@@ -175,7 +171,7 @@ func BuildAWG31Plan(opts *AWG31PlanOptions) (*AWG31UpgradePlan, error) {
 	} else {
 		writeKernelInstallScript(&b, opts.UpgradeKernelAndReboot)
 	}
-	writeAWGConfAndStart(&b, mode, engine, iface, subnet, listenPort, hpk, i1)
+	writeAWGConfAndStart(&b, mode, engine, iface, subnet, listenPort, params)
 
 	return &AWG31UpgradePlan{
 		Mode:                   mode,
@@ -192,22 +188,31 @@ func BuildAWG31Plan(opts *AWG31PlanOptions) (*AWG31UpgradePlan, error) {
 	}, nil
 }
 
-func defaultAWG31Params(hpk, i1 string) map[string]string {
-	params := map[string]string{
-		"Jc": "6", "Jmin": "10", "Jmax": "50",
-		"S1": "12", "S2": "12", "S3": "12", "S4": "12",
-		"H1": "1", "H2": "2", "H3": "3", "H4": "4",
-		"HeaderProtectionKey":  hpk,
-		"RekeyAfterTime":       "100-120",
-		"RekeyTimeout":         "3-7",
-		"RejectAfterTime":      "150-180",
-		"KeepaliveTimeout":     "5-15",
-		"MaxHandshakeAttempts": "15-20",
-		"RandomTrailers":       "on",
-		"DisableCookies":       "on",
+func resolvePlanI1(raw string, listenPort int) (i1, warn string, err error) {
+	v := strings.TrimSpace(raw)
+	low := strings.ToLower(v)
+	switch low {
+	case "none", "off":
+		return "", "I1 is disabled: recommended to use an RFC-valid CPS packet (QUIC on UDP 443 or DTLS/STUN on random UDP ports) in strict DPI regions.", nil
+	case "", "auto":
+		preset := RecommendCPSPresetForPort(listenPort)
+		res, gErr := GenerateCPS(string(preset), "")
+		if gErr != nil {
+			return "", "", gErr
+		}
+		return res.I1, res.Warning, nil
+	case "quic", "dtls", "dns", "stun":
+		res, gErr := GenerateCPS(low, "")
+		if gErr != nil {
+			return "", "", gErr
+		}
+		w := res.Warning
+		if low == "quic" && listenPort != 443 {
+			w = "QUIC CPS on a non-443 UDP port is a DPI anomaly; prefer UDP 443 for QUIC or DTLS/STUN for random high ports."
+		}
+		return res.I1, w, nil
+	default:
+		clean, vErr := ValidateI1Signature(v)
+		return clean, "", vErr
 	}
-	if i1 != "" {
-		params["I1"] = i1
-	}
-	return params
 }

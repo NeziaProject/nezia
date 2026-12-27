@@ -171,26 +171,6 @@ func finalizeBootstrapHost(
 	return nil
 }
 
-func buildBootstrapAWGPlan(opts *BootstrapOptions, engine domain.DataplaneEngine) (*vpn.AWG31UpgradePlan, error) {
-	i1Val, err := resolveBootstrapI1(opts.I1)
-	if err != nil {
-		return nil, err
-	}
-	awgEngine := "kernel"
-	if engine == domain.EngineUserspace {
-		awgEngine = "userspace"
-	}
-	return vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
-		Mode:                   "parallel",
-		Engine:                 awgEngine,
-		InterfaceName:          "awg0",
-		ListenPort:             opts.Port,
-		SubnetPrefix:           "10.8.1",
-		I1:                     i1Val,
-		UpgradeKernelAndReboot: opts.UpgradeKernel,
-	})
-}
-
 func resolveBootstrapVPNAddr(raw string, plan *vpn.AWG31UpgradePlan, probe *LocalProbe) string {
 	if s := strings.TrimSpace(raw); s != "" {
 		return s

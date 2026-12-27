@@ -22,8 +22,8 @@ const (
 	MaxSingleQRBytes = 2900
 	// RouterDefaultMTU is the validated PMTU-safe MTU for Amnis routers (Keenetic/OpenWrt).
 	RouterDefaultMTU = 1340
-	// DefaultClientMTU is the standard AWG 3.1 client MTU.
-	DefaultClientMTU = 1380
+	// DefaultClientMTU is the PMTU-safe AWG 3.1 client MTU (aligned <= server MTU 1340).
+	DefaultClientMTU = 1340
 	// RouterKeepaliveSec is the recommended NAT keepalive for router tunnels.
 	RouterKeepaliveSec = 25
 )
@@ -135,10 +135,14 @@ func BuildAmneziaVPNURI(p *AWGParams, clientConf, clientPriv, clientPSK, clientI
 		dns2 = "1.0.0.1"
 	}
 	portStr := strconv.Itoa(p.ListenPort)
-	mtuStr := strconv.Itoa(p.MTU)
-	if p.MTU == 0 {
-		mtuStr = strconv.Itoa(DefaultClientMTU)
+	mtuVal := p.MTU
+	if confMTU := ExtractConfMTU(clientConf); confMTU > 0 {
+		mtuVal = confMTU
 	}
+	if mtuVal == 0 {
+		mtuVal = DefaultClientMTU
+	}
+	mtuStr := strconv.Itoa(mtuVal)
 
 	protoVer := awgURIProtocolVersion(p)
 	containerName := "amnezia-awg2"
@@ -226,7 +230,10 @@ func EncodeAmneziaVPNURI(envelope map[string]any) (string, error) {
 		return "", fmt.Errorf("marshal vpn envelope: %w", err)
 	}
 	var zbuf bytes.Buffer
-	zw := zlib.NewWriter(&zbuf)
+	zw, err := zlib.NewWriterLevel(&zbuf, zlib.BestCompression)
+	if err != nil {
+		return "", fmt.Errorf("zlib init vpn uri: %w", err)
+	}
 	if _, err := zw.Write(plain); err != nil {
 		return "", fmt.Errorf("zlib compress vpn uri: %w", err)
 	}

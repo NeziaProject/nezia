@@ -14,61 +14,6 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 )
 
-var knownAWGFieldNames = map[string]bool{
-	"HeaderProtectionKey":    true,
-	"ContentPaddingAddition": true,
-	"RekeyAfterTime":         true,
-	"RekeyTimeout":           true,
-	"RejectAfterTime":        true,
-	"KeepaliveTimeout":       true,
-	"MaxHandshakeAttempts":   true,
-	"RandomTrailers":         true,
-	"DisableCookies":         true,
-	"Jc":                     true,
-	"Jmin":                   true,
-	"Jmax":                   true,
-	"S1":                     true,
-	"S2":                     true,
-	"S3":                     true,
-	"S4":                     true,
-	"H1":                     true,
-	"H2":                     true,
-	"H3":                     true,
-	"H4":                     true,
-	"I1":                     true,
-	"I2":                     true,
-	"I3":                     true,
-	"I4":                     true,
-	"I5":                     true,
-}
-
-func buildClientParams(host string, inst *AdoptedInstanceInput) map[string]any {
-	out := map[string]any{
-		"endpoint_host":     host,
-		"listen_port":       inst.ListenPort,
-		"server_public_key": inst.ServerPubKey,
-		"subnet_prefix":     inst.SubnetPrefix,
-	}
-	extra := make(map[string]string)
-	for k, v := range inst.Interface {
-		clean, err := vpn.SanitizeWGValue(k, v)
-		if err != nil {
-			continue
-		}
-		if knownAWGFieldNames[k] {
-			out[k] = clean
-			continue
-		}
-		extra[k] = clean
-	}
-	if len(extra) > 0 {
-		if sanitized, err := vpn.SanitizeExtraParams(extra); err == nil && len(sanitized) > 0 {
-			out["extra_params"] = sanitized
-		}
-	}
-	return out
-}
-
 func buildXrayServerConfig(host string, inst *AdoptedInstanceInput) json.RawMessage {
 	proto := strings.TrimSpace(inst.Version)
 	if proto == "" {
@@ -166,7 +111,8 @@ func applyAdoptedNodeConfigs(node *domain.Node, primaryAWG, primaryXray *Adopted
 	host := extractHost(node.Endpoint)
 	if primaryAWG != nil {
 		upgradedToModern := !nodeHasModernAWG(node.AWGClientParams) && isModernAWG31(primaryAWG)
-		if len(node.AWGServerConfig) == 0 || upgradedToModern {
+		refreshModern := isModernAWG31(primaryAWG) && nodeHasModernAWG(node.AWGClientParams)
+		if len(node.AWGServerConfig) == 0 || upgradedToModern || refreshModern {
 			srvCfg, _ := json.Marshal(map[string]any{
 				"version":     primaryAWG.Version,
 				"tool":        primaryAWG.Tool,
@@ -177,11 +123,12 @@ func applyAdoptedNodeConfigs(node *domain.Node, primaryAWG, primaryXray *Adopted
 			})
 			node.AWGServerConfig = srvCfg
 		}
-		if (len(node.AWGClientParams) == 0 || upgradedToModern) && primaryAWG.ServerPubKey != "" {
+		if (len(node.AWGClientParams) == 0 || upgradedToModern || refreshModern) && primaryAWG.ServerPubKey != "" {
 			params := buildClientParams(host, primaryAWG)
+			preserveClientOverrides(params, node.AWGClientParams)
 			node.AWGClientParams, _ = json.Marshal(params)
 		}
-		if upgradedToModern && host != "" && primaryAWG.ListenPort > 0 {
+		if (upgradedToModern || refreshModern) && host != "" && primaryAWG.ListenPort > 0 {
 			node.Endpoint = net.JoinHostPort(host, strconv.Itoa(primaryAWG.ListenPort))
 		}
 	}

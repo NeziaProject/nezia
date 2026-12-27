@@ -137,26 +137,34 @@ func runInteractiveWizard(opts *BootstrapOptions, probe *LocalProbe, in io.Reade
 	// Step 4: AWG 3.1+ port & CPS mimicry when deploying fresh VPN.
 	if opts.SetupAWG {
 		defPort := strconv.Itoa(vpn.RandomAWGPort(nil))
-		portStr := promptLine(br, out, trText(lang, "UDP-порт AmneziaWG 3.1+ (случайный, 1024–65535)", "AmneziaWG 3.1+ UDP port (random, 1024–65535)"), defPort)
-		if pv, err := strconv.Atoi(portStr); err == nil && pv >= 1024 && pv <= 65535 {
+		portStr := promptLine(br, out, trText(lang,
+			"UDP-порт AmneziaWG 3.1+ (443 для QUIC или случайный 1024–65535 для DTLS/STUN)",
+			"AmneziaWG 3.1+ UDP port (443 for QUIC or random 1024–65535 for DTLS/STUN)"), defPort)
+		if pv, err := strconv.Atoi(portStr); err == nil && (pv == 443 || (pv >= 1024 && pv <= 65535)) {
 			opts.Port = pv
 		} else {
 			opts.Port, _ = strconv.Atoi(defPort)
 		}
-		_, _ = fmt.Fprintf(out, "  %s\n", trText(lang, "Мимикрия CPS I1 (маскировка первого UDP-пакета):", "CPS I1 packet mimicry (disguises first UDP packet):"))
-		_, _ = fmt.Fprintf(out, "    [1] QUIC v1 (RFC 9000/9001, %s)  [2] DTLS 1.2  [3] DNS  [4] STUN  [5] %s\n",
-			trText(lang, "рекомендуется", "recommended"), trText(lang, "без I1", "none"))
-		switch promptLine(br, out, "CPS I1", "1") {
+		recPreset := vpn.RecommendCPSPresetForPort(opts.Port)
+		defCPS := "1"
+		_, _ = fmt.Fprintf(out, "  %s\n", trText(lang,
+			"Мимикрия CPS I1 (UDP 443 → QUIC 1200+ Б; высокий порт → DTLS/STUN):",
+			"CPS I1 packet mimicry (UDP 443 → QUIC 1200+ B; random high port → DTLS/STUN):"))
+		_, _ = fmt.Fprintf(out, "    [1] Auto (%s, %s)  [2] QUIC v1  [3] DTLS 1.2  [4] STUN  [5] DNS  [6] %s\n",
+			strings.ToUpper(string(recPreset)), trText(lang, "рекомендуется", "recommended"), trText(lang, "без I1", "none"))
+		switch promptLine(br, out, "CPS I1", defCPS) {
 		case "2":
-			opts.I1 = "dtls"
+			opts.I1 = "quic"
 		case "3":
-			opts.I1 = "dns"
+			opts.I1 = "dtls"
 		case "4":
 			opts.I1 = "stun"
 		case "5":
+			opts.I1 = "dns"
+		case "6":
 			opts.I1 = "none"
 		default:
-			opts.I1 = "quic"
+			opts.I1 = "auto"
 		}
 	}
 

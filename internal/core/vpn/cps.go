@@ -4,9 +4,11 @@
 package vpn
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math/big"
 	"regexp"
 	"strings"
 
@@ -22,19 +24,64 @@ const (
 	CPSPresetDTLS CPSPreset = "dtls"
 	CPSPresetDNS  CPSPreset = "dns"
 	CPSPresetSTUN CPSPreset = "stun"
-
-	defaultCPSSNI = "www.google.com"
 )
+
+// DefaultCPSSNIPool is a neutral global HTTP/3 SNI pool avoiding single-domain fingerprints.
+var DefaultCPSSNIPool = []string{
+	"cloudflare.com",
+	"www.microsoft.com",
+	"www.apple.com",
+	"cdn.jsdelivr.net",
+	"www.mozilla.org",
+}
 
 // CPSResult holds a freshly generated AmneziaWG I1 CPS packet string and metadata.
 type CPSResult struct {
-	I1     string    `json:"i1"`
-	Preset CPSPreset `json:"preset"`
-	SNI    string    `json:"sni,omitempty"`
-	Bytes  int       `json:"bytes"`
+	I1      string    `json:"i1"`
+	Preset  CPSPreset `json:"preset"`
+	SNI     string    `json:"sni,omitempty"`
+	Bytes   int       `json:"bytes"`
+	Warning string    `json:"warning,omitempty"`
 }
 
-var reCPSSNI = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`)
+var (
+	reCPSSNI        = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$`)
+	russianSNIExact = []string{"ya.ru", "vk.com", "dzen.ru", "ok.ru", "mail.ru", "gosuslugi.ru", "yandex.ru"}
+)
+
+// PickRandomCPSSNI selects a cryptographically random SNI from DefaultCPSSNIPool.
+func PickRandomCPSSNI() string {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(DefaultCPSSNIPool))))
+	if err != nil {
+		return DefaultCPSSNIPool[0]
+	}
+	return DefaultCPSSNIPool[n.Int64()]
+}
+
+// IsRussianSNI reports whether host is a Russian domestic domain risky as SNI on foreign VDS nodes.
+func IsRussianSNI(host string) bool {
+	h := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if h == "" {
+		return false
+	}
+	if strings.HasSuffix(h, ".ru") || strings.HasSuffix(h, ".рф") || strings.HasSuffix(h, ".xn--p1ai") {
+		return true
+	}
+	for _, dom := range russianSNIExact {
+		if h == dom || strings.HasSuffix(h, "."+dom) {
+			return true
+		}
+	}
+	return false
+}
+
+// RecommendCPSPresetForPort aligns CPS mimicry with the UDP listen port (UDP 443 -> QUIC, high random ports -> DTLS).
+func RecommendCPSPresetForPort(port int) CPSPreset {
+	if port == 443 {
+		return CPSPresetQUIC
+	}
+	return CPSPresetDTLS
+}
 
 // GenerateCPS builds a fresh, offline, RFC-valid AmneziaWG CPS I1 signature string.
 func GenerateCPS(presetRaw, sniRaw string) (*CPSResult, error) {
@@ -44,7 +91,7 @@ func GenerateCPS(presetRaw, sniRaw string) (*CPSResult, error) {
 	}
 	sni := strings.ToLower(strings.TrimSpace(sniRaw))
 	if sni == "" {
-		sni = defaultCPSSNI
+		sni = PickRandomCPSSNI()
 	}
 	if len(sni) > 253 || !reCPSSNI.MatchString(sni) {
 		return nil, fmt.Errorf("%w: invalid SNI hostname %q", domain.ErrInvalidInput, sniRaw)
@@ -72,6 +119,9 @@ func GenerateCPS(presetRaw, sniRaw string) (*CPSResult, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if preset != CPSPresetSTUN && IsRussianSNI(sni) {
+		res.Warning = fmt.Sprintf("SNI %q is a domestic Russian domain — avoid using it on foreign VDS nodes (use a neutral global HTTP/3 domain instead)", sni)
 	}
 	if _, err := ValidateI1Signature(res.I1); err != nil {
 		return nil, fmt.Errorf("validate generated CPS: %w", err)

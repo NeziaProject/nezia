@@ -58,32 +58,7 @@ func provisionFirstAdminPeer(ctx context.Context, dataDir, nodeID, endpointHost 
 		return nil, err
 	}
 	clientIP := plan.SubnetPrefix + ".2/32"
-	params := &vpn.AWGParams{
-		EndpointHost:         endpointHost,
-		ListenPort:           plan.ListenPort,
-		ServerPublicKey:      serverPub,
-		SubnetPrefix:         plan.SubnetPrefix,
-		HeaderProtectionKey:  plan.HeaderProtectionKey,
-		Jc:                   "6",
-		Jmin:                 "10",
-		Jmax:                 "50",
-		S1:                   "12",
-		S2:                   "12",
-		S3:                   "12",
-		S4:                   "12",
-		H1:                   "1",
-		H2:                   "2",
-		H3:                   "3",
-		H4:                   "4",
-		RekeyAfterTime:       "100-120",
-		RekeyTimeout:         "3-7",
-		RejectAfterTime:      "150-180",
-		KeepaliveTimeout:     "5-15",
-		MaxHandshakeAttempts: "15-20",
-		RandomTrailers:       "on",
-		DisableCookies:       "on",
-		I1:                   plan.I1,
-	}
+	params := vpn.AWGParamsFromPlan(plan, endpointHost, serverPub)
 	conf, err := vpn.RenderClientConf(params, kp.PrivateKey, psk, clientIP, false)
 	if err != nil {
 		return nil, err
@@ -101,20 +76,24 @@ func provisionFirstAdminPeer(ctx context.Context, dataDir, nodeID, endpointHost 
 		_ = exec.CommandContext(ctx, "awg-quick", "save", plan.InterfaceName).Run()                                                                          //nolint:gosec // validated iface
 	}
 
+	paramsRaw, _ := json.Marshal(params)
+	protoProfile, paramsHash := vpn.NodeParamsHash(paramsRaw)
 	peer := &domain.Peer{
-		UserID:        users[0].ID,
-		NodeID:        nodeID,
-		InterfaceName: plan.InterfaceName,
-		Protocol:      domain.ProtocolAWG,
-		ClientID:      kp.PublicKey,
-		Name:          "Admin-1",
-		Status:        domain.PeerStatusActive,
-		DeviceType:    domain.DeviceStandard,
-		PublicKey:     kp.PublicKey,
-		PresharedKey:  psk,
-		AllowedIPs:    clientIP,
-		RawConf:       conf,
-		VPNURI:        uri,
+		UserID:          users[0].ID,
+		NodeID:          nodeID,
+		InterfaceName:   plan.InterfaceName,
+		Protocol:        domain.ProtocolAWG,
+		ClientID:        kp.PublicKey,
+		Name:            "Admin-1",
+		Status:          domain.PeerStatusActive,
+		DeviceType:      domain.DeviceStandard,
+		PublicKey:       kp.PublicKey,
+		PresharedKey:    psk,
+		AllowedIPs:      clientIP,
+		RawConf:         conf,
+		VPNURI:          uri,
+		ProtocolProfile: protoProfile,
+		ParamsHash:      paramsHash,
 	}
 	if err := db.CreatePeer(ctx, peer); err != nil {
 		return nil, err
@@ -135,8 +114,10 @@ func ensureDefaultOwnerAndIface(ctx context.Context, db store.Store, nodeID, end
 	}
 	cpMap := map[string]any{
 		"endpoint_host":     endpointHost,
+		"listen_port":       plan.ListenPort,
 		"server_public_key": serverPub,
 		"subnet_prefix":     plan.SubnetPrefix,
+		"mtu":               vpn.DefaultClientMTU,
 		"protocol_mode":     "3.1-mode-a",
 		"manage_mode":       "managed",
 	}
@@ -151,6 +132,7 @@ func ensureDefaultOwnerAndIface(ctx context.Context, db store.Store, nodeID, end
 		Engine:       domain.DataplaneEngine(plan.Engine),
 		ConfigPath:   fmt.Sprintf("/etc/amnezia/amneziawg/%s.conf", plan.InterfaceName),
 		ListenPort:   plan.ListenPort,
+		ServerPubKey: serverPub,
 		SubnetPrefix: plan.SubnetPrefix,
 		ClientParams: rawParams,
 		IsPrimary:    true,
