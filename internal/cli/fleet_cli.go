@@ -78,7 +78,7 @@ func runFleetStatus(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	p := NewPrinter(stdout)
-	p.Banner("Nezia Fleet Status", fmt.Sprintf("%d node(s) · %s", len(res.Nodes), apiCli.BaseURL))
+	p.Banner("Fleet Status", fmt.Sprintf("%d node(s) · %s", len(res.Nodes), apiCli.BaseURL))
 	for i := range res.Nodes {
 		n := &res.Nodes[i]
 		score := "—"

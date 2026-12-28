@@ -169,6 +169,9 @@ func (c *Coordinator) SyncNow(ctx context.Context) error {
 		BlockDoT:     pol.BlockDoT,
 		FWMark:       brainRouteMk,
 	}, compiled.VPNCIDRs, compiled.BypassCIDRs, c.log)
+	if seeder, ok := c.injector.(interface{ SyncFromKernel(context.Context) int }); ok {
+		seeder.SyncFromKernel(ctx)
+	}
 
 	syncErrMsg := strings.Join(fetchErrs, "; ")
 	if nftErr != nil {

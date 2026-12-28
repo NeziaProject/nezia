@@ -207,11 +207,23 @@ func checkNodeBaseline(hasAudit bool, aud *nodeAuditSnapshot) DoctorCheck {
 	if aud.System.RAMPercent >= 90 {
 		warns = append(warns, fmt.Sprintf("RAM %.0f%% used", aud.System.RAMPercent))
 	}
+	if aud.System.AgentUnitLegacy {
+		warns = append(warns, "legacy systemd unit missing SuccessExitStatus=75 76")
+	}
 	if len(warns) > 0 {
+		hint := "Run D-47 Hardening and Zero-SSH OpenSSH Hardening"
+		if aud.System.AgentUnitLegacy {
+			const unitHint = "Refresh legacy nezia-agent.service drop-in once via SSH (see docs/how-to/deployment.md) and run systemctl daemon-reload && systemctl restart nezia-agent"
+			if len(warns) == 1 {
+				hint = unitHint
+			} else {
+				hint += "; " + unitHint
+			}
+		}
 		return DoctorCheck{
 			Stage: "baseline", Status: DoctorWarn, Title: "Host Baseline (D-47)",
 			Detail: strings.Join(warns, ", "),
-			Hint:   "Run D-47 Hardening and Zero-SSH OpenSSH Hardening",
+			Hint:   hint,
 		}
 	}
 	return DoctorCheck{

@@ -5,6 +5,7 @@ package smartentry
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os/exec"
@@ -31,6 +32,7 @@ type NFTInjector struct {
 	mu            sync.Mutex
 	injectedUntil map[string]time.Time
 	execFn        func(ctx context.Context, script string) error
+	listFn        func(ctx context.Context) ([]byte, error)
 }
 
 // NewNFTInjector constructs a host nftables dynamic set injector.
@@ -38,6 +40,7 @@ func NewNFTInjector() *NFTInjector {
 	return &NFTInjector{
 		injectedUntil: make(map[string]time.Time, 256),
 		execFn:        execNFTScript,
+		listFn:        listKernelVPNDst,
 	}
 }
 
@@ -110,6 +113,98 @@ func (n *NFTInjector) LiveCount() int {
 		cnt++
 	}
 	return cnt
+}
+
+// SyncFromKernel seeds the in-memory tracker from live kernel `inet brain vpn_dst`
+// elements so agent restarts preserve accurate `@vpn_dst` cardinality and dedup state (N-9).
+func (n *NFTInjector) SyncFromKernel(ctx context.Context) int {
+	if n.listFn == nil {
+		return n.LiveCount()
+	}
+	raw, err := n.listFn(ctx)
+	if err != nil || len(raw) == 0 {
+		return n.LiveCount()
+	}
+	entries := parseNFTSetIPv4Expiries(raw)
+	now := time.Now()
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for ip, ttl := range entries {
+		exp := now.Add(ttl)
+		if cur, ok := n.injectedUntil[ip]; !ok || exp.After(cur) {
+			n.injectedUntil[ip] = exp
+		}
+	}
+	cnt := 0
+	for k, v := range n.injectedUntil {
+		if now.After(v) {
+			delete(n.injectedUntil, k)
+			continue
+		}
+		cnt++
+	}
+	return cnt
+}
+
+func parseNFTSetIPv4Expiries(raw []byte) map[string]time.Duration {
+	var doc struct {
+		NFTables []struct {
+			Set *struct {
+				Elem []json.RawMessage `json:"elem"`
+			} `json:"set"`
+		} `json:"nftables"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	out := make(map[string]time.Duration)
+	record := func(ipStr string, ttl time.Duration) {
+		addr, err := netip.ParseAddr(strings.TrimSpace(ipStr))
+		if err != nil || !addr.Is4() {
+			return
+		}
+		if ttl <= 0 {
+			ttl = defaultDynamicIPTimeout
+		}
+		ip := addr.String()
+		if cur, ok := out[ip]; !ok || ttl > cur {
+			out[ip] = ttl
+		}
+	}
+	for _, entry := range doc.NFTables {
+		if entry.Set == nil {
+			continue
+		}
+		for _, elem := range entry.Set.Elem {
+			var plain string
+			if json.Unmarshal(elem, &plain) == nil {
+				record(plain, defaultDynamicIPTimeout)
+				continue
+			}
+			var wrapped struct {
+				Elem struct {
+					Val     string  `json:"val"`
+					Expires float64 `json:"expires"`
+					Timeout float64 `json:"timeout"`
+				} `json:"elem"`
+			}
+			if json.Unmarshal(elem, &wrapped) == nil && wrapped.Elem.Val != "" {
+				sec := wrapped.Elem.Expires
+				if sec <= 0 {
+					sec = wrapped.Elem.Timeout
+				}
+				record(wrapped.Elem.Val, time.Duration(sec*float64(time.Second)))
+			}
+		}
+	}
+	return out
+}
+
+func listKernelVPNDst(ctx context.Context) ([]byte, error) {
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(cctx, "nft", "-j", "list", "set", "inet", "brain", "vpn_dst").Output()
 }
 
 func execNFTScript(ctx context.Context, script string) error {

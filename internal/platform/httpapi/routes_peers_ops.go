@@ -36,6 +36,7 @@ func (s *Server) handleGetPeer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if node, nErr := s.store.GetNodeByID(r.Context(), peer.NodeID); nErr == nil {
+		peer.NodeName = node.Name
 		if vpn.IsPeerConfigStale(peer, node) {
 			peer.ConfigStale = true
 		}

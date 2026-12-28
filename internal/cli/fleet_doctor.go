@@ -45,7 +45,7 @@ func RunFleetDoctor(args []string, stdout, stderr io.Writer) int {
 		_ = enc.Encode(&rep)
 	} else {
 		p := NewPrinter(stdout)
-		p.Banner("Nezia Fleet Healthcheck (6-Stage)", fmt.Sprintf("status=%s pass=%d warn=%d fail=%d", strings.ToUpper(rep.Status), rep.Summary.Pass, rep.Summary.Warn, rep.Summary.Fail))
+		p.Banner("Fleet Healthcheck (6-Stage)", fmt.Sprintf("status=%s pass=%d warn=%d fail=%d", strings.ToUpper(rep.Status), rep.Summary.Pass, rep.Summary.Warn, rep.Summary.Fail))
 		for _, nr := range rep.Nodes {
 			p.Step("%s (%s) — %s", nr.NodeName, nr.Role, strings.ToUpper(nr.Status))
 			for _, ch := range nr.Checks {

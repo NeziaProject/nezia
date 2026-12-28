@@ -232,3 +232,38 @@ table ip nat {
 		t.Fatalf("resolveClientDNSListenAddrs = %v, want [127.0.0.1:5353]", addrs)
 	}
 }
+
+func TestNFTInjectorSyncFromKernelPopulatesLiveCountAndDedup(t *testing.T) {
+	t.Parallel()
+
+	var execCalls int
+	inj := NewNFTInjector()
+	inj.execFn = func(_ context.Context, _ string) error {
+		execCalls++
+		return nil
+	}
+	inj.listFn = func(_ context.Context) ([]byte, error) {
+		return []byte(`{"nftables":[{"set":{"name":"vpn_dst","elem":["198.51.100.10",{"elem":{"val":"203.0.113.20","expires":6000}},{"elem":{"val":"192.0.2.30","expires":300}}]}}]}`), nil
+	}
+
+	if got := inj.SyncFromKernel(context.Background()); got != 3 {
+		t.Fatalf("SyncFromKernel live count = %d, want 3", got)
+	}
+	if got := inj.LiveCount(); got != 3 {
+		t.Fatalf("LiveCount after SyncFromKernel = %d, want 3", got)
+	}
+	// Already-populated IP with >50% TTL left must be deduplicated without invoking nft.
+	if err := inj.InjectIPs(context.Background(), []string{"203.0.113.20"}, 2*time.Hour); err != nil {
+		t.Fatalf("InjectIPs dedup: %v", err)
+	}
+	if execCalls != 0 {
+		t.Fatalf("expected 0 nft exec calls for kernel-seeded fresh IP, got %d", execCalls)
+	}
+	// Soon-to-expire IP (300s < 50% of 2h) must refresh via nft.
+	if err := inj.InjectIPs(context.Background(), []string{"192.0.2.30"}, 2*time.Hour); err != nil {
+		t.Fatalf("InjectIPs refresh: %v", err)
+	}
+	if execCalls != 1 {
+		t.Fatalf("expected 1 nft exec call for soon-to-expire IP, got %d", execCalls)
+	}
+}

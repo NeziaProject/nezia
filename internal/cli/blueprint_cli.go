@@ -78,7 +78,7 @@ func RunBlueprint(mode string, args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 		p := NewPrinter(stdout)
-		p.Banner("Nezia Blueprint Plan", fmt.Sprintf("+%d create · ~%d update · =%d noop · !%d warn", res.Summary.Create, res.Summary.Update, res.Summary.Noop, res.Summary.Warn))
+		p.Banner("Blueprint Plan", fmt.Sprintf("+%d create · ~%d update · =%d noop · !%d warn", res.Summary.Create, res.Summary.Update, res.Summary.Noop, res.Summary.Warn))
 		for _, s := range res.Steps {
 			p.KV("["+strings.ToUpper(s.Action)+"] "+s.Target, s.Kind+": "+s.Detail)
 		}
@@ -97,7 +97,7 @@ func RunBlueprint(mode string, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	p := NewPrinter(stdout)
-	p.Banner("Nezia Blueprint Apply", fmt.Sprintf("applied=%d failed=%d", res.Applied, res.Failed))
+	p.Banner("Blueprint Apply", fmt.Sprintf("applied=%d failed=%d", res.Applied, res.Failed))
 	for _, r := range res.Results {
 		if r.OK {
 			p.OK("%s (%s): %s", r.Target, r.Kind, r.Detail)

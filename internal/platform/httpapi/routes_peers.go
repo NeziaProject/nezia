@@ -64,8 +64,11 @@ func (s *Server) handleListPeers(w http.ResponseWriter, r *http.Request) {
 		}
 		for i := range peers {
 			p := &peers[i]
-			if vpn.IsPeerConfigStale(p, nodeByID[p.NodeID]) {
-				p.ConfigStale = true
+			if node := nodeByID[p.NodeID]; node != nil {
+				p.NodeName = node.Name
+				if vpn.IsPeerConfigStale(p, node) {
+					p.ConfigStale = true
+				}
 			}
 		}
 	}

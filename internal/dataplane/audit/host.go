@@ -45,6 +45,7 @@ func InspectSystem(ctx context.Context) agentv1.SystemAudit {
 	}
 	inspectSSH(ctx, &sa)
 	inspectHostNetworkSecurity(nftRuleset, &sa)
+	inspectAgentUnit(&sa)
 
 	fillHostResources(&sa)
 	if !sa.BBREnabled {
@@ -173,4 +174,29 @@ func inspectKernelHeaders(ctx context.Context, sa *agentv1.SystemAudit) {
 			}
 		}
 	}
+}
+
+func inspectAgentUnit(sa *agentv1.SystemAudit) {
+	unitRaw, err := os.ReadFile("/etc/systemd/system/nezia-agent.service")
+	if err != nil {
+		return
+	}
+	dropInRaw, _ := os.ReadFile("/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf")
+	sa.AgentUnitLegacy = IsLegacyAgentUnit(string(unitRaw), string(dropInRaw))
+}
+
+// IsLegacyAgentUnit reports whether a host's nezia-agent.service (plus optional
+// nezia-ota.conf drop-in) lacks v1.12.1+ OTA exit-status directives or keeps
+// ProtectSystem=full/strict active without an override (N-11).
+func IsLegacyAgentUnit(unitBody, dropInBody string) bool {
+	if strings.TrimSpace(unitBody) == "" {
+		return false
+	}
+	combined := unitBody + "\n" + dropInBody
+	if !strings.Contains(combined, "SuccessExitStatus=75") ||
+		!strings.Contains(combined, "RestartForceExitStatus=75") {
+		return true
+	}
+	hasStrictUnit := strings.Contains(unitBody, "ProtectSystem=full") || strings.Contains(unitBody, "ProtectSystem=strict")
+	return hasStrictUnit && !strings.Contains(dropInBody, "ProtectSystem=no")
 }

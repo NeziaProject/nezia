@@ -50,6 +50,7 @@ type Peer struct {
 	ID                string     `json:"id"`
 	UserID            string     `json:"user_id"`
 	NodeID            string     `json:"node_id"`
+	NodeName          string     `json:"node_name,omitempty"`
 	InterfaceName     string     `json:"interface_name"`
 	Protocol          Protocol   `json:"protocol"`
 	ClientID          string     `json:"client_id"`

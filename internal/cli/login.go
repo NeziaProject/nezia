@@ -130,7 +130,7 @@ func RunContext(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	p := NewPrinter(stdout)
-	p.Banner("Nezia CLI Context", *ctxPath)
+	p.Banner("CLI Context", *ctxPath)
 	p.KV("URL", resolved.URL)
 	p.KV("Token", masked)
 	if resolved.CAFile != "" {

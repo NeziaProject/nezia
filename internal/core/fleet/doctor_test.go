@@ -45,4 +45,13 @@ func TestFleetDoctorStages(t *testing.T) {
 	if ch := checkNodeSmartEntry(sePol, &SmartEntryStatus{DNSRunning: true, BrainNFTActive: true, VPNDomains: 500, VPNDstLiveCount: 42}); ch.Status != DoctorPass {
 		t.Fatalf("healthy smart-entry = %+v, want pass", ch)
 	}
+
+	var legacyAud nodeAuditSnapshot
+	legacyAud.System.BBREnabled = true
+	legacyAud.System.SSHPasswordAuthOff = true
+	legacyAud.System.Fail2banActive = true
+	legacyAud.System.AgentUnitLegacy = true
+	if ch := checkNodeBaseline(true, &legacyAud); ch.Status != DoctorWarn || ch.Hint == "" {
+		t.Fatalf("legacy agent unit must emit non-fatal warn + hint, got %+v", ch)
+	}
 }

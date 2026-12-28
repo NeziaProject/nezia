@@ -226,6 +226,7 @@ func TestEndToEndSetupAuthCSRFTOTPAndAgentDelivery(t *testing.T) {
 	if peerResp.StatusCode != http.StatusCreated || peerOut.Peer.DeviceType != domain.DeviceRouter {
 		t.Fatalf("create router peer status=%d peer=%+v", peerResp.StatusCode, peerOut.Peer)
 	}
+	assertPeerNodeName(t, ts.URL, peerOut.Peer.ID, enrolOut.Node.Name, hdr, cookies)
 
 	// Issue /sub/<token> and verify Amnis JSON v2 cascade payload + .conf MTU=1340
 	shResp := doJSON(t, http.MethodPost, ts.URL+"/api/v1/peers/"+peerOut.Peer.ID+"/share", map[string]int{"ttl_hours": 24}, hdr, cookies)
@@ -464,5 +465,27 @@ func assertMonthlyTrafficAndSnapshot(t *testing.T, db *sqlite.DB, ownerID, peerI
 	snaps, err := db.ListTrafficSnapshots(ctx, nodeID, time.Now().UTC().Add(-time.Hour))
 	if err != nil || len(snaps) != 1 {
 		t.Fatalf("expected 1 throttled traffic snapshot for back-to-back reports, got %d err=%v", len(snaps), err)
+	}
+}
+
+func assertPeerNodeName(t *testing.T, baseURL, peerID, wantNode string, hdr map[string]string, cookies []*http.Cookie) {
+	t.Helper()
+	listResp := doJSON(t, http.MethodGet, baseURL+"/api/v1/peers", nil, hdr, cookies)
+	var listOut struct {
+		Peers []domain.Peer `json:"peers"`
+	}
+	_ = json.NewDecoder(listResp.Body).Decode(&listOut)
+	_ = listResp.Body.Close()
+	if listResp.StatusCode != http.StatusOK || len(listOut.Peers) == 0 || listOut.Peers[0].NodeName != wantNode {
+		t.Fatalf("GET /api/v1/peers must populate node_name=%q, got status=%d peers=%+v", wantNode, listResp.StatusCode, listOut.Peers)
+	}
+	getResp := doJSON(t, http.MethodGet, baseURL+"/api/v1/peers/"+peerID, nil, hdr, cookies)
+	var getOut struct {
+		Peer domain.Peer `json:"peer"`
+	}
+	_ = json.NewDecoder(getResp.Body).Decode(&getOut)
+	_ = getResp.Body.Close()
+	if getResp.StatusCode != http.StatusOK || getOut.Peer.NodeName != wantNode {
+		t.Fatalf("GET /api/v1/peers/{id} must populate node_name=%q, got status=%d peer=%+v", wantNode, getResp.StatusCode, getOut.Peer)
 	}
 }

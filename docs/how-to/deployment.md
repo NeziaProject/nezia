@@ -111,6 +111,21 @@ systemctl start nezia
 In *Settings → Updates & Protocol*:
 - **Control Plane OTA:** when a local privileged `nezia-agent` (`>= v1.6.0`, `cp-ota` capability) runs alongside `nezia.service`, clicking **1-Click Upgrade (OTA)** downloads the official GitHub release archive, verifies SHA-256 against `checksums.txt`, self-checks `nezia version`, atomically replaces `/usr/local/bin/nezia`, posts its report, and restarts `nezia.service` automatically. CLI fallback remains `sudo nezia update`.
 - **Fleet Agent OTA:** agents `>= v1.3.0` upgrade individually (**Upgrade**) or in batch (**Upgrade All**) over pull-only `/agent/v1` with fail-closed SHA-256 verification and automatic rollback.
+- **Legacy pre-`v1.11.2` Remote Agent Unit Refresh (optional):** Remote nodes enrolled before `v1.11.2` shipped with `ProtectSystem=full` and without `SuccessExitStatus=75 76` / `RestartForceExitStatus=75 76`, so OTA still succeeds via `Restart=always` but systemd logs `Failed with result 'exit-code'` and blocks automatic drop-in self-heal. `nezia doctor --fleet` flags such hosts with a non-fatal hint; run this one-liner once via SSH on the node to install the modern drop-in:
+  ```bash
+  sudo mkdir -p /etc/systemd/system/nezia-agent.service.d && sudo tee /etc/systemd/system/nezia-agent.service.d/nezia-ota.conf >/dev/null <<'EOF'
+  [Service]
+  SuccessExitStatus=75 76
+  RestartForceExitStatus=75 76
+  ProtectSystem=no
+  ProtectHome=no
+  NoNewPrivileges=no
+  CapabilityBoundingSet=
+  CapabilityBoundingSet=~
+  ReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent
+  EOF
+  sudo systemctl daemon-reload && sudo systemctl restart nezia-agent
+  ```
 
 ### Zero-Downtime Control Plane Migration
 

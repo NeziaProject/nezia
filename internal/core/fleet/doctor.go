@@ -63,6 +63,7 @@ type nodeAuditSnapshot struct {
 		CVE202698432Protected bool     `json:"cve_2026_98432_protected"`
 		SSHPasswordAuthOff    bool     `json:"ssh_password_auth_off"`
 		Fail2banActive        bool     `json:"fail2ban_active"`
+		AgentUnitLegacy       bool     `json:"agent_unit_legacy,omitempty"`
 		RAMTotalMB            int64    `json:"ram_total_mb"`
 		RAMPercent            float64  `json:"ram_percent"`
 		SwapTotalMB           int64    `json:"swap_total_mb"`

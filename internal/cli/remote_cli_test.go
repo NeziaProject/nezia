@@ -62,6 +62,24 @@ func TestRemoteLoginFleetStatusAndPeerExport(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
+	if code := RunFleet([]string{"status"}, &out, &errBuf); code != 0 {
+		t.Fatalf("RunFleet status (human) failed: code=%d err=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "◆ NEZIA Fleet Status") || strings.Contains(out.String(), "NEZIA Nezia") {
+		t.Fatalf("N-10 banner mismatch: %s", out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := RunPeer([]string{"list"}, &out, &errBuf); code != 0 {
+		t.Fatalf("RunPeer list failed: code=%d err=%s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "node=nl-home") {
+		t.Fatalf("N-8 peer list missing node_name: %s", out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
 	if code := RunPeer([]string{"export", "Work Laptop", "-format", "vpn-uri"}, &out, &errBuf); code != 0 {
 		t.Fatalf("RunPeer export failed: code=%d err=%s", code, errBuf.String())
 	}

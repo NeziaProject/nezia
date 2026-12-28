@@ -4,6 +4,20 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.2] - 2026-12-28
+
+### Fixed
+
+- **Peer Listing `node_name` (`N-8`, P2):**
+  - Added `node_name` (`NodeName`) to `domain.Peer` and populated it from the resolved node in `GET /api/v1/peers` and `GET /api/v1/peers/{id}`, so `nezia peer list` (human and `--json`) and API consumers display the owning host for every peer across multi-node fleets.
+- **Smart Entry Live `@vpn_dst` Telemetry After Agent Restart (`N-9`, P2):**
+  - Added `NFTInjector.SyncFromKernel` (parsing `nft -j list set inet brain vpn_dst` with per-element remaining `expires` TTLs) and wired it into `smartentry.Coordinator.SyncNow`, preserving accurate `vpn_dst_live_count` and in-memory dedup immediately after `nezia-agent` restarts without waiting for new DNS queries.
+- **CLI Section Banner Polish (`N-10`, P3):**
+  - Removed redundant `"Nezia "` prefixes from CLI `Printer.Banner` titles (`Blueprint Plan`, `Blueprint Apply`, `Fleet Status`, `Fleet Healthcheck (6-Stage)`, `CLI Context`, `Interactive Installer (2.0)`), eliminating duplicate `◆ NEZIA Nezia ...` headers.
+- **Legacy Pre-`v1.11.2` Agent Systemd Unit Diagnostics (`N-11`, P3):**
+  - Added `agent_unit_legacy` detection (`audit.IsLegacyAgentUnit`) for hosts whose `nezia-agent.service` lacks `SuccessExitStatus=75 76` / `RestartForceExitStatus=75 76` or keeps `ProtectSystem=full|strict` without an override.
+  - Surfaced a non-fatal warning and remediation hint in `nezia doctor --fleet` (`baseline` stage, without penalizing Dashboard audit score) and documented the one-liner drop-in refresh in `docs/how-to/deployment.md`.
+
 ## [1.12.1] - 2026-12-28
 
 ### Fixed

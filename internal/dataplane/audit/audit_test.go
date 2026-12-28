@@ -190,3 +190,24 @@ func TestCollectPeerRoutedCIDRsAndMatch(t *testing.T) {
 		t.Fatal("ens3 gateway must not match awg0")
 	}
 }
+
+func TestIsLegacyAgentUnit(t *testing.T) {
+	t.Parallel()
+
+	legacyUnit := "[Service]\nRestart=always\nProtectSystem=full\nNoNewPrivileges=true\n"
+	if !IsLegacyAgentUnit(legacyUnit, "") {
+		t.Fatal("legacy unit without SuccessExitStatus=75/RestartForceExitStatus=75 must be flagged")
+	}
+	dropIn := "[Service]\nSuccessExitStatus=75 76\nRestartForceExitStatus=75 76\nProtectSystem=no\n"
+	if IsLegacyAgentUnit(legacyUnit, dropIn) {
+		t.Fatal("legacy unit with full nezia-ota.conf drop-in must pass")
+	}
+	partialDropIn := "[Service]\nSuccessExitStatus=75 76\nRestartForceExitStatus=75 76\n"
+	if !IsLegacyAgentUnit(legacyUnit, partialDropIn) {
+		t.Fatal("legacy unit keeping ProtectSystem=full without ProtectSystem=no override must be flagged")
+	}
+	modernUnit := "[Service]\nRestart=on-failure\nSuccessExitStatus=75 76\nRestartForceExitStatus=75 76\nProtectSystem=no\n"
+	if IsLegacyAgentUnit(modernUnit, "") {
+		t.Fatal("modern v1.12.1+ unit must not be flagged as legacy")
+	}
+}

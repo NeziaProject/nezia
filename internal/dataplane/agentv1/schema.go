@@ -156,6 +156,7 @@ type SystemAudit struct {
 	SSHPasswordAuthOff     bool     `json:"ssh_password_auth_off"`
 	SSHAuthorizedKeysCount int      `json:"ssh_authorized_keys_count,omitempty"`
 	Fail2banActive         bool     `json:"fail2ban_active"`
+	AgentUnitLegacy        bool     `json:"agent_unit_legacy,omitempty"`
 	SwapTotalMB            int64    `json:"swap_total_mb"`
 	DpkgClean              bool     `json:"dpkg_clean"`
 	DockerPresent          bool     `json:"docker_present,omitempty"`

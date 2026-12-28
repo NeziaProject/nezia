@@ -102,7 +102,7 @@ func promptEngineChoice(br *bufio.Reader, p *Printer, out io.Writer, opts *Boots
 
 func printProbeSummary(p *Printer, probe *LocalProbe, lang string) {
 	p.Banner(
-		trText(lang, "Интерактивная установка Nezia 2.0", "Nezia 2.0 Interactive Installer"),
+		trText(lang, "Интерактивная установка 2.0", "Interactive Installer (2.0)"),
 		trText(lang, "Разведка сервера завершена", "Local server inspection complete"),
 	)
 	p.KV("OS", probe.OS)
