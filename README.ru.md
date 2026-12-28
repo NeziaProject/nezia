@@ -60,7 +60,8 @@ wget -qO- https://raw.githubusercontent.com/NeziaProject/nezia/main/deploy/boots
 
 Флаги для неинтерактивной/скриптовой установки (передаются после `bash -s --`):
 - `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** бережное подключение к уже работающему Docker-контейнеру `amnezia-awg*`/`amnezia-xray` или хостовому AWG без простоя, правила `D-47 docker-safe`, и чистое удаление `sudo nezia uninstall --keep-vpn`.
-- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — автоматическая установка (добавьте `--upgrade-kernel` для явного согласия на обновление ядра и перезагрузку, если заголовки текущего ядра недоступны; добавьте `--no-default-peer` при подготовке сервера под восстановление бэкапа).
+- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — автоматическая установка (поддерживает `--ssh-port 5559`, `--stealth-acl <cidr>`, `--upgrade-kernel` и `--no-default-peer` для подготовки хоста под восстановление бэкапа).
+- **Удалённый тонкий CLI и встроенный MCP (`v1.12`):** `nezia login https://10.8.1.1 -token <tok>`, 6-стадийная диагностика `nezia doctor --fleet --json`, одношаговая связка `nezia fleet link`, декларативные сценарии `nezia plan` / `nezia apply`, экспорт `nezia peer export --qr` и встроенный `nezia mcp` (read-only по умолчанию).
 - `--agent-only --cp-url https://<cp>:8443 --token <tok>` — подключить дополнительный сервер к уже существующей панели Nezia.
 - `--domain vpn.example.com` — автоматический HTTPS через Let's Encrypt (по умолчанию включён Zero-Exposure доступ по VPN).
 - `--port 443` — задать `UDP 443` (автоматически включает QUIC CPS `I1` 1200–1248 Б) или любой порт `1024–65535` (по умолчанию `0` выбирает случайный порт в `30000–60000` в паре с DTLS 1.2).

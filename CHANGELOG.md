@@ -4,6 +4,29 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-28
+
+### Added
+
+- **Remote Thin CLI (`nezia login` / `logout` / `context`, `fleet`, `peer`, `smart-entry probe` — ADR-0013):**
+  - Added context-aware CLI client (`internal/cli/apiclient.go`, `login.go`, `fleet_cli.go`, `peer_cli.go`) storing `0600` credentials in `~/.config/nezia/context.yaml` (with automatic local `/etc/nezia/serve.env` fallback on the Control Plane host).
+  - Added remote `--json` commands: `nezia fleet status`, `nezia fleet link`, `nezia peer list`, `nezia peer export <name> --format vpn-uri|conf --qr`, and `nezia smart-entry probe -node <name> -domain <host>`.
+- **Unified 6-Stage Fleet Diagnostics (`GET /api/v1/fleet/doctor`, `nezia doctor --fleet`, `FleetHealthModal`):**
+  - Implemented zero-SSH 6-stage fleet self-test (`internal/core/fleet/doctor*.go`) inspecting heartbeat/versions, firewall/CVE isolation, tunnel liveness (`TX > 0, RX == 0` & `routed_cidrs`), Multi-Exit failover/RTT, Mode B Smart Entry DNS/`@vpn_dst`, and D-47 host baseline with deterministic PASS/WARN/FAIL exit codes (`--strict` fails on warnings).
+  - Added one-click **Healthcheck** modal (`FleetHealthModal.svelte`) in WebUI `NodesPage` with per-node 6-stage checklist and remediation hints.
+- **One-Step Inter-Node Link (`POST /api/v1/fleet/links`, `nezia fleet link`, `NodeUplinksCard`):**
+  - Implemented declarative `CreateFleetLink` (`internal/core/fleet/links*.go`) supporting `primary-exit`, `backup-exit`, and `mesh` roles by node name or ID, optionally auto-provisioning an isolated `infra` AWG 3.1+ interface (`dtls`/`quic` + Stealth ACL) on standalone targets and automatically populating Stealth ACL on target `infra` interfaces.
+  - Upgraded `NodeUplinksCard.svelte` to use the unified `/api/v1/fleet/links` endpoint with role selector (`Primary Exit` / `Backup Exit`) and auto-infra option.
+- **Declarative Scenario Blueprints (`internal/core/blueprint`, `nezia plan` / `nezia apply`, `ScenarioWizardModal`):**
+  - Added pure-Go YAML/JSON blueprint engine (`go.yaml.in/yaml/v3`) with 3 built-in scenario presets (`home-gateway`, `roam-lan-mesh`, `ru-entry-smart`), non-destructive `Plan()` diff previews, and idempotent `Apply()`.
+  - Added `GET /api/v1/fleet/blueprints/presets`, `POST /api/v1/fleet/blueprints/{plan,apply}`, CLI `nezia plan` / `nezia apply`, and the 3-step **Deploy Scenario** wizard (`ScenarioWizardModal.svelte`) in WebUI `NodesPage`.
+- **Built-in Zero-Dependency Stdio MCP Server (`nezia mcp`):**
+  - Added standard JSON-RPC 2.0 stdio MCP server (`internal/cli/mcp_server.go`, `mcp_tools.go`) running strictly **read-only by default** (`nezia_fleet_status`, `nezia_fleet_doctor`, `nezia_peer_list`, `nezia_smart_entry_probe`, `nezia_blueprint_plan`), with guarded write tools (`nezia_fleet_link`, `nezia_blueprint_apply`, `nezia_uplink_switch`, `nezia_smart_entry_sync`) gated behind explicit `--allow-write`.
+- **Atomic `bootstrap`, Streamlined `promote-cp` & 1-Click Rebind All:**
+  - Added `--ssh-port` and `--stealth-acl` to `nezia bootstrap --harden` (`internal/cli/bootstrap_atomic.go`).
+  - Added `-mtls-addr auto` (auto-detecting host IP `:8443`) and automatic `NEZIA_SERVICE_TOKEN` initialization in `nezia promote-cp` / `nezia backup restore -promote-cp`.
+  - Added 1-click **"Use This CP & Select All"** action in `SettingsRebindCP.svelte` and expanded WebUI `help.ts` with topics for Fleet Healthcheck, One-Step Fleet Link, and Scenario Blueprints (36 bilingual topics).
+
 ## [1.11.2] - 2026-12-28
 
 ### Added

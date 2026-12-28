@@ -61,7 +61,8 @@ The bilingual **RU/EN** interactive wizard inspects your server (OS, kernel head
 
 Non-interactive / scripted flags (pass after `bash -s --`):
 - `--lite` / `--safe-merge` — **Nezia Lite (`Safe-Merge`):** adopt existing `amnezia-awg*`/`amnezia-xray` Docker containers or host configs with zero downtime, `D-47 docker-safe`, and clean `sudo nezia uninstall --keep-vpn`.
-- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — scripted unattended deployment (add `--upgrade-kernel` to explicitly approve kernel upgrade & reboot when headers are missing; add `--no-default-peer` when preparing a backup restore target).
+- `--engine userspace|kernel|docker --setup-awg --harden --non-interactive` — scripted unattended deployment (add `--ssh-port 5559`, `--stealth-acl <cidr>`, `--upgrade-kernel`, or `--no-default-peer` for backup restore targets).
+- **Remote Thin CLI & Built-in MCP (`v1.12`):** `nezia login https://10.8.1.1 -token <tok>`, `nezia doctor --fleet --json`, `nezia fleet link`, `nezia plan` / `nezia apply`, `nezia peer export --qr`, and read-only-by-default `nezia mcp`.
 - `--agent-only --cp-url https://<cp>:8443 --token <tok>` — connect a secondary node directly to an existing Control Plane.
 - `--domain vpn.example.com` — enable automatic Let's Encrypt HTTPS (default is VPN-first Zero-Exposure access).
 - `--port 443` — pin `UDP 443` (auto-pairs with 1200–1248 B QUIC CPS `I1`) or any port in `1024–65535` (default `0` picks a conflict-free random port in `30000–60000` paired with DTLS 1.2).
