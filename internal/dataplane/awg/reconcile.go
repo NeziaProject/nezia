@@ -120,58 +120,14 @@ func Sync(
 		return nil, fmt.Errorf("write %s: %w", sc.ConfigPath, err)
 	}
 	if err := applySyncConf(ctx, target, sc); err != nil {
+		// Roll back config file on disk if syncconf failed so disk matches live kernel state (M-18).
+		_ = target.WriteFile(ctx, sc.ConfigPath, raw)
 		return nil, err
 	}
 	if err := syncPeerRoutes(ctx, target, iface, ifaceBlock, existingPeers, finalPeers); err != nil {
 		return nil, err
 	}
 	return res, nil
-}
-
-// ParsePeerBlocks splits a WireGuard/AWG INI config into the [Interface] prefix and parsed [Peer] entries.
-func ParsePeerBlocks(conf string) (ifaceBlock string, peers []agentv1.Peer) {
-	idx := strings.Index(strings.ToLower(conf), "[peer]")
-	if idx == -1 {
-		return conf, nil
-	}
-	ifaceBlock = conf[:idx]
-	var cur *agentv1.Peer
-	flush := func() {
-		if cur != nil && cur.PublicKey != "" && cur.AllowedIPs != "" {
-			peers = append(peers, *cur)
-		}
-		cur = nil
-	}
-	for raw := range strings.SplitSeq(conf[idx:], "\n") {
-		line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
-		if line == "" {
-			continue
-		}
-		if strings.HasPrefix(line, "[") {
-			flush()
-			if strings.EqualFold(line, "[Peer]") {
-				cur = &agentv1.Peer{}
-			}
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		switch strings.TrimSpace(k) {
-		case "PublicKey":
-			cur.PublicKey = strings.TrimSpace(v)
-		case "PresharedKey":
-			cur.PresharedKey = strings.TrimSpace(v)
-		case "AllowedIPs":
-			cur.AllowedIPs = strings.TrimSpace(v)
-		}
-	}
-	flush()
-	return ifaceBlock, peers
 }
 
 // CollectTraffic parses `<tool> show <iface> dump` output into per-peer traffic & handshake samples.
@@ -217,27 +173,14 @@ func IfaceName(configPath string) string {
 	return strings.TrimSuffix(path.Base(configPath), ".conf")
 }
 
-func renderPeers(peers []agentv1.Peer) string {
-	var b strings.Builder
-	for _, p := range peers {
-		b.WriteString("\n[Peer]\nPublicKey = ")
-		b.WriteString(p.PublicKey)
-		b.WriteString("\n")
-		if p.PresharedKey != "" {
-			b.WriteString("PresharedKey = ")
-			b.WriteString(p.PresharedKey)
-			b.WriteString("\n")
-		}
-		b.WriteString("AllowedIPs = ")
-		b.WriteString(p.AllowedIPs)
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
 func applySyncConf(ctx context.Context, target Target, sc *ServerConfig) error {
 	iface := IfaceName(sc.ConfigPath)
-	script := fmt.Sprintf("%s syncconf \"$1\" <(%s-quick strip \"$2\")", sc.Tool, sc.Tool)
+	// Fail-closed: run `<tool>-quick strip` into a temp file and verify non-empty output BEFORE syncconf
+	// so a strip error can never feed empty input and wipe all live peers (H-05).
+	script := fmt.Sprintf(
+		`set -euo pipefail; tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT; %s-quick strip "$2" > "$tmp"; test -s "$tmp"; %s syncconf "$1" "$tmp"`,
+		sc.Tool, sc.Tool,
+	)
 	if _, err := target.Exec(ctx, "bash", "-c", script, "_", iface, sc.ConfigPath); err != nil {
 		return fmt.Errorf("syncconf %s: %w", iface, err)
 	}

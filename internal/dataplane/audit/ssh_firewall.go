@@ -88,9 +88,14 @@ func ruleMentionsPort(rule, portStr string) bool {
 	if !ok {
 		return false
 	}
+	// Stop parsing before action/counter/comment clauses so packet counts never false-match ports (H-15).
 	for tok := range strings.FieldsFuncSeq(rest, func(r rune) bool {
 		return r == ' ' || r == '\t' || r == '{' || r == '}' || r == ',' || r == ';'
 	}) {
+		switch tok {
+		case "counter", "accept", "drop", "reject", "comment", "meta", "limit", "#":
+			return false
+		}
 		if tok == portStr {
 			return true
 		}
@@ -112,7 +117,7 @@ func defaultSyncFirewallPort(ctx context.Context, port int) error {
 	if _, err := exec.LookPath("nft"); err == nil {
 		out, nErr := exec.CommandContext(ctx, "nft", "list", "ruleset").Output()
 		if nErr != nil {
-			return nil
+			return fmt.Errorf("nft list ruleset failed (fail-closed): %w", nErr)
 		}
 		chains := FindDropInputChainsWithoutPort(string(out), port)
 		for _, c := range chains {
@@ -123,27 +128,45 @@ func defaultSyncFirewallPort(ctx context.Context, port int) error {
 			}
 		}
 		if len(chains) > 0 {
-			refreshPersistedInputNFT(ctx, port)
+			refreshPersistedInputNFT(port)
 		}
 	}
 	return nil
 }
 
-func refreshPersistedInputNFT(ctx context.Context, newSSHPort int) {
-	if _, err := os.Stat(inputNFTPath); err != nil {
+// refreshPersistedInputNFT patches the persisted nezia-input.nft file in place so adding a new SSH port
+// never wipes WANInterface, PortACLs, UntrustedVPNIfaces, AllowHTTP, or extra TCPPorts (H-15).
+func refreshPersistedInputNFT(newSSHPort int) {
+	raw, err := os.ReadFile(inputNFTPath)
+	if err != nil {
 		return
 	}
-	ports := append(CollectSSHPorts(ctx), newSSHPort)
-	cfg := &InputFirewallConfig{
-		SSHPorts: ports,
-		UDPPorts: collectLocalVPNPorts(),
+	updated, changed := patchPersistedInputNFTSSHPort(string(raw), newSSHPort)
+	if changed {
+		_ = os.WriteFile(inputNFTPath, []byte(updated), 0o644)
 	}
-	if _, err := os.Stat("/etc/nftables.d/nezia-mtls.nft"); err == nil {
-		cfg.HasMTLS = true
+}
+
+func patchPersistedInputNFTSSHPort(doc string, port int) (string, bool) {
+	portStr := strconv.Itoa(port)
+	lines := strings.Split(doc, "\n")
+	inInput := false
+	for i, line := range lines {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "chain input") {
+			inInput = true
+			continue
+		}
+		if inInput && trim == "}" {
+			rule := fmt.Sprintf("\t\ttcp dport %d accept comment \"nezia-ssh-port\"", port)
+			lines = append(lines[:i], append([]string{rule}, lines[i:]...)...)
+			return strings.Join(lines, "\n"), true
+		}
+		if inInput && strings.Contains(trim, "tcp dport") && strings.Contains(trim, "accept") && ruleMentionsPort(trim, portStr) {
+			return doc, false
+		}
 	}
-	if doc, err := RenderDefaultDenyInputNFT(cfg); err == nil {
-		_ = os.WriteFile(inputNFTPath, []byte(doc), 0o644)
-	}
+	return doc, false
 }
 
 func syncFail2banSSHPort(ctx context.Context, jailPath string, port int) {

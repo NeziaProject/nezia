@@ -21,9 +21,11 @@ const (
 
 // Peer is one WireGuard/AmneziaWG peer to reconcile.
 type Peer struct {
-	PublicKey    string `json:"public_key"`
-	AllowedIPs   string `json:"allowed_ips"`
-	PresharedKey string `json:"preshared_key,omitempty"`
+	PublicKey           string `json:"public_key"`
+	AllowedIPs          string `json:"allowed_ips"`
+	PresharedKey        string `json:"preshared_key,omitempty"`
+	Endpoint            string `json:"endpoint,omitempty"`
+	PersistentKeepalive string `json:"persistent_keepalive,omitempty"`
 }
 
 // XrayClient is one Xray client entry (backward-compatible with v1 VLESS and multi-protocol v2).
@@ -59,8 +61,8 @@ type RelayRule struct {
 	TargetPort int    `json:"target_port"`
 }
 
-// AWGSetupSpec carries an operator-approved AWG 3.1+ Mode A installation script
-// executed pull-only by nezia-agent without SSH access.
+// AWGSetupSpec carries declarative operator-approved AWG 3.1+ Mode A parameters.
+// The agent builds the setup script locally via vpn.BuildAWG31Plan instead of executing raw scripts (C-01).
 type AWGSetupSpec struct {
 	RequestID              string `json:"request_id"`
 	Mode                   string `json:"mode"`
@@ -69,7 +71,8 @@ type AWGSetupSpec struct {
 	InterfaceName          string `json:"interface_name"`
 	ListenPort             int    `json:"listen_port"`
 	SubnetPrefix           string `json:"subnet_prefix"`
-	Script                 string `json:"script"`
+	I1                     string `json:"i1,omitempty"`
+	Script                 string `json:"script,omitempty"`
 }
 
 // SSHHardenSpec carries an operator-approved Zero-SSH OpenSSH hardening task
@@ -115,7 +118,7 @@ type DesiredState struct {
 	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`
 	SafeMerge                 bool                `json:"safe_merge,omitempty"`
 	Containers                []ContainerSpec     `json:"containers"`
-	Relays                    []RelayRule         `json:"relays,omitempty"`
+	Relays                    []RelayRule         `json:"relays"`
 	Routes                    json.RawMessage     `json:"routes,omitempty"`
 	State                     string              `json:"state"`
 }

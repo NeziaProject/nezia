@@ -28,16 +28,16 @@ const (
 
 type mcpRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      any             `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
 }
 
 type mcpResponse struct {
-	JSONRPC string    `json:"jsonrpc"`
-	ID      any       `json:"id,omitempty"`
-	Result  any       `json:"result,omitempty"`
-	Error   *mcpError `json:"error,omitempty"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *mcpError       `json:"error,omitempty"`
 }
 
 type mcpError struct {
@@ -93,7 +93,9 @@ func (m *MCPServer) ServeStdio(ctx context.Context, r io.Reader, w io.Writer) er
 			_ = enc.Encode(mcpResponse{JSONRPC: mcpJSONRPCVersion, Error: &mcpError{Code: -32700, Message: "parse error"}})
 			continue
 		}
-		if req.ID == nil && strings.HasPrefix(req.Method, "notifications/") {
+		// JSON-RPC 2.0 notifications omit "id" and MUST NOT receive a response (M-32).
+		// Using json.RawMessage also preserves numeric id: 0 cleanly.
+		if len(req.ID) == 0 {
 			continue
 		}
 		resp := m.handleRequest(ctx, &req)

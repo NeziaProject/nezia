@@ -53,16 +53,33 @@
   const selectedExitIfaces = $derived((selectedExitNode?.interfaces ?? []).filter((i) => i.protocol === 'awg'));
   const statusByName = $derived(new Map((status?.uplinks ?? []).map((u) => [u.name, u])));
 
+  function emptyUplinksPolicy(): UplinksPolicy {
+    return {
+      enabled: false,
+      mode: 'auto',
+      routing_table: 100,
+      fwmark: '0x10',
+      kill_switch: true,
+      check_interval_sec: 10,
+      fail_threshold: 3,
+      recover_threshold: 2,
+      uplinks: [],
+    };
+  }
+
   $effect(() => {
     const id = node.id;
     if (!id || id === loadedNodeId) return;
     loadedNodeId = id;
+    policy = emptyUplinksPolicy();
+    status = null;
     void load(id);
   });
 
   async function load(nodeId: string): Promise<void> {
     try {
       const res = await api.getNodeUplinks(nodeId);
+      if (nodeId !== node.id) return;
       policy = res.policy;
       status = res.status;
     } catch {

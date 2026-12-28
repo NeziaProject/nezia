@@ -78,11 +78,11 @@ func (n *Normalizer) ProcessLine(line string) (string, ContentType) {
 
 	// 4. JSON hostname/domain/ip lines (Amnezia / community JSON)
 	if dom, ok := parseJSONHostnameLine(line); ok {
-		if ip, ipNet, err := net.ParseCIDR(dom); err == nil && ip.To4() != nil {
-			return ipNet.String(), TypeCIDR
+		if cidr, ok := parseSafeIPv4CIDR(dom); ok {
+			return cidr, TypeCIDR
 		}
-		if ip := net.ParseIP(dom); ip != nil && ip.To4() != nil {
-			return ip.To4().String() + "/32", TypeCIDR
+		if net.ParseIP(dom) != nil || strings.Contains(dom, "/") {
+			return "", TypeUnknown
 		}
 		if cleaned := n.cleanDomain(dom); cleaned != "" {
 			return cleaned, TypeDomain
@@ -97,8 +97,11 @@ func (n *Normalizer) ProcessLine(line string) (string, ContentType) {
 
 	// 5. CIDR notation (IPv4)
 	if strings.Contains(line, "/") {
-		if ip, ipNet, err := net.ParseCIDR(line); err == nil && ip.To4() != nil {
-			return ipNet.String(), TypeCIDR
+		if cidr, ok := parseSafeIPv4CIDR(line); ok {
+			return cidr, TypeCIDR
+		}
+		if _, _, err := net.ParseCIDR(line); err == nil {
+			return "", TypeUnknown
 		}
 	}
 
@@ -118,9 +121,9 @@ func (n *Normalizer) ProcessLine(line string) (string, ContentType) {
 		return "", TypeUnknown
 	}
 
-	if ip := net.ParseIP(candidate); ip != nil {
-		if ip4 := ip.To4(); ip4 != nil {
-			return ip4.String() + "/32", TypeCIDR
+	if net.ParseIP(candidate) != nil {
+		if cidr, ok := parseSafeIPv4CIDR(candidate); ok {
+			return cidr, TypeCIDR
 		}
 		return "", TypeUnknown
 	}

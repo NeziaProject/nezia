@@ -16,16 +16,16 @@ const meshPolicyKeyPrefix = "mesh_policy:"
 
 // MeshRule allows forwarding from one VPN interface to another (optionally scoped to CIDRs).
 type MeshRule struct {
-	FromIface string   `json:"from_iface"`
-	ToIface   string   `json:"to_iface"`
-	DestCIDRs []string `json:"dest_cidrs,omitempty"`
+	FromIface string   `json:"from_iface" yaml:"from_iface"`
+	ToIface   string   `json:"to_iface" yaml:"to_iface"`
+	DestCIDRs []string `json:"dest_cidrs,omitempty" yaml:"dest_cidrs,omitempty"`
 }
 
 // MeshPolicy declares native Roam P2P, Home LAN bridge, and MSS clamping rules on a node.
 type MeshPolicy struct {
-	MSSClamping bool       `json:"mss_clamping"`
-	P2PIfaces   []string   `json:"p2p_ifaces,omitempty"`
-	Bridges     []MeshRule `json:"bridges,omitempty"`
+	MSSClamping bool       `json:"mss_clamping" yaml:"mss_clamping"`
+	P2PIfaces   []string   `json:"p2p_ifaces,omitempty" yaml:"p2p_ifaces,omitempty"`
+	Bridges     []MeshRule `json:"bridges,omitempty" yaml:"bridges,omitempty"`
 }
 
 // MeshPolicySettingKey returns the settings key storing a node's Roam/Mesh policy.

@@ -35,11 +35,9 @@ func (s *Server) handleUpgradeNodeAgent(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Version string `json:"version"`
 	}
-	if r.ContentLength > 0 {
-		if err = decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid upgrade payload")
-			return
-		}
+	if err = decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid upgrade payload")
+		return
 	}
 	target := strings.TrimSpace(req.Version)
 	if target == "" {
@@ -109,11 +107,9 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		I1                     string   `json:"i1"`
 		AllowedSources         []string `json:"allowed_sources"`
 	}
-	if r.ContentLength > 0 {
-		if err = decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid AWG setup payload")
-			return
-		}
+	if err = decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid AWG setup payload")
+		return
 	}
 	if strings.TrimSpace(req.InterfaceName) == "" {
 		req.InterfaceName = "awg0"
@@ -144,11 +140,8 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
+	// C-01 / H-26: persist declarative SetupAWG spec BEFORE bumping generation so the agent
+	// never observes a bumped generation without the queued task.
 	spec := &fleet.AWGSetupSpec{
 		RequestID:              uuid.NewString(),
 		Mode:                   plan.Mode,
@@ -157,8 +150,8 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		InterfaceName:          plan.InterfaceName,
 		ListenPort:             plan.ListenPort,
 		SubnetPrefix:           plan.SubnetPrefix,
-		Script:                 plan.Script,
-		TargetGen:              gen,
+		I1:                     plan.I1,
+		TargetGen:              node.DesiredGeneration + 1,
 	}
 	rawSpec, err := json.Marshal(spec)
 	if err != nil {
@@ -184,6 +177,17 @@ func (s *Server) handleSetupNodeAWG(w http.ResponseWriter, r *http.Request) {
 		Key:   fleet.AWGSetupErrSettingKey(node.ID),
 		Value: "",
 	})
+	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if gen != spec.TargetGen {
+		spec.TargetGen = gen
+		if updated, mErr := json.Marshal(spec); mErr == nil {
+			_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{Key: fleet.AWGSetupSettingKey(node.ID), Value: string(updated)})
+		}
+	}
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
 		NodeID: node.ID, Severity: severityInfo, Kind: "awg_setup_queued",
 		Message: fmt.Sprintf("Node %s AWG 3.1+ (%s) setup queued (%s :%d/udp, rev %d)", node.Name, plan.Engine, plan.InterfaceName, plan.ListenPort, gen),

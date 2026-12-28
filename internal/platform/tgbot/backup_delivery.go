@@ -65,6 +65,10 @@ func (m *Manager) CheckScheduledBackup(ctx context.Context, now time.Time) bool 
 			return false
 		}
 	}
+	if cfg.BackupPassphraseErr != nil {
+		m.logWarn("scheduled telegram backup aborted: failed to decrypt backup passphrase", logger.KeyError, cfg.BackupPassphraseErr)
+		return false
+	}
 	res, err := m.exportBackupBundle(ctx, cfg.BackupPassphrase)
 	if err != nil {
 		m.logWarn("scheduled telegram backup failed", logger.KeyError, err)
@@ -74,15 +78,21 @@ func (m *Manager) CheckScheduledBackup(ctx context.Context, now time.Time) bool 
 	if len(admins) == 0 {
 		return false
 	}
-	_ = m.store.UpsertSetting(ctx, &domain.SystemSetting{
-		Key:   SettingBackupLastAt,
-		Value: now.UTC().Format(time.RFC3339),
-	})
+	delivered := false
 	for _, chatID := range admins {
 		lang := m.langForTelegramID(ctx, chatID)
-		m.deliverBackupDocument(ctx, b, chatID, lang, res, true)
+		if m.deliverBackupDocument(ctx, b, chatID, lang, res, true) {
+			delivered = true
+		}
 	}
-	return true
+	// Record last_at ONLY after at least one admin actually received the backup (M-33).
+	if delivered {
+		_ = m.store.UpsertSetting(ctx, &domain.SystemSetting{
+			Key:   SettingBackupLastAt,
+			Value: now.UTC().Format(time.RFC3339),
+		})
+	}
+	return delivered
 }
 
 func (m *Manager) sendManualBackupToChat(ctx context.Context, b *bot.Bot, chatID int64, admin *domain.User) {
@@ -91,6 +101,10 @@ func (m *Manager) sendManualBackupToChat(ctx context.Context, b *bot.Bot, chatID
 		return
 	}
 	_, cfg := m.getActive()
+	if cfg.BackupPassphraseErr != nil {
+		m.sendHTML(ctx, b, chatID, "❌ Backup passphrase cannot be decrypted (refusing plaintext export)", nil)
+		return
+	}
 	res, err := m.exportBackupBundle(ctx, cfg.BackupPassphrase)
 	if err != nil {
 		m.sendHTML(ctx, b, chatID, "❌ "+esc(err.Error()), nil)
@@ -121,7 +135,7 @@ func (m *Manager) exportBackupBundle(ctx context.Context, passphrase string) (*b
 	})
 }
 
-func (m *Manager) deliverBackupDocument(ctx context.Context, b *bot.Bot, chatID int64, lang string, res *backup.ExportResult, scheduled bool) {
+func (m *Manager) deliverBackupDocument(ctx context.Context, b *bot.Bot, chatID int64, lang string, res *backup.ExportResult, scheduled bool) bool {
 	encLabel := "plain tar.gz"
 	if res.Manifest != nil && res.Manifest.Encrypted {
 		encLabel = "AES-256-GCM encrypted"
@@ -153,7 +167,9 @@ func (m *Manager) deliverBackupDocument(ctx context.Context, b *bot.Bot, chatID 
 	if err != nil {
 		_, cfg := m.getActive()
 		m.logWarn("telegram backup upload failed", "chat_id", chatID, logger.KeyError, RedactToken(err.Error(), cfg.Token))
+		return false
 	}
+	return true
 }
 
 func backupScheduleInterval(raw string) time.Duration {

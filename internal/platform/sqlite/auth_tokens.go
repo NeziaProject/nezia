@@ -68,7 +68,7 @@ func (d *DB) RecordTOTPReplay(ctx context.Context, scopeHash, code string, expir
 	})
 }
 
-// CreateBotOTP inserts a Telegram Bot Web OTP challenge.
+// CreateBotOTP inserts a Telegram Bot Web OTP challenge after pruning expired/consumed rows (H-21).
 func (d *DB) CreateBotOTP(ctx context.Context, c *domain.BotOTPChallenge) error {
 	if c.ID == "" {
 		c.ID = uuid.NewString()
@@ -79,13 +79,18 @@ func (d *DB) CreateBotOTP(ctx context.Context, c *domain.BotOTPChallenge) error 
 	if c.Status == "" {
 		c.Status = domain.BotOTPPending
 	}
-	_, err := d.writer.ExecContext(ctx, `
-		INSERT INTO bot_otp_challenges (id, code_hash, admin_id, telegram_id, status, ip_address, user_agent, expires_at, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.CodeHash, c.AdminID, c.TelegramID, string(c.Status),
-		c.IPAddress, c.UserAgent, formatTime(c.ExpiresAt), formatTime(c.CreatedAt),
-	)
-	return mapSQLiteErr(err)
+	nowStr := formatTime(time.Now().UTC())
+	return d.withWriteTx(ctx, func(conn *sql.Conn) error {
+		_, _ = conn.ExecContext(ctx,
+			"DELETE FROM bot_otp_challenges WHERE expires_at < ? OR status IN ('consumed', 'rejected')", nowStr)
+		_, err := conn.ExecContext(ctx, `
+			INSERT INTO bot_otp_challenges (id, code_hash, admin_id, telegram_id, status, ip_address, user_agent, expires_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ID, c.CodeHash, c.AdminID, c.TelegramID, string(c.Status),
+			c.IPAddress, c.UserAgent, formatTime(c.ExpiresAt), formatTime(c.CreatedAt),
+		)
+		return mapSQLiteErr(err)
+	})
 }
 
 // GetBotOTPByID fetches a Bot OTP challenge by UUID.
@@ -115,8 +120,25 @@ func (d *DB) getBotOTPWhere(ctx context.Context, clause string, arg any) (*domai
 	return &c, nil
 }
 
-// UpdateBotOTPStatus transitions a Bot OTP challenge status.
+// UpdateBotOTPStatus transitions a Bot OTP challenge status atomically.
+// Transitioning to consumed requires status = 'approved' and unexpired challenge (H-21).
 func (d *DB) UpdateBotOTPStatus(ctx context.Context, id string, status domain.BotOTPStatus) error {
+	if status == domain.BotOTPConsumed {
+		nowStr := formatTime(time.Now().UTC())
+		res, err := d.writer.ExecContext(ctx,
+			"UPDATE bot_otp_challenges SET status = ? WHERE id = ? AND status = ? AND expires_at >= ?",
+			string(status), id, string(domain.BotOTPApproved), nowStr,
+		)
+		if err != nil {
+			return err
+		}
+		if n, rErr := res.RowsAffected(); rErr != nil {
+			return rErr
+		} else if n == 0 {
+			return domain.ErrTokenExpired
+		}
+		return nil
+	}
 	res, err := d.writer.ExecContext(ctx, "UPDATE bot_otp_challenges SET status = ? WHERE id = ?", string(status), id)
 	if err != nil {
 		return err

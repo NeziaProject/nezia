@@ -129,8 +129,11 @@ func TestS3OffSiteBackupSettingsTestUploadAndSchedule(t *testing.T) {
 	}
 	_ = json.NewDecoder(allSettingsRes.Body).Decode(&allSettings)
 	_ = allSettingsRes.Body.Close()
-	if allSettings.Settings[keyS3SecretKey] != "********" || allSettings.Settings[keyS3Passphrase] != "********" {
-		t.Fatalf("expected masked s3 secrets in /settings, got %+v", allSettings.Settings)
+	if _, leakSecret := allSettings.Settings[keyS3SecretKey]; leakSecret {
+		t.Fatalf("s3 secret key must never appear in /settings (C-01), got %+v", allSettings.Settings)
+	}
+	if _, leakPass := allSettings.Settings[keyS3Passphrase]; leakPass {
+		t.Fatalf("s3 passphrase must never appear in /settings (C-01), got %+v", allSettings.Settings)
 	}
 
 	// 2. Test connection succeeds against mock S3.

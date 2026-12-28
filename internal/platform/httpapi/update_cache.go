@@ -26,6 +26,7 @@ var (
 const (
 	defaultReleaseAPIURL   = "https://api.github.com/repos/NeziaProject/nezia/releases/latest"
 	updateCacheTTL         = time.Hour
+	updateCacheErrorTTL    = time.Minute
 	releaseNotifyInterval  = 6 * time.Hour
 	lastNotifiedReleaseKey = "last_notified_release"
 )
@@ -55,10 +56,16 @@ func newUpdateCache() *updateCache {
 
 func (u *updateCache) get(ctx context.Context, force bool) cachedRelease {
 	u.mu.Lock()
-	if !force && u.current != nil && time.Since(u.current.CheckedAt) < updateCacheTTL {
-		cp := *u.current
-		u.mu.Unlock()
-		return cp
+	if !force && u.current != nil {
+		ttl := updateCacheTTL
+		if u.current.Status != "ok" {
+			ttl = updateCacheErrorTTL
+		}
+		if time.Since(u.current.CheckedAt) < ttl {
+			cp := *u.current
+			u.mu.Unlock()
+			return cp
+		}
 	}
 	apiURL := u.apiURL
 	client := u.client

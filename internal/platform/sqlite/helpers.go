@@ -14,18 +14,22 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/domain"
 )
 
+// Fixed-width UTC RFC3339Nano format guarantees lexicographic SQLite string comparisons
+// match chronological order even when fractional seconds end in trailing zeros (H-27).
+const sqliteTimeFormat = "2006-01-02T15:04:05.000000000Z"
+
 func formatTime(t time.Time) string {
 	if t.IsZero() {
 		t = time.Now().UTC()
 	}
-	return t.UTC().Format(time.RFC3339Nano)
+	return t.UTC().Format(sqliteTimeFormat)
 }
 
 func formatTimePtr(t *time.Time) sql.NullString {
 	if t == nil || t.IsZero() {
 		return sql.NullString{}
 	}
-	return sql.NullString{String: t.UTC().Format(time.RFC3339Nano), Valid: true}
+	return sql.NullString{String: t.UTC().Format(sqliteTimeFormat), Valid: true}
 }
 
 func parseTime(s string) time.Time {

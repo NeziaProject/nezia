@@ -71,13 +71,6 @@ func RenderClientConf(p *AWGParams, clientPriv, clientPSK, clientIP string, rout
 	if p.EndpointHost == "" || p.ListenPort < 1 || p.ListenPort > 65535 || p.ServerPublicKey == "" {
 		return "", fmt.Errorf("%w: incomplete AWG server parameters", domain.ErrInvalidInput)
 	}
-	if _, err := SanitizeWGValue("PrivateKey", clientPriv); err != nil {
-		return "", err
-	}
-	if _, err := SanitizeWGValue("Address", clientIP); err != nil {
-		return "", err
-	}
-
 	mtu := p.MTU
 	if routerMode {
 		mtu = RouterDefaultMTU
@@ -90,6 +83,14 @@ func RenderClientConf(p *AWGParams, clientPriv, clientPSK, clientIP string, rout
 	}
 	if dns2 == "" {
 		dns2 = "1.0.0.1"
+	}
+
+	clientAllowed := strings.TrimSpace(p.ClientAllowedIPs)
+	if clientAllowed == "" {
+		clientAllowed = "0.0.0.0/0, ::/0"
+	}
+	if err := validateClientConfFields(clientPriv, clientIP, dns1, dns2, p.ServerPublicKey, p.EndpointHost, clientAllowed); err != nil {
+		return "", err
 	}
 
 	var b strings.Builder
@@ -114,10 +115,6 @@ func RenderClientConf(p *AWGParams, clientPriv, clientPSK, clientIP string, rout
 			return "", err
 		}
 		b.WriteString("PresharedKey = " + clientPSK + "\n")
-	}
-	clientAllowed := strings.TrimSpace(p.ClientAllowedIPs)
-	if clientAllowed == "" {
-		clientAllowed = "0.0.0.0/0, ::/0"
 	}
 	b.WriteString("AllowedIPs = " + clientAllowed + "\n")
 	b.WriteString("Endpoint = " + net.JoinHostPort(p.EndpointHost, strconv.Itoa(p.ListenPort)) + "\n")

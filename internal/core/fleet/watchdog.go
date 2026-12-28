@@ -55,7 +55,7 @@ func (s *Service) CheckOfflineNodes(ctx context.Context, now time.Time) int {
 			continue
 		}
 		n.Status = domain.NodeStatusOffline
-		if err := s.Store.UpdateNode(ctx, n); err != nil {
+		if err := s.Store.UpdateNodeStatus(ctx, n.ID, domain.NodeStatusOffline); err != nil {
 			continue
 		}
 		msg := fmt.Sprintf("Node %s is offline (no heartbeat for %s)", n.Name, silent.Round(time.Second))
@@ -159,4 +159,20 @@ func (s *Service) trackAuditScoreTransition(node *domain.Node, rawAudit json.Raw
 			Message:  fmt.Sprintf("Node %s security audit degraded: %s -> %s", node.Name, prev, score),
 		})
 	}
+}
+
+const trafficSnapshotInterval = 15 * time.Minute
+
+func (s *Service) shouldSnapshot(nodeID string, now time.Time) bool {
+	s.snapMu.Lock()
+	defer s.snapMu.Unlock()
+	if s.lastSnap == nil {
+		s.lastSnap = make(map[string]time.Time)
+	}
+	prev, ok := s.lastSnap[nodeID]
+	if ok && now.Sub(prev) < trafficSnapshotInterval && prev.UTC().Day() == now.UTC().Day() {
+		return false
+	}
+	s.lastSnap[nodeID] = now
+	return true
 }

@@ -33,16 +33,25 @@ func syncPeerRoutes(
 	for _, pfx := range want {
 		wantSet[pfx] = true
 	}
+	prevSet := make(map[netip.Prefix]bool, len(prev))
 	for _, pfx := range prev {
+		prevSet[pfx] = true
 		if wantSet[pfx] {
 			continue
 		}
 		_, _ = target.Exec(ctx, ipRouteArgs("del", pfx, iface)...)
 	}
+	added := make([]netip.Prefix, 0, len(want))
 	for _, pfx := range want {
 		if _, err := target.Exec(ctx, ipRouteArgs("replace", pfx, iface)...); err != nil {
+			for _, p := range added {
+				if !prevSet[p] {
+					_, _ = target.Exec(ctx, ipRouteArgs("del", p, iface)...)
+				}
+			}
 			return fmt.Errorf("sync kernel route %s dev %s: %w", pfx, iface, err)
 		}
+		added = append(added, pfx)
 	}
 	return nil
 }

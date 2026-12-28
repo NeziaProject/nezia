@@ -37,16 +37,21 @@ type Manager struct {
 }
 
 // EnsureCA loads or creates the internal Nezia ECDSA P-256 Root CA in Dir.
+// Fail-closed: if either ca.crt or ca.key exists (or cannot be read), it refuses to overwrite (H-28).
 func (m *Manager) EnsureCA() (cert *x509.Certificate, key *ecdsa.PrivateKey, certPEM []byte, err error) {
 	caCertPath := filepath.Join(m.Dir, "ca.crt")
 	caKeyPath := filepath.Join(m.Dir, "ca.key")
-	if cPEM, cErr := os.ReadFile(caCertPath); cErr == nil {
-		if kPEM, kErr := os.ReadFile(caKeyPath); kErr == nil {
-			c, k, pErr := parsePair(cPEM, kPEM)
-			if pErr == nil {
-				return c, k, cPEM, nil
-			}
+	cPEM, cErr := os.ReadFile(caCertPath) //nolint:gosec // controlled PKI directory
+	kPEM, kErr := os.ReadFile(caKeyPath)  //nolint:gosec // controlled PKI directory
+	if cErr == nil && kErr == nil {
+		c, k, pErr := parsePair(cPEM, kPEM)
+		if pErr != nil {
+			return nil, nil, nil, fmt.Errorf("corrupted Root CA in %s (refusing to overwrite): %w", m.Dir, pErr)
 		}
+		return c, k, cPEM, nil
+	}
+	if !errors.Is(cErr, os.ErrNotExist) || !errors.Is(kErr, os.ErrNotExist) {
+		return nil, nil, nil, fmt.Errorf("incomplete or unreadable Root CA in %s (refusing to overwrite): cert=%w key=%w", m.Dir, cErr, kErr)
 	}
 
 	if err = os.MkdirAll(m.Dir, 0o700); err != nil {
@@ -71,6 +76,7 @@ func (m *Manager) EnsureCA() (cert *x509.Certificate, key *ecdsa.PrivateKey, cer
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 		MaxPathLen:            0,
+		MaxPathLenZero:        true,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -87,13 +93,27 @@ func (m *Manager) EnsureCA() (cert *x509.Certificate, key *ecdsa.PrivateKey, cer
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
-	if writeErr := os.WriteFile(caCertPath, certPEM, 0o644); writeErr != nil {
+	if writeErr := writeFileExclusive(caCertPath, certPEM, 0o644); writeErr != nil {
 		return nil, nil, nil, writeErr
 	}
-	if writeErr := os.WriteFile(caKeyPath, keyPEM, 0o600); writeErr != nil {
+	if writeErr := writeFileExclusive(caKeyPath, keyPEM, 0o600); writeErr != nil {
+		_ = os.Remove(caCertPath)
 		return nil, nil, nil, writeErr
 	}
 	return cert, key, certPEM, nil
+}
+
+func writeFileExclusive(path string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode) //nolint:gosec // fail-closed PKI write
+	if err != nil {
+		return err
+	}
+	if _, wErr := f.Write(data); wErr != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return wErr
+	}
+	return f.Close()
 }
 
 // IssueServerCert issues a neutral TLS server certificate for the given IP/DNS SANs.

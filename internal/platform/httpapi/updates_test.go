@@ -253,13 +253,14 @@ func assertAgentUpgradeOTARoundtrip(t *testing.T, baseURL, nodeID, cpInstanceID 
 		SetupAWG *struct {
 			RequestID     string `json:"request_id"`
 			InterfaceName string `json:"interface_name"`
+			ListenPort    int    `json:"listen_port"`
 			Script        string `json:"script"`
 		} `json:"setup_awg"`
 	}
 	_ = json.NewDecoder(dsRes3.Body).Decode(&dsBody3)
 	_ = dsRes3.Body.Close()
-	if dsRes3.StatusCode != http.StatusOK || dsBody3.SetupAWG == nil || dsBody3.SetupAWG.RequestID != setupBody.RequestID || !strings.Contains(dsBody3.SetupAWG.Script, "NEZIA_AGENT_SELF_EXEC") {
-		t.Fatalf("expected setup_awg in desired-state, status=%d body=%+v", dsRes3.StatusCode, dsBody3)
+	if dsRes3.StatusCode != http.StatusOK || dsBody3.SetupAWG == nil || dsBody3.SetupAWG.RequestID != setupBody.RequestID || dsBody3.SetupAWG.InterfaceName == "" || dsBody3.SetupAWG.Script != "" {
+		t.Fatalf("expected declarative setup_awg without raw script in desired-state (C-01), status=%d body=%+v", dsRes3.StatusCode, dsBody3)
 	}
 
 	repRes := doJSON(t, http.MethodPost, baseURL+"/agent/v1/report", map[string]any{

@@ -4,19 +4,17 @@
 package runner
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -100,9 +98,18 @@ func SelfUpdate(ctx context.Context, targetVersion string, cfg *SelfUpdateConfig
 	client := c.HTTPClient
 	if client == nil {
 		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 		tr.TLSHandshakeTimeout = 15 * time.Second
 		tr.ResponseHeaderTimeout = 30 * time.Second
-		client = &http.Client{Timeout: 5 * time.Minute, Transport: tr}
+		baseHost := ""
+		if u, uErr := url.Parse(dlBase); uErr == nil {
+			baseHost = strings.ToLower(u.Hostname())
+		}
+		client = &http.Client{
+			Timeout:       5 * time.Minute,
+			Transport:     tr,
+			CheckRedirect: otaRedirectPolicy(baseHost),
+		}
 	}
 
 	ver := strings.TrimPrefix(tag, "v")
@@ -176,66 +183,4 @@ func findOTAChecksum(raw []byte, asset string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("checksum entry for %s not found", asset)
-}
-
-func extractOTABinary(archive []byte, binName string) ([]byte, error) {
-	gz, err := gzip.NewReader(bytes.NewReader(archive))
-	if err != nil {
-		return nil, fmt.Errorf("open gzip: %w", err)
-	}
-	defer func() { _ = gz.Close() }()
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read tar: %w", err)
-		}
-		if hdr.Typeflag == tar.TypeReg && filepath.Base(hdr.Name) == binName && !strings.Contains(hdr.Name, "..") {
-			return io.ReadAll(io.LimitReader(tr, maxOTABytes))
-		}
-	}
-	return nil, fmt.Errorf("binary %q not found inside archive", binName)
-}
-
-func atomicReplaceAgent(ctx context.Context, target string, binBytes []byte) error {
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".nezia-agent-ota-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, wErr := tmp.Write(binBytes); wErr != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return wErr
-	}
-	_ = tmp.Chmod(0o755)
-	_ = tmp.Close()
-
-	if out, chkErr := exec.CommandContext(ctx, tmpPath, "version").CombinedOutput(); chkErr != nil { //nolint:gosec // verified SHA-256 OTA binary
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("self-check failed: %w (%s)", chkErr, strings.TrimSpace(string(out)))
-	}
-
-	bakPath := target + ".bak"
-	hadOld := false
-	if _, statErr := os.Stat(target); statErr == nil {
-		if rErr := os.Rename(target, bakPath); rErr != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("backup existing binary: %w", rErr)
-		}
-		hadOld = true
-	}
-	if err := os.Rename(tmpPath, target); err != nil {
-		if hadOld {
-			_ = os.Rename(bakPath, target)
-		}
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("replace binary: %w", err)
-	}
-	_ = os.Remove(bakPath)
-	return nil
 }

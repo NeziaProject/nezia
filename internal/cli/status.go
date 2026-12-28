@@ -216,11 +216,15 @@ func seedLocalState(ctx context.Context, dataDir, nodeName, endpoint string, rol
 }
 
 func chownRecursive(root string, uid, gid int) error {
-	return filepath.Walk(root, func(path string, _ os.FileInfo, err error) error {
+	return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		return os.Chown(path, uid, gid)
+		// Never follow symlinks when recursively chowning state dirs (C-04).
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		return os.Lchown(p, uid, gid)
 	})
 }
 

@@ -88,7 +88,7 @@ else
     echo "==> Resolving ${BIN_NAME} release (${REPO} ${VERSION}, linux/${GOARCH})..."
     REL_JSON="$(curl --proto '=https' --tlsv1.2 -fsSL -H 'Accept: application/vnd.github+json' "$REL_URL")"
 fi
-TAG="$(printf '%s' "$REL_JSON" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+TAG="$(printf '%s' "$REL_JSON" | grep -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | head -n 1 | sed -E 's/.*"([^"]+)"/\1/')"
 if [ -z "$TAG" ]; then
     echo "ERROR: failed to resolve release tag from ${REL_URL}" >&2
     exit 1
@@ -106,7 +106,12 @@ curl --proto '=https' --tlsv1.2 -fsSL "$CHECKSUMS_URL" -o "${TMPDIR}/checksums.t
 echo "==> Verifying SHA-256 checksum (fail-closed)..."
 (
     cd "$TMPDIR"
-    awk -v f="$ASSET_NAME" '$2 == f || $2 == "*"f' checksums.txt | sha256sum -c -
+    WANT_SUM="$(awk -v f="$ASSET_NAME" '$2 == f || $2 == "*"f' checksums.txt)"
+    if [ -z "$WANT_SUM" ]; then
+        echo "ERROR: SHA-256 checksum entry for ${ASSET_NAME} not found in checksums.txt" >&2
+        exit 1
+    fi
+    printf '%s\n' "$WANT_SUM" | sha256sum -c -
 )
 
 tar -xzf "${TMPDIR}/${ASSET_NAME}" -C "$TMPDIR"

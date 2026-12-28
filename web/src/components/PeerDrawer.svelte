@@ -36,6 +36,17 @@
   let transferTgId = $state('');
   let transferNotify = $state(true);
   let busy = $state(false);
+  let loadSeq = 0;
+
+  function mergePatchedPeer(prev: PeerDetailResponse['peer'], updated: PeerDetailResponse['peer']): PeerDetailResponse['peer'] {
+    return {
+      ...prev,
+      ...updated,
+      month_rx: updated.month_rx ?? prev.month_rx,
+      month_tx: updated.month_tx ?? prev.month_tx,
+      config_stale: updated.config_stale ?? prev.config_stale,
+    };
+  }
 
   const isRu = $derived(app.lang === 'ru');
 
@@ -52,7 +63,16 @@
   });
 
   $effect(() => {
-    if (!peerId) { detail = null; shareUrl = ''; drawerTab = 'client'; transferUserId = ''; transferTgId = ''; confirmDelete = false; return; }
+    if (!peerId) {
+      loadSeq += 1;
+      detail = null;
+      shareUrl = '';
+      drawerTab = 'client';
+      transferUserId = '';
+      transferTgId = '';
+      confirmDelete = false;
+      return;
+    }
     const id = peerId;
     transferUserId = '';
     transferTgId = '';
@@ -64,13 +84,17 @@
       editDeviceType = initialDetail.peer.device_type ?? 'standard';
       editExpiresDate = toDateInput(initialDetail.peer.expires_at);
       drawerTab = initialDetail.peer.device_type === 'router' ? 'amnis' : 'client';
+    } else {
+      detail = null;
     }
     void load(id);
   });
 
   async function load(id: string): Promise<void> {
+    const seq = ++loadSeq;
     try {
       const [d, s, cfg] = await Promise.all([api.getPeer(id), api.getPeerShare(id), api.listSettings()]);
+      if (seq !== loadSeq || peerId !== id) return;
       detail = d;
       share = s;
       publicBaseUrl = (cfg.settings?.['public_base_url'] ?? '').replace(/\/+$/, '');
@@ -82,6 +106,7 @@
         drawerTab = 'amnis';
       }
     } catch (err) {
+      if (seq !== loadSeq || peerId !== id) return;
       app.toast(err instanceof ApiError ? err.message : 'Load failed', 'err');
     }
   }
@@ -121,7 +146,7 @@
     const next = detail.peer.status === 'disabled' ? 'active' : 'disabled';
     try {
       const updated = await api.patchPeer(detail.peer.id, { status: next });
-      detail = { ...detail, peer: updated };
+      detail = { ...detail, peer: mergePatchedPeer(detail.peer, updated) };
       onchanged();
       app.toast(app.t('saved'));
     } catch (err) {
@@ -141,7 +166,7 @@
         routed_cidrs: editCidrs.trim(),
         expires_at: editExpiresDate.trim(),
       });
-      detail = { ...detail, peer: updated };
+      detail = { ...detail, peer: mergePatchedPeer(detail.peer, updated) };
       editExpiresDate = toDateInput(updated.expires_at);
       onchanged();
       app.toast(app.t('saved'));
@@ -157,7 +182,7 @@
     busy = true;
     try {
       const updated = await api.patchPeer(detail.peer.id, { extend_days: days });
-      detail = { ...detail, peer: updated };
+      detail = { ...detail, peer: mergePatchedPeer(detail.peer, updated) };
       editExpiresDate = toDateInput(updated.expires_at);
       onchanged();
       app.toast(isRu ? `Продлено на +${days}д` : `Extended by +${days}d`);

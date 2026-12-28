@@ -46,10 +46,10 @@ func RenderUplinkNFT(uplinkIfaces []string) (string, error) {
 	var b strings.Builder
 	b.WriteString("table inet nezia_uplink\ndelete table inet nezia_uplink\ntable inet nezia_uplink {\n")
 	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority -5; policy accept;\n")
-	fmt.Fprintf(&b, "\t\toifname { %s } meta mark set %s accept\n", setExpr, uplinkForwardAllow)
-	fmt.Fprintf(&b, "\t\tiifname { %s } ct state established,related meta mark set %s accept\n", setExpr, uplinkForwardAllow)
 	fmt.Fprintf(&b, "\t\toifname { %s } tcp flags syn tcp option maxseg size set rt mtu\n", setExpr)
 	fmt.Fprintf(&b, "\t\tiifname { %s } tcp flags syn tcp option maxseg size set rt mtu\n", setExpr)
+	fmt.Fprintf(&b, "\t\toifname { %s } meta mark set %s accept\n", setExpr, uplinkForwardAllow)
+	fmt.Fprintf(&b, "\t\tiifname { %s } ct state established,related meta mark set %s accept\n", setExpr, uplinkForwardAllow)
 	b.WriteString("\t}\n")
 	b.WriteString("\tchain postrouting {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n")
 	fmt.Fprintf(&b, "\t\toifname { %s } masquerade\n", setExpr)

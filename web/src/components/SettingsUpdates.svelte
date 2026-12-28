@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { api, ApiError } from '../lib/api';
   import { copyText, formatRelativeTime } from '../lib/format';
   import { sseClient } from '../lib/sse';
@@ -67,10 +68,17 @@
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     void load(false);
     const unsub = sseClient.subscribe((ev) => {
-      if (ev.type === 'node.registered' || ev.type === 'node.report') {
+      if (
+        ev.type === 'node.registered' ||
+        ev.type === 'node.report' ||
+        ev.type === 'cp.upgraded' ||
+        ev.type === 'agent.upgraded' ||
+        ev.type === 'agent.upgrade_failed' ||
+        ev.type === 'update.available'
+      ) {
         void load(false, true);
       }
     });
@@ -219,6 +227,16 @@
     }
   }
 
+  function isSafeHttpsUrl(raw?: string): boolean {
+    if (!raw) return false;
+    try {
+      const parsed = new URL(raw);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }
+
   function protoBadge(status: NodeUpdateStatus['protocol_status']): { text: string; cls: string } {
     if (status === 'current') return { text: app.lang === 'ru' ? 'Актуален' : 'Current', cls: 'badge-ok' };
     if (status === 'upgrade_recommended') return { text: app.lang === 'ru' ? 'Рекоменд. обновление' : 'Upgrade', cls: 'badge-warn' };
@@ -316,8 +334,8 @@
               </button>
             {/if}
           </div>
-          {#if data.control_plane.release_url}
-            <a class="btn btn-sm" href={data.control_plane.release_url} target="_blank" rel="noreferrer">Release Notes</a>
+          {#if isSafeHttpsUrl(data.control_plane.release_url)}
+            <a class="btn btn-sm" href={data.control_plane.release_url} target="_blank" rel="noopener noreferrer">Release Notes</a>
           {/if}
         </div>
         {#if data.control_plane.upgrade_pending || cpTargetVersion}

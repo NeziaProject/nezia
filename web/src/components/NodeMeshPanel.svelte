@@ -80,6 +80,11 @@
     const id = node.id;
     if (!id || id === loadedNodeId) return;
     loadedNodeId = id;
+    policy = { mss_clamping: false, p2p_ifaces: [], bridges: [] };
+    hints = [];
+    editingACLFor = '';
+    aclDraft = [];
+    aclNewInput = '';
     void loadMesh(id);
   });
 
@@ -97,6 +102,7 @@
   async function loadMesh(nodeId: string): Promise<void> {
     try {
       const res = await api.getNodeMesh(nodeId);
+      if (nodeId !== node.id) return;
       policy = {
         mss_clamping: Boolean(res.policy?.mss_clamping),
         p2p_ifaces: [...(res.policy?.p2p_ifaces ?? [])],

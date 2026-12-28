@@ -104,7 +104,7 @@ func (d *DB) DeleteInvite(ctx context.Context, id string) error {
 // FindRedemptionByInviteUser looks up an existing redemption by (invite_id, user_id).
 func (d *DB) FindRedemptionByInviteUser(ctx context.Context, inviteID, userID string) (*domain.InviteRedemption, error) {
 	row := d.reader.QueryRowContext(ctx, `
-		SELECT r.id, r.invite_id, r.user_id, r.peer_id, r.redeemed_at,
+		SELECT r.id, r.invite_id, r.user_id, COALESCE(r.peer_id, ''), r.redeemed_at,
 		       COALESCE(NULLIF(u.username, ''), NULLIF(u.first_name, ''), r.user_id),
 		       COALESCE(p.name, '')
 		FROM invite_redemptions r
@@ -172,7 +172,7 @@ func (d *DB) ListInviteRedemptions(ctx context.Context, inviteID string, limit i
 		limit = 50
 	}
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT r.id, r.invite_id, r.user_id, r.peer_id, r.redeemed_at,
+		SELECT r.id, r.invite_id, r.user_id, COALESCE(r.peer_id, ''), r.redeemed_at,
 		       COALESCE(NULLIF(u.username, ''), NULLIF(u.first_name, ''), r.user_id),
 		       COALESCE(p.name, '')
 		FROM invite_redemptions r

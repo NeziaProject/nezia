@@ -90,6 +90,17 @@ func isValidPublicDomain(d string) bool {
 	return true
 }
 
+func isSafeSubHost(host string) bool {
+	for _, r := range host {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '.' || r == '-' || r == ':' || r == '[' || r == ']'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func domainProviderWarnings(d string) []string {
 	var warns []string
 	for _, bad := range []string{".nip.io", ".sslip.io", ".xip.io"} {

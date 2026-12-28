@@ -12,7 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -21,7 +23,10 @@ const (
 	brainRouteMk   = "0x10"   // Matches ip rule fwmark 0x10 -> table 100 (F-04)
 )
 
-var reIfaceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
+var (
+	reIfaceName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
+	reBrainMark = regexp.MustCompile(`^(0x[0-9a-fA-F]{1,8}|[1-9]\d{0,9})$`)
+)
 
 // BrainNFTConfig configures `table inet brain` for Mode B Smart Entry (F-05).
 type BrainNFTConfig struct {
@@ -54,6 +59,8 @@ func RenderBrainBaseNFT(cfg *BrainNFTConfig) (string, error) {
 	mark := strings.TrimSpace(cfg.FWMark)
 	if mark == "" {
 		mark = brainRouteMk
+	} else if v, pErr := strconv.ParseUint(mark, 0, 32); !reBrainMark.MatchString(mark) || pErr != nil || v == 0 {
+		return "", fmt.Errorf("invalid brain fwmark %q", cfg.FWMark)
 	}
 	wan := strings.TrimSpace(cfg.WANInterface)
 	if wan != "" && !reIfaceName.MatchString(wan) {
@@ -80,9 +87,9 @@ func RenderBrainBaseNFT(cfg *BrainNFTConfig) (string, error) {
 		fmt.Fprintf(&b, "flush chain inet brain %s\n", ch)
 	}
 
-	// Transparent DNS capture :53 -> embedded Go DNS :5353 (zero systemd-resolved conflict).
-	fmt.Fprintf(&b, "add rule inet brain prerouting_dns iifname { %s } udp dport 53 redirect to :%d\n", clientSet, dnsPort)
-	fmt.Fprintf(&b, "add rule inet brain prerouting_dns iifname { %s } tcp dport 53 redirect to :%d\n", clientSet, dnsPort)
+	// Transparent IPv4 DNS capture :53 -> embedded Go DNS :5353 (meta nfproto ipv4 avoids blackholing IPv6 DNS, M-22).
+	fmt.Fprintf(&b, "add rule inet brain prerouting_dns iifname { %s } meta nfproto ipv4 udp dport 53 redirect to :%d\n", clientSet, dnsPort)
+	fmt.Fprintf(&b, "add rule inet brain prerouting_dns iifname { %s } meta nfproto ipv4 tcp dport 53 redirect to :%d\n", clientSet, dnsPort)
 
 	// Mark matched VPN traffic with fwmark 0x10 (bypass_cidr always wins over vpn sets).
 	fmt.Fprintf(&b, "add rule inet brain prerouting_mark iifname { %s } ip daddr @bypass_cidr return\n", clientSet)
@@ -103,10 +110,10 @@ func RenderBrainBaseNFT(cfg *BrainNFTConfig) (string, error) {
 		fmt.Fprintf(&b, "add rule inet brain forward_mark iifname { %s } udp dport 853 drop\n", clientSet)
 	}
 
-	// Forward mark 0x4e5a (compatible with policy drop forward chains) + MSS clamping.
+	// MSS clamping BEFORE accept (H-11) + Forward mark 0x4e5a (compatible with policy drop forward chains).
+	b.WriteString("add rule inet brain forward_mark tcp flags syn tcp option maxseg size set rt mtu\n")
 	fmt.Fprintf(&b, "add rule inet brain forward_mark iifname { %s } meta mark set %s accept\n", clientSet, brainForwardMk)
 	fmt.Fprintf(&b, "add rule inet brain forward_mark oifname { %s } ct state established,related meta mark set %s accept\n", clientSet, brainForwardMk)
-	b.WriteString("add rule inet brain forward_mark tcp flags syn tcp option maxseg size set rt mtu\n")
 
 	// NAT masquerade for both Exit uplinks and direct RU WAN.
 	if len(uplinks) > 0 {
@@ -154,7 +161,7 @@ func ApplyBrainNFT(ctx context.Context, cfg *BrainNFTConfig, vpnCIDRs, bypassCID
 		}
 		applyDoc = "delete table inet brain\n" + persistDoc + RenderVPNDstRestore(savedIPs, 7200)
 	}
-	if err := execNFTScript(ctx, applyDoc); err != nil {
+	if err := execNFTScriptWithTimeout(ctx, applyDoc, 15*time.Second); err != nil {
 		if log != nil {
 			log.Warn("table inet brain nft apply failed", "error", err)
 		}

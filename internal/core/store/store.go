@@ -6,6 +6,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
@@ -58,6 +59,8 @@ type NodeStore interface {
 	GetNodeByTokenHash(ctx context.Context, tokenHash string) (*domain.Node, error)
 	ListNodes(ctx context.Context) ([]domain.Node, error)
 	UpdateNode(ctx context.Context, n *domain.Node) error
+	UpdateNodeReport(ctx context.Context, nodeID string, status domain.NodeStatus, reportedGen int64, lastAudit json.RawMessage, lastSeen time.Time) error
+	UpdateNodeStatus(ctx context.Context, nodeID string, status domain.NodeStatus) error
 	BumpNodeGeneration(ctx context.Context, nodeID string) (int64, error)
 	DeleteNode(ctx context.Context, id string) error
 

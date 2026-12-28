@@ -27,6 +27,10 @@ func (m *Manager) handleUpdate(ctx context.Context, b *bot.Bot, upd *models.Upda
 }
 
 func (m *Manager) handleMessage(ctx context.Context, b *bot.Bot, msg *models.Message) {
+	// Refuse group/channel chats so VPN secrets, OTPs, and backups can never leak outside DMs (H-30).
+	if msg.Chat.Type != "" && msg.Chat.Type != models.ChatTypePrivate {
+		return
+	}
 	user, isAdmin, err := m.ensureUser(ctx, msg.From)
 	if err != nil {
 		m.sendHTML(ctx, b, msg.Chat.ID, tr(langEN, "err_generic"), nil)
@@ -127,6 +131,9 @@ func (m *Manager) handleCallback(ctx context.Context, b *bot.Bot, cq *models.Cal
 	cb := newCBCtx(cq)
 	defer cb.ack(ctx, b)
 	if cb.chatID == 0 {
+		return
+	}
+	if cq.Message.Message != nil && cq.Message.Message.Chat.Type != "" && cq.Message.Message.Chat.Type != models.ChatTypePrivate {
 		return
 	}
 	user, isAdmin, err := m.ensureUser(ctx, &cq.From)

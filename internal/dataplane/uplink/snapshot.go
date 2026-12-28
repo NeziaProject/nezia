@@ -65,3 +65,27 @@ func (w *Watchdog) Snapshot() *agentv1.UplinksReport {
 	}
 	return rep
 }
+
+func (w *Watchdog) selectActiveLocked(pol *agentv1.UplinksPolicy) string {
+	if pol.Mode == "manual" && pol.ManualActive != "" {
+		for i := range pol.Uplinks {
+			u := &pol.Uplinks[i]
+			if u.Name == pol.ManualActive && u.Enabled {
+				if st := w.states[u.Name]; st != nil && st.healthy {
+					return u.Name
+				}
+			}
+		}
+		return ""
+	}
+	for i := range pol.Uplinks {
+		u := &pol.Uplinks[i]
+		if !u.Enabled {
+			continue
+		}
+		if st := w.states[u.Name]; st != nil && st.healthy {
+			return u.Name
+		}
+	}
+	return ""
+}

@@ -28,6 +28,7 @@ class AppState {
   userFilterQuery = $state('');
   toasts = $state<ToastItem[]>([]);
   private nextToast = 1;
+  private sseStatusUnsub: (() => void) | null = null;
 
   t(key: I18nKey): string {
     return translate(this.lang, key);
@@ -84,7 +85,8 @@ class AppState {
     this.admin = admin;
     this.needsSetup = false;
     setCsrfToken(csrf);
-    sseClient.onStatus((ok) => {
+    this.sseStatusUnsub?.();
+    this.sseStatusUnsub = sseClient.onStatus((ok) => {
       this.sseConnected = ok;
     });
     sseClient.start();
@@ -125,6 +127,8 @@ class AppState {
     } catch {
       // clear local session regardless
     }
+    this.sseStatusUnsub?.();
+    this.sseStatusUnsub = null;
     sseClient.stop();
     setCsrfToken('');
     this.admin = null;

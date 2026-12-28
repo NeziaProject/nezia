@@ -95,5 +95,9 @@ func sanitizeCertName(name string) string {
 	if sb.Len() == 0 {
 		return "server"
 	}
-	return sb.String()
+	out := sb.String()
+	if strings.EqualFold(out, "ca") {
+		return "server-ca"
+	}
+	return out
 }

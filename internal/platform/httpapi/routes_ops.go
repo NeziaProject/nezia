@@ -23,6 +23,23 @@ var sensitiveSettingKeys = map[string]bool{
 	"plugin_secret":              true,
 }
 
+// allowedOperatorSettingKeys strictly scopes GET/PUT /api/v1/settings so internal control-plane
+// keys (uplinks_policy:*, rebind_cp:*, awg_setup:*, ssh_harden:*, cp_ota_node_id, etc.) are never
+// exposed or mutated via the generic settings endpoint (C-01).
+var allowedOperatorSettingKeys = map[string]bool{
+	"telegram_bot_enabled":        true,
+	"telegram_bot_token":          true,
+	"telegram_bot_admin_ids":      true,
+	"telegram_bot_alerts_enabled": true,
+	"telegram_bot_default_lang":   true,
+	"telegram_backup_schedule":    true,
+	"telegram_backup_passphrase":  true,
+	"public_base_url":             true,
+	"update_check_enabled":        true,
+	"economy_enabled":             true,
+	"plugin_secret":               true,
+}
+
 func (s *Server) handleAnalyticsHistory(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.URL.Query().Get("days"))
 	if days <= 0 || days > 90 {
@@ -67,6 +84,9 @@ func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make(map[string]string, len(items))
 	for _, it := range items {
+		if !allowedOperatorSettingKeys[it.Key] {
+			continue
+		}
 		if it.Encrypted {
 			if it.Value != "" {
 				out[it.Key] = "********"
@@ -83,6 +103,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid settings map")
 		return
+	}
+	for k := range req {
+		if !allowedOperatorSettingKeys[k] {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("setting key %q is not editable via /api/v1/settings", k))
+			return
+		}
 	}
 	botTouched := false
 	for k, v := range req {

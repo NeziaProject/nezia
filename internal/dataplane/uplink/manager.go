@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
@@ -37,6 +38,17 @@ type Manager struct {
 	Runner   CommandRunner
 	NFTApply func(ctx context.Context, script string) error
 	Log      *slog.Logger
+
+	probeMu    sync.RWMutex
+	probeMarks map[string]uint32
+	probeSlots int
+}
+
+// ProbeMark returns the SO_MARK assigned to iface for Table = off probing (0 if unset).
+func (m *Manager) ProbeMark(iface string) uint32 {
+	m.probeMu.RLock()
+	defer m.probeMu.RUnlock()
+	return m.probeMarks[iface]
 }
 
 // NewManager creates a Manager backed by host ip/awg-quick tools.
@@ -115,12 +127,13 @@ func (m *Manager) EnsurePolicyRouting(ctx context.Context, pol *agentv1.UplinksP
 	if !pol.Enabled {
 		_, _ = m.Runner.Run(ctx, "ip", "rule", "del", "fwmark", mark+"/"+mark, "lookup", tableStr, "pref", "100")
 		_, _ = m.Runner.Run(ctx, "ip", "route", "flush", "table", tableStr)
+		m.clearProbeRouting(ctx)
 		_ = m.SyncUplinkNFT(ctx, pol)
 		return nil
 	}
 
 	rulesOut, _ := m.Runner.Run(ctx, "ip", "rule", "show")
-	if !strings.Contains(rulesOut, "lookup "+tableStr) || !strings.Contains(rulesOut, "fwmark "+mark) {
+	if !hasIPRule(rulesOut, "100", mark, tableStr) {
 		if out, err := m.Runner.Run(ctx, "ip", "rule", "add", "fwmark", mark+"/"+mark, "lookup", tableStr, "pref", "100"); err != nil {
 			return fmt.Errorf("add ip rule fwmark %s -> table %s: %w (%s)", mark, tableStr, err, out)
 		}
@@ -132,10 +145,72 @@ func (m *Manager) EnsurePolicyRouting(ctx context.Context, pol *agentv1.UplinksP
 	} else {
 		_, _ = m.Runner.Run(ctx, "ip", "route", "del", "blackhole", "default", "table", tableStr, "metric", "100")
 	}
+	m.syncProbeRouting(ctx, pol, rulesOut)
 	if err := m.SyncUplinkNFT(ctx, pol); err != nil && m.Log != nil {
 		m.Log.Warn("uplink nftables sync failed", "error", err)
 	}
 	return nil
+}
+
+func (m *Manager) syncProbeRouting(ctx context.Context, pol *agentv1.UplinksPolicy, rulesOut string) {
+	marks := make(map[string]uint32, len(pol.Uplinks))
+	prefStr := strconv.Itoa(probeRulePref)
+	slot := 0
+	for i := range pol.Uplinks {
+		u := &pol.Uplinks[i]
+		if !u.Enabled || !reUplinkIface.MatchString(strings.TrimSpace(u.Name)) {
+			continue
+		}
+		pm := probeMarkForIndex(slot)
+		pt := strconv.Itoa(probeTableForIndex(slot))
+		pmHex := fmt.Sprintf("0x%x", pm)
+		if !hasIPRule(rulesOut, prefStr, pmHex, pt) {
+			_, _ = m.Runner.Run(ctx, "ip", "rule", "add", "fwmark", pmHex, "lookup", pt, "pref", prefStr)
+		}
+		_, _ = m.Runner.Run(ctx, "ip", "route", "replace", "default", "dev", u.Name, "table", pt)
+		marks[u.Name] = pm
+		slot++
+	}
+	m.probeMu.Lock()
+	prevSlots := m.probeSlots
+	m.probeMarks = marks
+	m.probeSlots = slot
+	m.probeMu.Unlock()
+	for i := slot; i < prevSlots; i++ {
+		pmHex := fmt.Sprintf("0x%x", probeMarkForIndex(i))
+		pt := strconv.Itoa(probeTableForIndex(i))
+		_, _ = m.Runner.Run(ctx, "ip", "rule", "del", "fwmark", pmHex, "lookup", pt, "pref", prefStr)
+		_, _ = m.Runner.Run(ctx, "ip", "route", "flush", "table", pt)
+	}
+}
+
+func (m *Manager) clearProbeRouting(ctx context.Context) {
+	m.probeMu.Lock()
+	prevSlots := m.probeSlots
+	m.probeMarks = nil
+	m.probeSlots = 0
+	m.probeMu.Unlock()
+	prefStr := strconv.Itoa(probeRulePref)
+	for i := range prevSlots {
+		pmHex := fmt.Sprintf("0x%x", probeMarkForIndex(i))
+		pt := strconv.Itoa(probeTableForIndex(i))
+		_, _ = m.Runner.Run(ctx, "ip", "rule", "del", "fwmark", pmHex, "lookup", pt, "pref", prefStr)
+		_, _ = m.Runner.Run(ctx, "ip", "route", "flush", "table", pt)
+	}
+}
+
+// hasIPRule checks whether any single line of `ip rule show` matches pref, fwmark, and lookup table.
+func hasIPRule(rulesOut, pref, mark, table string) bool {
+	prefTok := pref + ":"
+	markTok := strings.ToLower(strings.TrimSpace(mark))
+	lookupTok := "lookup " + table
+	for line := range strings.SplitSeq(rulesOut, "\n") {
+		low := strings.ToLower(strings.TrimSpace(line))
+		if strings.HasPrefix(low, prefTok) && strings.Contains(low, "fwmark "+markTok) && strings.Contains(low, lookupTok) {
+			return true
+		}
+	}
+	return false
 }
 
 // SwitchActive switches the active default route in routing table 100 to activeIface (metric 10).

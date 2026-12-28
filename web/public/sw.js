@@ -1,7 +1,7 @@
 // Nezia 2.0 Progressive PWA Service Worker (ADR-0011)
 // Caches immutable static App Shell assets only; /api/* and /sub/* remain strictly NetworkOnly.
 
-const CACHE_NAME = 'nezia-shell-v3';
+const CACHE_NAME = 'nezia-shell-v4';
 const SHELL_ASSETS = [
   '/favicon.svg',
   '/favicon-32.png',
@@ -49,7 +49,8 @@ self.addEventListener('fetch', (event) => {
         (cached) =>
           cached ||
           fetch(req).then((res) => {
-            if (res.ok) {
+            const ct = (res.headers.get('content-type') || '').toLowerCase();
+            if (res.ok && !ct.includes('text/html')) {
               const copy = res.clone();
               caches.open(CACHE_NAME).then((c) => c.put(req, copy));
             }

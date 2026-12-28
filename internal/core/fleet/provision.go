@@ -129,12 +129,16 @@ func (s *Service) ProvisionPeer(ctx context.Context, in *ProvisionInput) (*Provi
 		}
 		awgParams.ClientAllowedIPs = splitCIDRs
 	}
+	// Serialize tunnel IP allocation + CreatePeer to prevent concurrent IP collisions (M-01).
+	s.provisionMu.Lock()
 	used, err := s.Store.ListUsedAllowedIPs(ctx, node.ID, ifaceName)
 	if err != nil {
+		s.provisionMu.Unlock()
 		return nil, err
 	}
 	clientIP, err := vpn.AllocateClientIP(awgParams.SubnetPrefix, used)
 	if err != nil {
+		s.provisionMu.Unlock()
 		return nil, err
 	}
 
@@ -142,18 +146,16 @@ func (s *Service) ProvisionPeer(ctx context.Context, in *ProvisionInput) (*Provi
 	if awgParams.EndpointHost != "" && awgParams.ListenPort > 0 && awgParams.ServerPublicKey != "" {
 		rawConf, err = vpn.RenderClientConf(&awgParams, kp.PrivateKey, psk, clientIP, devType == domain.DeviceRouter)
 		if err != nil {
+			s.provisionMu.Unlock()
 			return nil, err
 		}
 		vpnURI, err = vpn.BuildAmneziaVPNURI(&awgParams, rawConf, kp.PrivateKey, psk, clientIP, name)
 		if err != nil {
+			s.provisionMu.Unlock()
 			return nil, err
 		}
 	}
 
-	gen, err := s.Store.BumpNodeGeneration(ctx, node.ID)
-	if err != nil {
-		return nil, err
-	}
 	var exp *time.Time
 	if in.ExpiryDays > 0 {
 		t := time.Now().UTC().AddDate(0, 0, in.ExpiryDays)
@@ -161,28 +163,34 @@ func (s *Service) ProvisionPeer(ctx context.Context, in *ProvisionInput) (*Provi
 	}
 	protoProfile, paramsHash := vpn.NodeParamsHash(paramsRaw)
 	peer := &domain.Peer{
-		UserID:            userID,
-		NodeID:            node.ID,
-		InterfaceName:     ifaceName,
-		Protocol:          domain.ProtocolAWG,
-		ClientID:          kp.PublicKey,
-		Name:              name,
-		Status:            domain.PeerStatusProvisioning,
-		Origin:            domain.PeerOriginManaged,
-		DeviceType:        devType,
-		PublicKey:         kp.PublicKey,
-		PresharedKey:      psk,
-		AllowedIPs:        clientIP,
-		RoutedCIDRs:       routedCIDRs,
-		VPNURI:            vpnURI,
-		RawConf:           rawConf,
-		PendingGeneration: gen,
-		ProtocolProfile:   protoProfile,
-		ParamsHash:        paramsHash,
-		ExpiresAt:         exp,
+		UserID:          userID,
+		NodeID:          node.ID,
+		InterfaceName:   ifaceName,
+		Protocol:        domain.ProtocolAWG,
+		ClientID:        kp.PublicKey,
+		Name:            name,
+		Status:          domain.PeerStatusProvisioning,
+		Origin:          domain.PeerOriginManaged,
+		DeviceType:      devType,
+		PublicKey:       kp.PublicKey,
+		PresharedKey:    psk,
+		AllowedIPs:      clientIP,
+		RoutedCIDRs:     routedCIDRs,
+		VPNURI:          vpnURI,
+		RawConf:         rawConf,
+		ProtocolProfile: protoProfile,
+		ParamsHash:      paramsHash,
+		ExpiresAt:       exp,
 	}
 	if err := s.Store.CreatePeer(ctx, peer); err != nil {
+		s.provisionMu.Unlock()
 		return nil, err
+	}
+	s.provisionMu.Unlock()
+
+	if gen, bErr := s.Store.BumpNodeGeneration(ctx, node.ID); bErr == nil {
+		peer.PendingGeneration = gen
+		_ = s.Store.UpdatePeer(ctx, peer)
 	}
 
 	contour := strings.TrimSpace(in.Contour)

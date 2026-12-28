@@ -16,7 +16,6 @@
   let challengeId = $state('');
   let otpCode = $state('');
   let botUsername = $state('');
-  let otpStatus = $state('');
 
   const themeIcon = $derived<IconName>(
     app.theme === 'dark' ? 'moon' : app.theme === 'light' ? 'sun' : 'auto'
@@ -28,26 +27,39 @@
   }
 
   $effect(() => {
-    if (!challengeId || otpStatus === 'rejected' || otpStatus === 'expired') return;
     const id = challengeId;
     const code = otpCode;
+    if (!id) return;
+    let active = true;
+    let inFlight = false;
     const timer = setInterval(async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
       try {
         const st = await api.botOtpStatus(id);
-        otpStatus = st.status;
+        if (!active) return;
         if (st.status === 'approved') {
+          active = false;
           clearInterval(timer);
           const res = await api.botOtpExchange(id, code);
           app.setAuthenticated(res.admin, res.csrf_token);
         } else if (st.status === 'rejected' || st.status === 'expired') {
+          active = false;
           clearInterval(timer);
+          challengeId = '';
+          otpCode = '';
           error = st.status === 'rejected' ? 'Login rejected in Telegram' : 'OTP expired';
         }
       } catch {
         // retry on next tick
+      } finally {
+        inFlight = false;
       }
     }, 2000);
-    return () => clearInterval(timer);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   });
 
   async function loginPassword(e: SubmitEvent): Promise<void> {
@@ -73,7 +85,6 @@
       challengeId = res.challenge_id;
       otpCode = res.code;
       botUsername = res.bot_username ?? '';
-      otpStatus = 'pending';
     } catch (err) {
       error = err instanceof ApiError ? err.message : 'OTP unavailable';
     } finally {

@@ -43,11 +43,24 @@ func (s *Service) PreAllowMTLSIP(rawIP string, ttl time.Duration) {
 	s.stateMu.Unlock()
 }
 
+// SetMTLSAddr safely updates MTLSAddr under stateMu (M-28).
+func (s *Service) SetMTLSAddr(addr string) {
+	s.stateMu.Lock()
+	s.MTLSAddr = addr
+	s.stateMu.Unlock()
+}
+
+func (s *Service) getMTLSAddr() string {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	return s.MTLSAddr
+}
+
 // CurrentMTLSFirewall returns the active mTLS firewall policy preview for the Control Plane node (F-01).
 func (s *Service) CurrentMTLSFirewall(ctx context.Context) *MTLSFirewallPolicy {
 	cpNodeID := s.settingValue(ctx, SettingCPOTANodeID)
 	if cpNodeID == "" {
-		port, nonLoopback := parseNonLoopbackMTLSPort(s.MTLSAddr)
+		port, nonLoopback := parseNonLoopbackMTLSPort(s.getMTLSAddr())
 		if !nonLoopback || port <= 0 {
 			return nil
 		}
@@ -63,7 +76,7 @@ func (s *Service) CurrentMTLSFirewall(ctx context.Context) *MTLSFirewallPolicy {
 // buildMTLSFirewall builds the source-IP allowlist for the Control Plane host when MTLSAddr
 // is bound to a non-loopback address. Remote nodes never receive this field.
 func (s *Service) buildMTLSFirewall(ctx context.Context, node *domain.Node) *MTLSFirewallPolicy {
-	port, nonLoopback := parseNonLoopbackMTLSPort(s.MTLSAddr)
+	port, nonLoopback := parseNonLoopbackMTLSPort(s.getMTLSAddr())
 	if !nonLoopback || port <= 0 {
 		return nil
 	}
@@ -89,8 +102,11 @@ func (s *Service) collectMTLSAllowedIPs(ctx context.Context, excludeNodeID strin
 			seen[ip] = true
 			return
 		}
-		// Best-effort resolve DNS endpoints stored on remote nodes.
-		if ips, err := net.DefaultResolver.LookupIPAddr(ctx, h); err == nil {
+		// Best-effort resolve DNS endpoints stored on remote nodes with bounded 2s timeout.
+		dnsCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		ips, err := net.DefaultResolver.LookupIPAddr(dnsCtx, h)
+		cancel()
+		if err == nil {
 			for _, ip := range ips {
 				if a, aErr := netip.ParseAddr(ip.IP.String()); aErr == nil {
 					seen[a.Unmap().String()] = true

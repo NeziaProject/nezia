@@ -36,18 +36,29 @@ func (s *DNSServer) udpLoop(conn *net.UDPConn, stopCh <-chan struct{}) {
 	}
 }
 
+const maxConcurrentTCPDNS = 64
+
 func (s *DNSServer) tcpLoop(ln *net.TCPListener, stopCh <-chan struct{}) {
+	sem := make(chan struct{}, maxConcurrentTCPDNS)
 	for {
 		conn, err := ln.AcceptTCP()
 		if err != nil {
 			select {
 			case <-stopCh:
 				return
-			default:
+			case <-time.After(50 * time.Millisecond):
 				continue
 			}
 		}
-		go s.handleTCPConn(conn)
+		select {
+		case sem <- struct{}{}:
+			go func(c *net.TCPConn) {
+				defer func() { <-sem }()
+				s.handleTCPConn(c)
+			}(conn)
+		default:
+			_ = conn.Close()
+		}
 	}
 }
 
@@ -66,7 +77,7 @@ func (s *DNSServer) handleTCPConn(conn *net.TCPConn) {
 	if _, err := io.ReadFull(conn, q); err != nil {
 		return
 	}
-	resp, err := s.HandleQuery(context.Background(), q)
+	resp, err := s.handleQuery(context.Background(), q, "tcp")
 	if err != nil || len(resp) == 0 || len(resp) > maxDNSRespSize {
 		return
 	}

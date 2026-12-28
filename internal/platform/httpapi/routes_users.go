@@ -10,6 +10,7 @@ import (
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
+	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
@@ -131,9 +132,21 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	// Collect affected nodes before cascade-deleting peers so agents prune revoked keys promptly (H-26).
+	affectedNodes := make(map[string]bool)
+	if peers, _, err := s.store.ListPeers(r.Context(), &store.PeerFilter{UserID: id, Limit: -1}); err == nil {
+		for i := range peers {
+			if peers[i].NodeID != "" {
+				affectedNodes[peers[i].NodeID] = true
+			}
+		}
+	}
 	if err := s.store.DeleteUser(r.Context(), id); err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	for nodeID := range affectedNodes {
+		_, _ = s.store.BumpNodeGeneration(r.Context(), nodeID)
 	}
 	_ = s.store.InsertAuditLog(r.Context(), &domain.AuditLog{
 		ActorID:  actorFrom(r.Context()).AdminID,

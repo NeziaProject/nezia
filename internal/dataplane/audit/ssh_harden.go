@@ -85,7 +85,9 @@ func ApplySSHHardening(ctx context.Context, spec *agentv1.SSHHardenSpec, hooks *
 		}
 		if spec.SSHPort > 0 {
 			if h.DropInPath == defaultSSHDropInPath {
-				_ = syncSSHSocketUnit(ctx, spec.SSHPort)
+				if sockErr := syncSSHSocketUnit(ctx, spec.SSHPort); sockErr != nil {
+					return "", fmt.Errorf("sync ssh.socket port %d: %w", spec.SSHPort, sockErr)
+				}
 			}
 			changes = append(changes, "port:"+strconv.Itoa(spec.SSHPort))
 			syncFail2banSSHPort(ctx, h.Fail2banJailPath, spec.SSHPort)
@@ -156,17 +158,30 @@ func applySSHDDropIn(ctx context.Context, spec *agentv1.SSHHardenSpec, h SSHHard
 	prev, prevErr := os.ReadFile(h.DropInPath)
 	hadPrev := prevErr == nil
 
+	// Merge with existing drop-in settings so changing only port preserves PasswordAuthentication no and vice versa (H-15).
+	disablePass := spec.DisablePasswordAuth
+	sshPort := spec.SSHPort
+	if hadPrev {
+		prevPassOff, prevPort := parseExistingDropIn(string(prev))
+		if !disablePass && prevPassOff {
+			disablePass = true
+		}
+		if sshPort == 0 && prevPort > 0 {
+			sshPort = prevPort
+		}
+	}
+
 	var doc strings.Builder
 	doc.WriteString("# Managed by Nezia Zero-SSH Hardening\n")
-	if spec.DisablePasswordAuth {
+	if disablePass {
 		doc.WriteString("PasswordAuthentication no\n")
 		doc.WriteString("KbdInteractiveAuthentication no\n")
 		doc.WriteString("ChallengeResponseAuthentication no\n")
 		doc.WriteString("PubkeyAuthentication yes\n")
 		doc.WriteString("PermitRootLogin prohibit-password\n")
 	}
-	if spec.SSHPort > 0 {
-		fmt.Fprintf(&doc, "Port %d\n", spec.SSHPort)
+	if sshPort > 0 {
+		fmt.Fprintf(&doc, "Port %d\n", sshPort)
 	}
 
 	if err := os.WriteFile(h.DropInPath, []byte(doc.String()), 0o644); err != nil {

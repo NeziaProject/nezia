@@ -99,13 +99,15 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 	b.WriteString("\t\tct state invalid drop\n")
 	b.WriteString("\t\tip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n")
 	b.WriteString("\t\tip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n")
+	if untrusted := sanitizeNFTIfaces(cfg.UntrustedVPNIfaces); len(untrusted) > 0 {
+		// H-09: drop untrusted/backbone VPN interfaces BEFORE mTLS allow-mark and blanket awg* accept.
+		fmt.Fprintf(&b, "\t\tiifname { %s } drop\n", quoteNFTList(untrusted))
+	}
 	if cfg.HasMTLS {
 		fmt.Fprintf(&b, "\t\tmeta mark %s accept\n", mtlsAllowMark)
 	}
-	if untrusted := sanitizeNFTIfaces(cfg.UntrustedVPNIfaces); len(untrusted) > 0 {
-		fmt.Fprintf(&b, "\t\tiifname { %s } drop\n", quoteNFTList(untrusted))
-	}
-	b.WriteString("\t\tiifname { \"awg*\", \"wg*\" } accept\n")
+	b.WriteString("\t\tiifname \"awg*\" accept\n")
+	b.WriteString("\t\tiifname \"wg*\" accept\n")
 	fmt.Fprintf(&b, "\t\ttcp dport { %s } accept\n", joinIntPorts(sshPorts))
 	if len(udpPorts) > 0 {
 		fmt.Fprintf(&b, "\t\tudp dport { %s } accept\n", joinIntPorts(udpPorts))
@@ -122,7 +124,8 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 	b.WriteString("\t\tct state invalid drop\n")
 	b.WriteString("\t\tmeta mark 0x4e5a accept\n")
 	if wan := sanitizeNFTIface(cfg.WANInterface); wan != "" {
-		fmt.Fprintf(&b, "\t\tiifname { \"awg*\", \"wg*\" } oifname %q accept\n", wan)
+		fmt.Fprintf(&b, "\t\tiifname \"awg*\" oifname %q accept\n", wan)
+		fmt.Fprintf(&b, "\t\tiifname \"wg*\" oifname %q accept\n", wan)
 	}
 	b.WriteString("\t}\n}\n")
 	return b.String(), nil
@@ -172,7 +175,7 @@ Wants=network-pre.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/sh -c 'for f in /etc/nftables.d/nezia-*.nft; do [ -f "$f" ] && /usr/sbin/nft -f "$f"; done'
+ExecStart=/bin/sh -c 'set -e; for f in /etc/nftables.d/nezia-*.nft; do [ -f "$f" ] && /usr/sbin/nft -f "$f"; done'
 
 [Install]
 WantedBy=multi-user.target

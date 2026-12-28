@@ -40,7 +40,10 @@ func (e *Engine) Plan(ctx context.Context, bp *Blueprint) (*PlanResult, error) {
 		}
 	}
 
-	nodesByName := e.loadNodeMap(ctx)
+	nodesByName, err := e.loadNodeMap(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
 	for i := range bp.Nodes {
 		nb := &bp.Nodes[i]
 		n, ok := nodesByName[strings.ToLower(strings.TrimSpace(nb.Name))]
@@ -57,6 +60,10 @@ func (e *Engine) Plan(ctx context.Context, bp *Blueprint) (*PlanResult, error) {
 		target := lb.From + " -> " + lb.To
 		if !okFrom || !okTo {
 			add("warn", target, "link", "both source and target nodes must be enrolled first")
+			continue
+		}
+		if fromNode.ID == toNode.ID {
+			add("warn", target, "link", "self-link is not allowed (source and target node are identical)")
 			continue
 		}
 		pol := e.Fleet.GetUplinksPolicy(ctx, fromNode.ID)
@@ -91,7 +98,11 @@ func (e *Engine) planNode(ctx context.Context, n *domain.Node, nb *NodeBlueprint
 			add("update", n.Name, "hardening", "enable D-47 baseline hardening")
 		}
 	}
-	ifaces, _ := e.Store.ListNodeInterfaces(ctx, n.ID)
+	ifaces, ifErr := e.Store.ListNodeInterfaces(ctx, n.ID)
+	if ifErr != nil {
+		add("warn", n.Name, "interface", "failed to inspect node interfaces: "+ifErr.Error())
+		return
+	}
 	ifaceByName := make(map[string]*domain.NodeInterface, len(ifaces))
 	for i := range ifaces {
 		ifaceByName[ifaces[i].Name] = &ifaces[i]
@@ -108,7 +119,11 @@ func (e *Engine) planNode(ctx context.Context, n *domain.Node, nb *NodeBlueprint
 			changed = true
 		}
 		if len(ib.StealthACL) > 0 {
-			wantACL, _ := fleet.NormalizeAllowedSources(ib.StealthACL)
+			wantACL, aclErr := fleet.NormalizeAllowedSources(ib.StealthACL)
+			if aclErr != nil {
+				add("warn", tgt, "interface", "invalid stealth_acl: "+aclErr.Error())
+				continue
+			}
 			if !slices.Equal(cur.AllowedSources, wantACL) {
 				changed = true
 			}

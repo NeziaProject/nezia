@@ -19,6 +19,8 @@ var reservedWGKeys = map[string]bool{
 	"privatekey": true, "publickey": true, "presharedkey": true,
 	"address": true, "dns": true, "mtu": true, "allowedips": true,
 	"endpoint": true, "listenport": true, "persistentkeepalive": true,
+	"preup": true, "postup": true, "predown": true, "postdown": true,
+	"table": true, "saveconfig": true, "fwmark": true,
 }
 
 // ProtocolStandard describes the target VPN protocol baseline and minimum dataplane versions.
@@ -71,6 +73,23 @@ func SanitizeExtraParams(in map[string]string) (map[string]string, error) {
 		out[key] = clean
 	}
 	return out, nil
+}
+
+func validateClientConfFields(clientPriv, clientIP, dns1, dns2, serverPub, endpointHost, allowedIPs string) error {
+	for _, kv := range [][2]string{
+		{"PrivateKey", clientPriv},
+		{"Address", clientIP},
+		{"DNS", dns1},
+		{"DNS", dns2},
+		{"PublicKey", serverPub},
+		{"Endpoint", endpointHost},
+		{"AllowedIPs", allowedIPs},
+	} {
+		if _, err := SanitizeWGValue(kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func orderedAWGParams(p *AWGParams) ([][2]string, error) {

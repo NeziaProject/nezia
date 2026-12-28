@@ -141,8 +141,15 @@ func (s *Server) handleApplyDomain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updateURL := req.UpdatePublicURL == nil || *req.UpdatePublicURL
-	if updateURL && dom != "" {
-		_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{Key: "public_base_url", Value: "https://" + dom})
+	if updateURL {
+		if dom != "" {
+			_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{Key: "public_base_url", Value: "https://" + dom})
+		} else if s.cfg.PublicDomain != "" {
+			if cur, gErr := s.store.GetSetting(ctx, "public_base_url"); gErr == nil && cur != nil &&
+				strings.EqualFold(strings.TrimRight(strings.TrimSpace(cur.Value), "/"), "https://"+s.cfg.PublicDomain) {
+				_ = s.store.UpsertSetting(ctx, &domain.SystemSetting{Key: "public_base_url", Value: ""})
+			}
+		}
 	}
 	_ = s.store.InsertAuditLog(ctx, &domain.AuditLog{
 		ActorID:  actorFrom(ctx).AdminID,

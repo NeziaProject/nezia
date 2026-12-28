@@ -20,8 +20,8 @@ func (d *DB) AddPeerMonthlyTraffic(ctx context.Context, peerID, month string, de
 		INSERT INTO peer_traffic_monthly (peer_id, month, rx_bytes, tx_bytes, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(peer_id, month) DO UPDATE SET
-			rx_bytes = rx_bytes + excluded.rx_bytes,
-			tx_bytes = tx_bytes + excluded.tx_bytes,
+			rx_bytes = CASE WHEN 9223372036854775807 - rx_bytes < excluded.rx_bytes THEN 9223372036854775807 ELSE rx_bytes + excluded.rx_bytes END,
+			tx_bytes = CASE WHEN 9223372036854775807 - tx_bytes < excluded.tx_bytes THEN 9223372036854775807 ELSE tx_bytes + excluded.tx_bytes END,
 			updated_at = excluded.updated_at`,
 		peerID, month, max(deltaRx, 0), max(deltaTx, 0), now,
 	)
@@ -56,7 +56,7 @@ func (d *DB) ListPeerMonthlyTraffic(ctx context.Context, month string) (map[stri
 // ListUserMonthlyTraffic aggregates peer count and monthly RX/TX bytes per user ID for YYYY-MM.
 func (d *DB) ListUserMonthlyTraffic(ctx context.Context, month string) (map[string]domain.TrafficTotals, error) {
 	rows, err := d.reader.QueryContext(ctx, `
-		SELECT p.user_id, COUNT(p.id), COALESCE(SUM(m.rx_bytes), 0), COALESCE(SUM(m.tx_bytes), 0)
+		SELECT p.user_id, COUNT(p.id), CAST(COALESCE(SUM(m.rx_bytes), 0) AS INTEGER), CAST(COALESCE(SUM(m.tx_bytes), 0) AS INTEGER)
 		FROM peers p
 		LEFT JOIN peer_traffic_monthly m ON m.peer_id = p.id AND m.month = ?
 		WHERE p.device_type != 'infra'

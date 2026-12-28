@@ -43,6 +43,7 @@ type APIClient struct {
 }
 
 // DefaultContextPath returns ~/.config/nezia/context.yaml (or $NEZIA_CONTEXT_PATH).
+// Never falls back to world-readable /tmp to avoid exposing tokens on shared hosts (H-29).
 func DefaultContextPath() string {
 	if p := strings.TrimSpace(os.Getenv("NEZIA_CONTEXT_PATH")); p != "" {
 		return p
@@ -50,13 +51,16 @@ func DefaultContextPath() string {
 	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
 		return filepath.Join(dir, "nezia", "context.yaml")
 	}
-	return filepath.Join(os.TempDir(), "nezia-context.yaml")
+	return ""
 }
 
 // LoadCLIContext reads a saved context.yaml file if present.
 func LoadCLIContext(path string) (*ClientContext, error) {
 	if strings.TrimSpace(path) == "" {
 		path = DefaultContextPath()
+	}
+	if strings.TrimSpace(path) == "" {
+		return nil, os.ErrNotExist
 	}
 	raw, err := os.ReadFile(path) //nolint:gosec // operator CLI config path
 	if err != nil {
@@ -75,6 +79,9 @@ func LoadCLIContext(path string) (*ClientContext, error) {
 func SaveCLIContext(path string, c *ClientContext) error {
 	if strings.TrimSpace(path) == "" {
 		path = DefaultContextPath()
+	}
+	if strings.TrimSpace(path) == "" {
+		return errors.New("cannot determine CLI config path: set HOME or NEZIA_CONTEXT_PATH")
 	}
 	cp := *c
 	cp.URL = strings.TrimRight(strings.TrimSpace(cp.URL), "/")
@@ -107,7 +114,8 @@ func ResolveAPIClient(urlOverride, tokenOverride, contextPath string) (*APIClien
 	if strings.TrimSpace(tokenOverride) != "" {
 		resolved.Token = strings.TrimSpace(tokenOverride)
 	}
-	// Local Control Plane fallback: read /etc/nezia/serve.env when running directly on the CP host.
+	// Local Control Plane fallback: read /etc/nezia/serve.env ONLY when targeting loopback
+	// so the host's local NEZIA_SERVICE_TOKEN is never sent to an external URL (H-29).
 	if resolved.URL == "" || resolved.Token == "" {
 		vals, _ := readKeyValFile(defaultServeEnvPath)
 		if resolved.URL == "" {
@@ -115,7 +123,7 @@ func ResolveAPIClient(urlOverride, tokenOverride, contextPath string) (*APIClien
 				resolved.URL = "http://" + lb
 			}
 		}
-		if resolved.Token == "" {
+		if resolved.Token == "" && isLoopbackAPIURL(resolved.URL) {
 			resolved.Token = strings.TrimSpace(vals["NEZIA_SERVICE_TOKEN"])
 		}
 	}
@@ -157,8 +165,9 @@ func NewAPIClient(c *ClientContext) (*APIClient, error) {
 		BaseURL: u.String(),
 		Token:   strings.TrimSpace(c.Token),
 		HTTP: &http.Client{
-			Timeout:   30 * time.Second,
-			Transport: &http.Transport{TLSClientConfig: tlsCfg},
+			Timeout:       30 * time.Second,
+			Transport:     &http.Transport{TLSClientConfig: tlsCfg},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}, nil
 }

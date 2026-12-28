@@ -54,15 +54,19 @@ func (n *NFTInjector) InjectIPs(ctx context.Context, ips []string, ttl time.Dura
 	refreshThreshold := effTTL / minRefreshLeadRatio
 
 	toAdd := make([]string, 0, len(ips))
+	toRefresh := make([]string, 0, len(ips))
 	n.mu.Lock()
 	for _, raw := range ips {
 		addr, err := netip.ParseAddr(strings.TrimSpace(raw))
-		if err != nil || !addr.Is4() {
+		if err != nil || !isSafeVPNDstIP(addr) {
 			continue
 		}
 		ip := addr.String()
-		if exp, ok := n.injectedUntil[ip]; ok && exp.Sub(now) > refreshThreshold {
-			continue
+		if exp, ok := n.injectedUntil[ip]; ok {
+			if exp.Sub(now) > refreshThreshold {
+				continue
+			}
+			toRefresh = append(toRefresh, ip)
 		}
 		toAdd = append(toAdd, ip)
 	}
@@ -77,8 +81,23 @@ func (n *NFTInjector) InjectIPs(ctx context.Context, ips []string, ttl time.Dura
 	for i, ip := range toAdd {
 		elems[i] = fmt.Sprintf("%s timeout %ds", ip, timeoutSec)
 	}
-	script := fmt.Sprintf("add element inet brain vpn_dst { %s }\n", strings.Join(elems, ", "))
-	if err := n.execFn(ctx, script); err != nil {
+	addStmt := fmt.Sprintf("add element inet brain vpn_dst { %s }\n", strings.Join(elems, ", "))
+	// On Linux kernels < 6.11 `add element` does not reset an existing element's timeout (H-13).
+	// Use atomic `destroy` + `add` when refreshing (nft >= 1.0.7), falling back to best-effort delete + add.
+	var err error
+	if len(toRefresh) > 0 {
+		destroyStmt := fmt.Sprintf("destroy element inet brain vpn_dst { %s }\n", strings.Join(toRefresh, ", "))
+		err = n.execFn(ctx, destroyStmt+addStmt)
+		if err != nil {
+			for _, ip := range toRefresh {
+				_ = n.execFn(ctx, fmt.Sprintf("delete element inet brain vpn_dst { %s }\n", ip))
+			}
+			err = n.execFn(ctx, addStmt)
+		}
+	} else {
+		err = n.execFn(ctx, addStmt)
+	}
+	if err != nil {
 		return err
 	}
 
@@ -207,8 +226,17 @@ func listKernelVPNDst(ctx context.Context) ([]byte, error) {
 	return exec.CommandContext(cctx, "nft", "-j", "list", "set", "inet", "brain", "vpn_dst").Output()
 }
 
+func isSafeVPNDstIP(addr netip.Addr) bool {
+	a := addr.Unmap()
+	return a.Is4() && !a.IsLoopback() && !a.IsPrivate() && !a.IsLinkLocalUnicast() && !a.IsLinkLocalMulticast() && !a.IsUnspecified() && !a.IsMulticast()
+}
+
 func execNFTScript(ctx context.Context, script string) error {
-	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	return execNFTScriptWithTimeout(ctx, script, 5*time.Second)
+}
+
+func execNFTScriptWithTimeout(ctx context.Context, script string, timeout time.Duration) error {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "nft", "-f", "-")
 	cmd.Stdin = strings.NewReader(script)

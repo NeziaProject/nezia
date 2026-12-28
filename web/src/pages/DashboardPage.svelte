@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import ClientAppsModal from '../components/ClientAppsModal.svelte';
   import CreatePeerModal from '../components/CreatePeerModal.svelte';
   import HelpTip from '../components/HelpTip.svelte';
@@ -128,7 +129,7 @@
     }
   }
 
-  $effect(() => {
+  onMount(() => {
     void loadAll();
     const unsub = sseClient.subscribe(() => {
       void loadAll(true);

@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -212,26 +213,33 @@ func openState(ctx context.Context, dataDir string) (*sqlite.DB, *auth.Sealer, e
 }
 
 func loadOrCreateMasterKey(path string) ([]byte, error) {
-	if raw, err := os.ReadFile(path); err == nil {
+	raw, err := os.ReadFile(path) //nolint:gosec // operator-configured dataDir/master.key
+	if err == nil {
 		key, decErr := base64.RawStdEncoding.DecodeString(strings.TrimSpace(string(raw)))
-		if decErr == nil && len(key) == auth.MasterKeySize {
-			return key, nil
+		if decErr != nil || len(key) != auth.MasterKeySize {
+			return nil, fmt.Errorf("corrupted master key at %s (refusing to overwrite)", path)
 		}
+		return key, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read master key %s (refusing to overwrite): %w", path, err)
 	}
 	key, err := auth.GenerateMasterKey()
 	if err != nil {
 		return nil, err
 	}
-	enc := base64.RawStdEncoding.EncodeToString(key) + "\n"
-	if err := os.WriteFile(path, []byte(enc), 0o600); err != nil {
-		return nil, fmt.Errorf("write master key: %w", err)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // fail-closed atomic creation
+	if err != nil {
+		return nil, fmt.Errorf("create master key %s: %w", path, err)
 	}
-	return key, nil
-}
-
-func envOr(k, def string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-		return v
+	if _, wErr := f.WriteString(base64.RawStdEncoding.EncodeToString(key) + "\n"); wErr != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return nil, fmt.Errorf("write master key: %w", wErr)
 	}
-	return def
+	if sErr := f.Sync(); sErr != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("sync master key: %w", sErr)
+	}
+	return key, f.Close()
 }

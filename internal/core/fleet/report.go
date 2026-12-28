@@ -34,8 +34,10 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 	now := time.Now().UTC()
 	wasOffline := node.Status == domain.NodeStatusOffline
 	node.LastSeenAt = &now
-	if rep.ReconciledGeneration > node.ReportedGeneration {
-		node.ReportedGeneration = rep.ReconciledGeneration
+	// Clamp ReconciledGeneration to DesiredGeneration so a buggy/malicious report cannot fast-forward to MaxInt64 (M-02).
+	clampedGen := min(rep.ReconciledGeneration, node.DesiredGeneration)
+	if clampedGen > node.ReportedGeneration {
+		node.ReportedGeneration = clampedGen
 	}
 	if len(rep.Audit) > 0 {
 		node.LastAudit = rep.Audit
@@ -53,7 +55,7 @@ func (s *Service) HandleReport(ctx context.Context, node *domain.Node, rep *Repo
 			Message:  fmt.Sprintf("Node %s recovered online", node.Name),
 		})
 	}
-	if err := s.Store.UpdateNode(ctx, node); err != nil {
+	if err := s.Store.UpdateNodeReport(ctx, node.ID, node.Status, node.ReportedGeneration, rep.Audit, now); err != nil {
 		return err
 	}
 	s.syncCPOTAFromReport(ctx, node, rep.CPInstanceID)
@@ -116,7 +118,7 @@ func (s *Service) ingestProvisioningResults(ctx context.Context, node *domain.No
 				s.recordAgentUpgradeFailure(ctx, node, detail)
 			}
 			if strings.HasPrefix(detail, "cp self-update:") {
-				s.recordCPUpgradeFailure(ctx, detail)
+				s.recordCPUpgradeFailure(ctx, node, detail)
 			}
 			if strings.HasPrefix(detail, "ssh-harden:") {
 				s.clearFinishedSSHHarden(ctx, node, true)
@@ -177,27 +179,11 @@ func (s *Service) ingestPeerTraffic(ctx context.Context, node *domain.Node, samp
 	return totalRx, totalTx, activePeers
 }
 
-const trafficSnapshotInterval = 15 * time.Minute
-
-func (s *Service) shouldSnapshot(nodeID string, now time.Time) bool {
-	s.snapMu.Lock()
-	defer s.snapMu.Unlock()
-	if s.lastSnap == nil {
-		s.lastSnap = make(map[string]time.Time)
-	}
-	prev, ok := s.lastSnap[nodeID]
-	if ok && now.Sub(prev) < trafficSnapshotInterval && prev.UTC().Day() == now.UTC().Day() {
-		return false
-	}
-	s.lastSnap[nodeID] = now
-	return true
-}
-
 func (s *Service) activateProvisionedPeers(ctx context.Context, node *domain.Node) {
 	peers, _, err := s.Store.ListPeers(ctx, &store.PeerFilter{
 		NodeID: node.ID,
 		Status: domain.PeerStatusProvisioning,
-		Limit:  500,
+		Limit:  -1,
 	})
 	if err != nil {
 		return

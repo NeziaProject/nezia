@@ -50,9 +50,14 @@ func (s *Server) loadS3Settings(ctx context.Context) (s3RuntimeSettings, s3Setti
 			return ""
 		}
 		if st.Encrypted && s.sealer != nil {
-			if plain, oErr := s.sealer.Open(st.Value); oErr == nil {
-				return plain
+			plain, oErr := s.sealer.Open(st.Value)
+			if oErr != nil {
+				if s.log != nil {
+					s.log.Warn("failed to decrypt sealed S3 setting", "key", k, "error", oErr)
+				}
+				return ""
 			}
+			return plain
 		}
 		return st.Value
 	}
@@ -63,9 +68,12 @@ func (s *Server) loadS3Settings(ctx context.Context) (s3RuntimeSettings, s3Setti
 	if schedule == "" {
 		schedule = "off"
 	}
-	keep, _ := strconv.Atoi(get(keyS3KeepLast))
-	if keep <= 0 {
-		keep = backup.DefaultKeepCount
+	keepRaw := get(keyS3KeepLast)
+	keep := backup.DefaultKeepCount
+	if keepRaw != "" {
+		if parsed, err := strconv.Atoi(keepRaw); err == nil && parsed >= 0 {
+			keep = parsed
+		}
 	}
 	region := get(keyS3Region)
 	if region == "" {
@@ -144,6 +152,9 @@ func (s *Server) checkScheduledS3Backup(ctx context.Context, now time.Time) bool
 }
 
 func (s *Server) executeS3BackupUpload(ctx context.Context, scheduled bool) (*s3UploadResult, error) {
+	s.s3Mu.Lock()
+	defer s.s3Mu.Unlock()
+
 	rt, _ := s.loadS3Settings(ctx)
 	cli, err := backup.NewS3Client(&rt.clientCfg)
 	if err != nil {

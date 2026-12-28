@@ -51,6 +51,11 @@ func atomicReplaceWithRollback(ctx context.Context, target string, binBytes []by
 		_ = os.Remove(tmpPath)
 		return wErr
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
 	_ = tmp.Chmod(0o755)
 	_ = tmp.Close()
 
@@ -60,22 +65,10 @@ func atomicReplaceWithRollback(ctx context.Context, target string, binBytes []by
 		return fmt.Errorf("new binary self-check failed (kept existing): %w (%s)", chkErr, strings.TrimSpace(string(out)))
 	}
 
-	bakPath := target + ".bak"
-	hadOld := false
-	if _, statErr := os.Stat(target); statErr == nil {
-		if rErr := os.Rename(target, bakPath); rErr != nil {
-			_ = os.Remove(tmpPath)
-			return fmt.Errorf("backup existing binary: %w", rErr)
-		}
-		hadOld = true
-	}
+	// Single atomic POSIX rename(2): zero window where target binary is missing (H-04).
 	if err := os.Rename(tmpPath, target); err != nil {
-		if hadOld {
-			_ = os.Rename(bakPath, target)
-		}
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("activate upgraded binary: %w", err)
 	}
-	_ = os.Remove(bakPath)
 	return nil
 }

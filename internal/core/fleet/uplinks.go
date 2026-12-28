@@ -9,13 +9,17 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
 )
 
-var reUplinkName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
+var (
+	reUplinkName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
+	reFWMark     = regexp.MustCompile(`^(0x[0-9a-fA-F]{1,8}|[1-9]\d{0,9})$`)
+)
 
 // UplinkSpec declares one backbone Exit tunnel on a Smart Entry node (F-04).
 // Zero-Trust invariant: Entry private keys are generated on-host and never stored in SQLite.
@@ -96,8 +100,14 @@ func NormalizeUplinksPolicy(in *UplinksPolicy) (*UplinksPolicy, error) {
 	if out.RoutingTable <= 0 || out.RoutingTable > 252 {
 		out.RoutingTable = 100
 	}
-	if strings.TrimSpace(out.FWMark) == "" {
+	out.FWMark = strings.TrimSpace(out.FWMark)
+	if out.FWMark == "" {
 		out.FWMark = "0x10"
+	} else {
+		v, pErr := strconv.ParseUint(out.FWMark, 0, 32)
+		if !reFWMark.MatchString(out.FWMark) || pErr != nil || v == 0 {
+			return nil, fmt.Errorf("invalid fwmark %q", out.FWMark)
+		}
 	}
 	if out.CheckIntervalSec < 3 {
 		out.CheckIntervalSec = 10
@@ -201,24 +211,28 @@ func (s *Service) ingestUplinksReport(ctx context.Context, node *domain.Node, ra
 	if prev == nil || !next.Enabled {
 		return
 	}
-	if prev.ActiveUplink != "" && next.ActiveUplink != prev.ActiveUplink {
+	if next.ActiveUplink != prev.ActiveUplink && (prev.ActiveUplink != "" || prev.KillSwitchActive) {
 		s.notifyUplinkTransition(ctx, node, prev.ActiveUplink, next.ActiveUplink, next.KillSwitchActive, next.Uplinks)
 	}
 }
 
 func (s *Service) notifyUplinkTransition(ctx context.Context, node *domain.Node, prevActive, nextActive string, killSwitch bool, items []UplinkStatus) {
 	isPrimary := len(items) > 0 && items[0].Name == nextActive && nextActive != ""
+	fromLabel := prevActive
+	if fromLabel == "" {
+		fromLabel = "kill-switch"
+	}
 	switch {
 	case nextActive == "" && killSwitch:
-		msg := fmt.Sprintf("Node %s: ALL backbone uplinks DOWN (was %s) — blackhole kill-switch active", node.Name, prevActive)
+		msg := fmt.Sprintf("Node %s: ALL backbone uplinks DOWN (was %s) — blackhole kill-switch active", node.Name, fromLabel)
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{NodeID: node.ID, Severity: severityCrit, Kind: "uplink_failover", Message: msg})
 		s.emit(&plugins.Event{Type: "uplink.failover", NodeID: node.ID, Severity: severityCrit, Message: msg})
 	case isPrimary:
-		msg := fmt.Sprintf("Node %s: primary uplink %s recovered (switched from %s)", node.Name, nextActive, prevActive)
+		msg := fmt.Sprintf("Node %s: primary uplink %s recovered (switched from %s)", node.Name, nextActive, fromLabel)
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{NodeID: node.ID, Severity: severityInfo, Kind: "uplink_recovered", Message: msg})
 		s.emit(&plugins.Event{Type: "uplink.recovered", NodeID: node.ID, Severity: severityInfo, Message: msg})
 	default:
-		msg := fmt.Sprintf("Node %s: backbone failover %s -> %s", node.Name, prevActive, nextActive)
+		msg := fmt.Sprintf("Node %s: backbone failover %s -> %s", node.Name, fromLabel, nextActive)
 		_ = s.Store.InsertFleetEvent(ctx, &domain.FleetEvent{NodeID: node.ID, Severity: "warn", Kind: "uplink_failover", Message: msg})
 		s.emit(&plugins.Event{Type: "uplink.failover", NodeID: node.ID, Severity: "warn", Message: msg})
 	}

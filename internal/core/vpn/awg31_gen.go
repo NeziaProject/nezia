@@ -46,6 +46,7 @@ func RandomAWGPort(used []int) int {
 
 var (
 	reLoneRandomBlob = regexp.MustCompile(`^<r\s+\d+>$`)
+	reSafeI1Chars    = regexp.MustCompile(`^[<a-zA-Z0-9\s>]+$`)
 	reSafeIfaceName  = regexp.MustCompile(`^[a-zA-Z0-9_-]{2,15}$`)
 	reSafeSubnetPfx  = regexp.MustCompile(`^10\.\d{1,3}\.\d{1,3}$`)
 )
@@ -86,6 +87,9 @@ func ValidateI1Signature(raw string) (string, error) {
 	}
 	if _, err := SanitizeWGValue("I1", s); err != nil {
 		return "", err
+	}
+	if !reSafeI1Chars.MatchString(s) {
+		return "", fmt.Errorf("%w: I1 contains disallowed characters (only AmneziaWG CPS tags like <b 0x...><r 32> are allowed)", domain.ErrInvalidInput)
 	}
 	if reLoneRandomBlob.MatchString(s) {
 		return "", fmt.Errorf("%w: lone <r N> random blob is detected by DPI — use a real QUIC/DNS capture (<b 0x...>)", domain.ErrInvalidInput)

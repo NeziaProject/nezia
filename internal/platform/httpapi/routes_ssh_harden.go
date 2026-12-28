@@ -48,17 +48,12 @@ func (s *Server) handleHardenNodeSSH(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
-	if err != nil {
-		writeDomainError(w, err)
-		return
-	}
 	spec := &fleet.SSHHardenSpec{
 		RequestID:           uuid.NewString(),
 		DisablePasswordAuth: req.DisablePasswordAuth,
 		SSHPort:             req.SSHPort,
 		AuthorizedKey:       key,
-		TargetGen:           gen,
+		TargetGen:           node.DesiredGeneration + 1,
 	}
 	rawSpec, err := json.Marshal(spec)
 	if err != nil {
@@ -71,6 +66,17 @@ func (s *Server) handleHardenNodeSSH(w http.ResponseWriter, r *http.Request) {
 	}); err != nil {
 		writeDomainError(w, err)
 		return
+	}
+	gen, err := s.store.BumpNodeGeneration(r.Context(), node.ID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	if gen != spec.TargetGen {
+		spec.TargetGen = gen
+		if updated, mErr := json.Marshal(spec); mErr == nil {
+			_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{Key: fleet.SSHHardenSettingKey(node.ID), Value: string(updated)})
+		}
 	}
 	_ = s.store.InsertFleetEvent(r.Context(), &domain.FleetEvent{
 		NodeID: node.ID, Severity: severityInfo, Kind: "ssh_harden_queued",
@@ -164,7 +170,7 @@ func (s *Server) applyBootstrapTurnkey(ctx context.Context, node *domain.Node, o
 					InterfaceName:          plan.InterfaceName,
 					ListenPort:             plan.ListenPort,
 					SubnetPrefix:           plan.SubnetPrefix,
-					Script:                 plan.Script,
+					I1:                     plan.I1,
 					TargetGen:              gen,
 				}
 				if raw, mErr := json.Marshal(spec); mErr == nil {

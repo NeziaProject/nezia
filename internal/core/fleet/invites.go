@@ -13,6 +13,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/auth"
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/core/plugins"
+	"github.com/NeziaProject/nezia/internal/core/store"
 )
 
 // CreateInviteInput configures a new shareable VPN onboarding invite.
@@ -105,6 +106,10 @@ func (s *Service) RedeemInvite(ctx context.Context, code string, user *domain.Us
 	if code == "" || user == nil || user.ID == "" {
 		return nil, domain.ErrInvalidInput
 	}
+	// Serialize concurrent redemptions to prevent TOCTOU double-provisioning (H-17).
+	s.inviteMu.Lock()
+	defer s.inviteMu.Unlock()
+
 	inv, err := s.Store.GetInviteByCode(ctx, code)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -113,14 +118,18 @@ func (s *Service) RedeemInvite(ctx context.Context, code string, user *domain.Us
 		return nil, err
 	}
 	// Idempotent re-redemption by the same user does not burn another slot.
+	// If the previously issued peer was deleted, refuse re-issuance instead of minting a fresh peer (H-17).
 	if existing, fErr := s.Store.FindRedemptionByInviteUser(ctx, inv.ID, user.ID); fErr == nil && existing != nil {
-		if peer, pErr := s.Store.GetPeerByID(ctx, existing.PeerID); pErr == nil && peer != nil {
-			return &RedeemInviteResult{
-				Invite:          inv,
-				Peer:            peer,
-				AlreadyRedeemed: true,
-			}, nil
+		if existing.PeerID != "" {
+			if peer, pErr := s.Store.GetPeerByID(ctx, existing.PeerID); pErr == nil && peer != nil {
+				return &RedeemInviteResult{
+					Invite:          inv,
+					Peer:            peer,
+					AlreadyRedeemed: true,
+				}, nil
+			}
 		}
+		return nil, domain.ErrInviteExhausted
 	}
 
 	now := time.Now().UTC()
@@ -129,6 +138,19 @@ func (s *Service) RedeemInvite(ctx context.Context, code string, user *domain.Us
 	}
 	if inv.MaxUses > 0 && inv.UsedCount >= inv.MaxUses {
 		return nil, domain.ErrInviteExhausted
+	}
+	if user.MaxConfigs != nil && *user.MaxConfigs > 0 {
+		if existingPeers, _, lErr := s.Store.ListPeers(ctx, &store.PeerFilter{UserID: user.ID, Limit: -1}); lErr == nil {
+			activeCnt := 0
+			for i := range existingPeers {
+				if existingPeers[i].Status == domain.PeerStatusActive || existingPeers[i].Status == domain.PeerStatusProvisioning {
+					activeCnt++
+				}
+			}
+			if activeCnt >= *user.MaxConfigs {
+				return nil, fmt.Errorf("%w: user reached max_configs limit (%d)", domain.ErrInvalidInput, *user.MaxConfigs)
+			}
+		}
 	}
 
 	if claimErr := s.Store.TryClaimInviteSlot(ctx, inv.ID, now); claimErr != nil {

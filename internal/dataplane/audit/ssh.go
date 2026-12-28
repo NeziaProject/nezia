@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
@@ -32,17 +34,18 @@ func inspectSSH(ctx context.Context, sa *agentv1.SystemAudit) {
 
 const defaultRootAuthorizedKeysPath = "/root/.ssh/authorized_keys"
 
-// IsValidSSHPublicKey validates that a single authorized_keys line uses a standard OpenSSH key type.
+// IsValidSSHPublicKey validates that a single authorized_keys line parses cleanly as a
+// standard OpenSSH public key without options or multi-line injection (H-15).
 func IsValidSSHPublicKey(line string) bool {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.ContainsAny(trimmed, "\r\n") {
 		return false
 	}
-	fields := strings.Fields(trimmed)
-	if len(fields) < 2 || len(fields[1]) < 32 {
+	pub, _, opts, rest, err := ssh.ParseAuthorizedKey([]byte(trimmed))
+	if err != nil || pub == nil || len(opts) > 0 || strings.TrimSpace(string(rest)) != "" {
 		return false
 	}
-	switch fields[0] {
+	switch pub.Type() {
 	case "ssh-ed25519", "ssh-rsa",
 		"ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521",
 		"sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com":
@@ -191,4 +194,22 @@ func parseSSHConfigFiles(sa *agentv1.SystemAudit) {
 	if combined.Len() > 0 {
 		ParseSSHEffectiveConfig(combined.String(), sa)
 	}
+}
+
+func parseExistingDropIn(raw string) (passOff bool, port int) {
+	for line := range strings.SplitSeq(raw, "\n") {
+		f := strings.Fields(strings.TrimSpace(line))
+		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if strings.EqualFold(f[0], "PasswordAuthentication") && strings.EqualFold(f[1], "no") {
+			passOff = true
+		}
+		if strings.EqualFold(f[0], "Port") {
+			if p, err := strconv.Atoi(f[1]); err == nil && p >= 22 && p <= 65535 {
+				port = p
+			}
+		}
+	}
+	return passOff, port
 }

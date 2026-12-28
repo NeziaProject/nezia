@@ -236,7 +236,6 @@ func TestRunnerAWGSetupKernelUpgradeRebootsWithoutAdvancingGen(t *testing.T) {
 				UpgradeKernelAndReboot: true,
 				InterfaceName:          "awg0",
 				ListenPort:             41234,
-				Script:                 "#!/usr/bin/env bash\nexit 76\n",
 			},
 		},
 		etag: `"g5-reboot"`,
@@ -245,6 +244,9 @@ func TestRunnerAWGSetupKernelUpgradeRebootsWithoutAdvancingGen(t *testing.T) {
 		Discover:     func(context.Context) []agentv1.AdoptedInstance { return nil },
 		CollectAudit: func(context.Context) *agentv1.AuditReport { return &agentv1.AuditReport{Score: "optimal"} },
 		CollectStats: func(context.Context) ([]agentv1.TrafficSample, []agentv1.RelayStat) { return nil, nil },
+		AWGSetup: func(ctx context.Context, spec *agentv1.AWGSetupSpec) (string, error) {
+			return runAWGSetupScript(ctx, "#!/usr/bin/env bash\nexit 76\n", spec)
+		},
 		OnReboot: func(context.Context) error {
 			rebooted = true
 			return nil

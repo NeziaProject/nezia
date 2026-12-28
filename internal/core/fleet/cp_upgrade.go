@@ -91,7 +91,12 @@ func (s *Service) pendingCPUpgrade(ctx context.Context, node *domain.Node) strin
 	return s.settingValue(ctx, SettingCPUpgradeTarget)
 }
 
-func (s *Service) recordCPUpgradeFailure(ctx context.Context, detail string) {
+func (s *Service) recordCPUpgradeFailure(ctx context.Context, node *domain.Node, detail string) {
+	// H-16: only the designated local cp-ota node may mutate CP upgrade state.
+	cpNodeID := s.settingValue(ctx, SettingCPOTANodeID)
+	if node == nil || cpNodeID == "" || cpNodeID != node.ID {
+		return
+	}
 	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPUpgradeTarget, Value: ""})
 	_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: SettingCPUpgradeError, Value: strings.TrimSpace(detail)})
 }

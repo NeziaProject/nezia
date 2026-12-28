@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -50,8 +52,8 @@ func runPeerList(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	path := "/api/v1/peers?limit=200"
-	if strings.TrimSpace(*query) != "" {
-		path += "&q=" + strings.TrimSpace(*query)
+	if q := strings.TrimSpace(*query); q != "" {
+		path += "&q=" + url.QueryEscape(q)
 	}
 	var res struct {
 		Peers []struct {
@@ -131,13 +133,23 @@ func runPeerExport(args []string, stdout, stderr io.Writer) int {
 		NewPrinter(stderr).Err("fetch peer detail: %v", err)
 		return 1
 	}
+	wantFmt := strings.ToLower(strings.TrimSpace(*format))
+	if wantFmt == "conf" || (*asJSON && detail.ClientConf == "") {
+		// H-29: /api/v1/peers/{id} omits raw client_conf; fetch it from /api/v1/peers/{id}/conf.
+		if confText, cErr := fetchPeerConfText(ctx, apiCli, peerID); cErr == nil {
+			detail.ClientConf = confText
+		} else if wantFmt == "conf" {
+			NewPrinter(stderr).Err("fetch peer conf: %v", cErr)
+			return 1
+		}
+	}
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(detail)
 		return 0
 	}
-	switch strings.ToLower(strings.TrimSpace(*format)) {
+	switch wantFmt {
 	case "conf":
 		_, _ = fmt.Fprintln(stdout, strings.TrimSpace(detail.ClientConf))
 	case "vpn-uri", "uri":
@@ -150,6 +162,29 @@ func runPeerExport(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+func fetchPeerConfText(ctx context.Context, apiCli *APIClient, peerID string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiCli.BaseURL+"/api/v1/peers/"+peerID+"/conf", http.NoBody)
+	if err != nil {
+		return "", err
+	}
+	if apiCli.Token != "" {
+		req.Header.Set("X-Service-Token", apiCli.Token)
+	}
+	res, err := apiCli.HTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return "", fmt.Errorf("HTTP %d: %s", res.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return string(raw), nil
 }
 
 func resolvePeerID(ctx context.Context, apiCli *APIClient, ref string) (string, error) {
@@ -169,4 +204,17 @@ func resolvePeerID(ctx context.Context, apiCli *APIClient, ref string) (string, 
 		}
 	}
 	return "", fmt.Errorf("peer %q not found", ref)
+}
+
+func isLoopbackAPIURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if h == "localhost" {
+		return true
+	}
+	ip, pErr := netip.ParseAddr(h)
+	return pErr == nil && ip.Unmap().IsLoopback()
 }

@@ -75,17 +75,47 @@
     (policy.custom_bypass ?? []).filter((d) => !customFilter.trim() || d.toLowerCase().includes(customFilter.trim().toLowerCase()))
   );
 
+  function emptyPolicy(): SmartEntryPolicy {
+    return {
+      enabled: false,
+      dns_port: 5353,
+      block_dot: true,
+      block_vpn_aaaa: true,
+      enabled_lists: [],
+      external_lists: [],
+      custom_vpn: [],
+      custom_bypass: [],
+      sync_interval_hours: 24,
+    };
+  }
+
   $effect(() => {
     const id = node.id;
-    if (!id || id === loadedNodeId) return;
-    loadedNodeId = id;
-    void load(id);
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+    if (!id) return;
+    if (id !== loadedNodeId) {
+      loadedNodeId = id;
+      policy = emptyPolicy();
+      status = null;
+      probeRes = null;
+      void load(id);
+    }
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+    };
   });
 
   async function load(nodeId: string): Promise<void> {
     loading = true;
     try {
       const [catRes, seRes] = await Promise.all([api.getSmartEntryCatalog(), api.getNodeSmartEntry(nodeId)]);
+      if (nodeId !== node.id) return;
       catalog = catRes.catalog ?? [];
       policy = {
         ...seRes.policy,
@@ -96,24 +126,36 @@
       };
       status = seRes.status;
     } catch (err) {
+      if (nodeId !== node.id) return;
       app.toast(err instanceof ApiError ? err.message : 'Failed to load Smart Entry', 'err');
     } finally {
-      loading = false;
+      if (nodeId === node.id) loading = false;
     }
   }
 
   function scheduleSave(detail = 'Smart Entry ULM'): void {
     if (saveTimer) clearTimeout(saveTimer);
+    const targetNodeId = node.id;
+    const snapshot: SmartEntryPolicy = {
+      ...policy,
+      enabled_lists: [...(policy.enabled_lists ?? [])],
+      external_lists: [...(policy.external_lists ?? [])],
+      custom_vpn: [...(policy.custom_vpn ?? [])],
+      custom_bypass: [...(policy.custom_bypass ?? [])],
+    };
     saveTimer = setTimeout(() => {
-      void persistPolicy(detail);
+      saveTimer = null;
+      void persistPolicy(detail, targetNodeId, snapshot);
     }, 450);
   }
 
-  async function persistPolicy(detail: string): Promise<void> {
+  async function persistPolicy(detail: string, targetNodeId = node.id, payload: SmartEntryPolicy = policy): Promise<void> {
     saving = true;
     try {
-      const res = await api.putNodeSmartEntry(node.id, policy);
-      policy = res.policy;
+      const res = await api.putNodeSmartEntry(targetNodeId, payload);
+      if (targetNodeId === node.id) {
+        policy = res.policy;
+      }
       app.toast(ru ? 'Конфигурация Smart Entry поставлена в очередь' : 'Smart Entry config queued', 'info');
       onUpdated({ targetGen: res.desired_generation, detail });
     } catch (err) {
@@ -144,13 +186,16 @@
 
   function addCustomEntry(e: SubmitEvent): void {
     e.preventDefault();
-    const val = newCustom.trim();
-    if (!val) return;
+    const items = newCustom
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (items.length === 0) return;
     if (newCustomRoute === 'vpn') {
-      const next = Array.from(new Set([...(policy.custom_vpn ?? []), val]));
+      const next = Array.from(new Set([...(policy.custom_vpn ?? []), ...items]));
       policy = { ...policy, custom_vpn: next };
     } else {
-      const next = Array.from(new Set([...(policy.custom_bypass ?? []), val]));
+      const next = Array.from(new Set([...(policy.custom_bypass ?? []), ...items]));
       policy = { ...policy, custom_bypass: next };
     }
     newCustom = '';

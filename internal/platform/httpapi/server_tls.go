@@ -36,7 +36,7 @@ func (s *Server) startTLSListeners(ctx context.Context, start listenerStarter) e
 		if lErr != nil {
 			return fmt.Errorf("listen acme :443: %w", lErr)
 		}
-		handler := s.Handler()
+		handler := s.PublicHandler()
 		if s.cfg.PublicSubOnly {
 			handler = s.publicSubOnlyMiddleware(handler)
 		}
@@ -165,8 +165,13 @@ func (s *Server) publicSubOnlyMiddleware(next http.Handler) http.Handler {
 }
 
 func writeStealthNotFound(w http.ResponseWriter) {
-	w.Header().Del("X-Correlation-ID")
-	w.Header().Del("X-Robots-Tag")
+	// Strip middleware security/correlation headers so /sub/fake and /random return byte-identical 404s (M-25).
+	for _, h := range []string{
+		"X-Correlation-ID", "X-Robots-Tag", "Content-Security-Policy",
+		"X-Frame-Options", "Referrer-Policy", "Permissions-Policy", "Strict-Transport-Security",
+	} {
+		w.Header().Del(h)
+	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusNotFound)

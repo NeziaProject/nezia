@@ -56,41 +56,41 @@ func RenderMTLSFirewallNFT(pol *agentv1.MTLSFirewallPolicy) (doc string, allowed
 	if pol == nil || pol.Port < 1 || pol.Port > 65535 {
 		return "", 0, errors.New("invalid mTLS firewall port")
 	}
-	v4Set := make(map[string]bool)
-	v6Set := make(map[string]bool)
+	var v4Pfxs, v6Pfxs []netip.Prefix
 	for _, raw := range pol.AllowedIPs {
 		s := strings.TrimSpace(raw)
 		if s == "" {
 			continue
 		}
-		if pfx, pErr := netip.ParsePrefix(s); pErr == nil {
-			if pfx.Addr().Is4() {
-				v4Set[pfx.Masked().String()] = true
-			} else {
-				v6Set[pfx.Masked().String()] = true
+		var pfx netip.Prefix
+		if p, pErr := netip.ParsePrefix(s); pErr == nil {
+			pfx = p.Masked()
+		} else if a, aErr := netip.ParseAddr(s); aErr == nil {
+			a = a.Unmap()
+			bits := 128
+			if a.Is4() {
+				bits = 32
 			}
-			continue
-		}
-		addr, aErr := netip.ParseAddr(s)
-		if aErr != nil {
+			pfx = netip.PrefixFrom(a, bits)
+		} else {
 			return "", 0, fmt.Errorf("invalid mTLS allowlist IP %q: %w", raw, aErr)
 		}
-		addr = addr.Unmap()
-		if addr.Is4() {
-			v4Set[addr.String()] = true
+		if pfx.Addr().Is4() {
+			v4Pfxs = append(v4Pfxs, pfx)
 		} else {
-			v6Set[addr.String()] = true
+			v6Pfxs = append(v6Pfxs, pfx)
 		}
 	}
 
-	v4 := sortedKeys(v4Set)
-	v6 := sortedKeys(v6Set)
+	v4 := formatDistinctPrefixes(v4Pfxs)
+	v6 := formatDistinctPrefixes(v6Pfxs)
 
 	var b strings.Builder
 	b.WriteString("table inet nezia_mtls\ndelete table inet nezia_mtls\ntable inet nezia_mtls {\n")
 	b.WriteString("\tchain input {\n\t\ttype filter hook input priority -100; policy accept;\n")
 	fmt.Fprintf(&b, "\t\tiifname \"lo\" tcp dport %d meta mark set %s accept\n", pol.Port, MTLSAllowMark)
-	fmt.Fprintf(&b, "\t\tiifname { \"awg*\", \"wg*\" } tcp dport %d meta mark set %s accept\n", pol.Port, MTLSAllowMark)
+	fmt.Fprintf(&b, "\t\tiifname \"awg*\" tcp dport %d meta mark set %s accept\n", pol.Port, MTLSAllowMark)
+	fmt.Fprintf(&b, "\t\tiifname \"wg*\" tcp dport %d meta mark set %s accept\n", pol.Port, MTLSAllowMark)
 	if len(v4) > 0 {
 		fmt.Fprintf(&b, "\t\tip saddr { %s } tcp dport %d meta mark set %s accept\n", strings.Join(v4, ", "), pol.Port, MTLSAllowMark)
 	}
@@ -103,10 +103,35 @@ func RenderMTLSFirewallNFT(pol *agentv1.MTLSFirewallPolicy) (doc string, allowed
 	return b.String(), len(v4) + len(v6), nil
 }
 
-func sortedKeys(m map[string]bool) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
+// formatDistinctPrefixes drops overlapping sub-prefixes so nftables never fails with
+// "conflicting intervals" when both an IP and its parent CIDR are allowlisted (H-09).
+func formatDistinctPrefixes(in []netip.Prefix) []string {
+	sort.Slice(in, func(i, j int) bool {
+		if in[i].Bits() != in[j].Bits() {
+			return in[i].Bits() < in[j].Bits()
+		}
+		return in[i].String() < in[j].String()
+	})
+	kept := make([]netip.Prefix, 0, len(in))
+	for _, p := range in {
+		covered := false
+		for _, k := range kept {
+			if k.Contains(p.Addr()) && k.Bits() <= p.Bits() {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			kept = append(kept, p)
+		}
+	}
+	out := make([]string, 0, len(kept))
+	for _, p := range kept {
+		if p.IsSingleIP() {
+			out = append(out, p.Addr().String())
+		} else {
+			out = append(out, p.String())
+		}
 	}
 	sort.Strings(out)
 	return out

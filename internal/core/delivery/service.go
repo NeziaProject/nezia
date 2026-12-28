@@ -108,6 +108,10 @@ func (s *Service) Resolve(ctx context.Context, rawToken, relaySelector string, m
 	if peer.Status != domain.PeerStatusActive && peer.Status != domain.PeerStatusProvisioning {
 		return nil, domain.ErrTokenExpired
 	}
+	// M-11: refuse delivery for expired peers even before background status sweep runs.
+	if peer.ExpiresAt != nil && !peer.ExpiresAt.After(now) {
+		return nil, domain.ErrTokenExpired
+	}
 	_ = s.Store.TouchDeliveryToken(ctx, tok.ID, now)
 
 	if mode == "" {
@@ -132,11 +136,15 @@ func (s *Service) Resolve(ctx context.Context, rawToken, relaySelector string, m
 		IsDirect: true,
 	})
 
+	wantProto := domain.RelayProtoUDP
+	if peer.Protocol == domain.ProtocolXray {
+		wantProto = domain.RelayProtoTCP
+	}
 	var selected *domain.RelayForward
 	var revSeed strings.Builder
 	for i := range relays {
 		r := &relays[i]
-		if !r.Enabled {
+		if !r.Enabled || (r.Protocol != "" && r.Protocol != wantProto) {
 			continue
 		}
 		ep := net.JoinHostPort(strings.TrimSpace(r.ListenHost), strconv.Itoa(r.ListenPort))
@@ -165,9 +173,11 @@ func (s *Service) Resolve(ctx context.Context, rawToken, relaySelector string, m
 	if selected != nil {
 		selID, selLabel = selected.ID, selected.Label
 		if uri != "" {
-			if rewritten, rwErr := vpn.ApplyRelayToVPNURI(uri, selected.ListenHost, selected.ListenPort, mode); rwErr == nil {
-				uri = rewritten
+			rewritten, rwErr := vpn.ApplyRelayToVPNURI(uri, selected.ListenHost, selected.ListenPort, mode)
+			if rwErr != nil {
+				return nil, fmt.Errorf("apply relay route to vpn uri: %w", rwErr)
 			}
+			uri = rewritten
 		}
 		if conf != "" {
 			conf = vpn.ApplyRelayToConf(conf, selected.ListenHost, selected.ListenPort)

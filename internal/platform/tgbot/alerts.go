@@ -192,14 +192,20 @@ func (m *Manager) collectAdminChatIDs(ctx context.Context, cfg *RuntimeConfig) [
 			out = append(out, id)
 		}
 	}
-	users, _, err := m.store.ListUsers(ctx, "", 100, 0)
-	if err == nil {
+	for offset := 0; ; offset += 200 {
+		users, total, err := m.store.ListUsers(ctx, "", 200, offset)
+		if err != nil || len(users) == 0 {
+			break
+		}
 		for i := range users {
 			u := &users[i]
 			if u.IsAdmin && u.TelegramID != nil && *u.TelegramID > 0 && !seen[*u.TelegramID] {
 				seen[*u.TelegramID] = true
 				out = append(out, *u.TelegramID)
 			}
+		}
+		if offset+len(users) >= total {
+			break
 		}
 	}
 	return out

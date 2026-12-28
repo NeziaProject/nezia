@@ -86,8 +86,8 @@ func (m *Manager) handleRequestCallback(ctx context.Context, b *bot.Bot, cb *cbC
 
 func (m *Manager) submitVPNRequest(ctx context.Context, b *bot.Bot, chatID int64, user *domain.User, dev domain.DeviceType, rawLabel string) {
 	label := strings.TrimSpace(rawLabel)
-	if len(label) > 64 {
-		label = label[:64]
+	if runes := []rune(label); len(runes) > 64 {
+		label = string(runes[:64])
 	}
 	if label == "" {
 		label = "device"

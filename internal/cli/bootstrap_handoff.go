@@ -157,7 +157,7 @@ func queueDeferredAWGSetup(ctx context.Context, dataDir, nodeID string, plan *vp
 		InterfaceName:          plan.InterfaceName,
 		ListenPort:             plan.ListenPort,
 		SubnetPrefix:           plan.SubnetPrefix,
-		Script:                 plan.Script,
+		I1:                     plan.I1,
 		TargetGen:              gen,
 	}
 	raw, err := json.Marshal(spec)

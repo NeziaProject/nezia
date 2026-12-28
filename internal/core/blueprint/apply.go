@@ -31,7 +31,10 @@ func (e *Engine) Apply(ctx context.Context, bp *Blueprint, actorID, contour stri
 		out.Results = append(out.Results, ApplyStepResult{Target: target, Kind: kind, OK: true, Detail: okMsg})
 	}
 
-	nodesByName := e.loadNodeMap(ctx)
+	nodesByName, err := e.loadNodeMap(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
 	for i := range bp.Nodes {
 		nb := &bp.Nodes[i]
 		n, ok := nodesByName[strings.ToLower(strings.TrimSpace(nb.Name))]
@@ -44,7 +47,7 @@ func (e *Engine) Apply(ctx context.Context, bp *Blueprint, actorID, contour stri
 		lb := &bp.Links[i]
 		fromNode, okFrom := nodesByName[strings.ToLower(strings.TrimSpace(lb.From))]
 		toNode, okTo := nodesByName[strings.ToLower(strings.TrimSpace(lb.To))]
-		if !okFrom || !okTo {
+		if !okFrom || !okTo || fromNode.ID == toNode.ID {
 			continue
 		}
 		pol := e.Fleet.GetUplinksPolicy(ctx, fromNode.ID)
@@ -99,7 +102,11 @@ func (e *Engine) applyNode(ctx context.Context, n *domain.Node, nb *NodeBlueprin
 }
 
 func (e *Engine) applyNodeInterfacesAndPolicies(ctx context.Context, n *domain.Node, nb *NodeBlueprint, record func(string, string, error, string)) {
-	ifaces, _ := e.Store.ListNodeInterfaces(ctx, n.ID)
+	ifaces, ifErr := e.Store.ListNodeInterfaces(ctx, n.ID)
+	if ifErr != nil {
+		record(n.Name, "interface", ifErr, "")
+		return
+	}
 	ifaceByName := make(map[string]*domain.NodeInterface, len(ifaces))
 	for i := range ifaces {
 		ifaceByName[ifaces[i].Name] = &ifaces[i]
@@ -115,7 +122,12 @@ func (e *Engine) applyNodeInterfacesAndPolicies(ctx context.Context, n *domain.N
 			dirty = true
 		}
 		if len(ib.StealthACL) > 0 {
-			if norm, err := fleet.NormalizeAllowedSources(ib.StealthACL); err == nil && !slices.Equal(cur.AllowedSources, norm) {
+			norm, aclErr := fleet.NormalizeAllowedSources(ib.StealthACL)
+			if aclErr != nil {
+				record(n.Name+"/"+ib.Name, "interface", aclErr, "")
+				continue
+			}
+			if !slices.Equal(cur.AllowedSources, norm) {
 				cur.AllowedSources = norm
 				dirty = true
 			}

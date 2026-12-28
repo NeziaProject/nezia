@@ -32,6 +32,7 @@ var DefaultULMListIDs = []string{
 var (
 	reULMListID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 	reSHA256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	reSafeFeed  = regexp.MustCompile(`^https://[a-zA-Z0-9._:/-]+$`)
 )
 
 // ULMListEntry mirrors Amnis catalog.FeedListEntry inside manifest.json.
@@ -110,8 +111,8 @@ func RenderSmartEntryULMScript(cfg *SmartEntryConfig) (string, error) {
 		feedBase = AmnisULMFeedBaseURL
 	}
 	parsedURL, err := url.Parse(feedBase)
-	if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" {
-		return "", fmt.Errorf("%w: feed base URL must be valid HTTPS", domain.ErrInvalidInput)
+	if err != nil || parsedURL.Scheme != "https" || parsedURL.Host == "" || !reSafeFeed.MatchString(feedBase) {
+		return "", fmt.Errorf("%w: feed base URL must be valid HTTPS without shell metacharacters", domain.ErrInvalidInput)
 	}
 
 	lists := cfg.ListIDs
@@ -158,7 +159,7 @@ curl -fsSL --proto '=https' --tlsv1.2 --max-time 20 "${FEED_BASE}/manifest.json"
 for id in ${LIST_IDS}; do
   rel_path="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["lists"].get(sys.argv[2],{}); print(d.get("path",""))' "${TMP_DIR}/manifest.json" "${id}")"
   want_sha="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))["lists"].get(sys.argv[2],{}); print(d.get("sha256",""))' "${TMP_DIR}/manifest.json" "${id}")"
-  if [ -z "${rel_path}" ] || [ -z "${want_sha}" ] || [[ "${rel_path}" == *".."* ]] || [[ "${rel_path}" == /* ]]; then
+  if [ -z "${rel_path}" ] || [ -z "${want_sha}" ] || [[ "${rel_path}" == *".."* ]] || [[ "${rel_path}" == /* ]] || [[ ! "${want_sha}" =~ ^[0-9a-fA-F]{64}$ ]]; then
     echo "ULM manifest validation failed for ${id}" >&2
     exit 1
   fi

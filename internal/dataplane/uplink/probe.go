@@ -17,7 +17,19 @@ const (
 	defaultProbeTarget = "1.1.1.1:443"
 	probeDialTimeout   = 3 * time.Second
 	maxHandshakeAgeSec = 180
+	baseProbeTable     = 1001
+	probeRulePref      = 90
 )
+
+// probeMarkForIndex returns a unique SO_MARK whose low byte is 0x00 so it never
+// collides with 0x10 (Smart Entry/uplink fwmark), 0x4e5a, or 0x4e5a4d54.
+func probeMarkForIndex(idx int) uint32 {
+	return 0x4e5a0000 | (uint32(idx+1) << 8) //nolint:gosec // idx is bounded by uplink list length (<64)
+}
+
+func probeTableForIndex(idx int) int {
+	return baseProbeTable + idx
+}
 
 // ProbeResult captures a single health check measurement for an uplink interface.
 type ProbeResult struct {
@@ -32,9 +44,11 @@ type Prober interface {
 	Probe(ctx context.Context, iface, target string) ProbeResult
 }
 
-// HostProber verifies both AWG handshake freshness and active TCP connectivity bound via SO_BINDTODEVICE.
+// HostProber verifies active TCP connectivity pinned via SO_BINDTODEVICE (+ optional SO_MARK
+// for Table = off policy routing) and checks AWG handshake freshness after dialing.
 type HostProber struct {
-	Runner CommandRunner
+	Runner    CommandRunner
+	ProbeMark func(iface string) uint32
 }
 
 // Probe executes a bounded connectivity check pinned strictly to iface.
@@ -43,10 +57,6 @@ func (p *HostProber) Probe(ctx context.Context, iface, target string) ProbeResul
 	runner := p.Runner
 	if runner == nil {
 		runner = osCommandRunner{}
-	}
-	hsAge, hasHS := readLatestHandshakeAge(ctx, runner, iface)
-	if hasHS {
-		res.LastHandshakeSec = hsAge
 	}
 
 	addr := strings.TrimSpace(target)
@@ -57,11 +67,22 @@ func (p *HostProber) Probe(ctx context.Context, iface, target string) ProbeResul
 		addr = net.JoinHostPort(addr, "443")
 	}
 
+	var mark uint32
+	if p.ProbeMark != nil {
+		mark = p.ProbeMark(iface)
+	}
+
 	d := net.Dialer{
 		Timeout: probeDialTimeout,
 		Control: func(_, _ string, c syscall.RawConn) error {
 			var sockErr error
 			err := c.Control(func(fd uintptr) {
+				if mark > 0 {
+					if mErr := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, int(mark)); mErr != nil {
+						sockErr = mErr
+						return
+					}
+				}
 				sockErr = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, iface)
 			})
 			if err != nil {
@@ -74,14 +95,21 @@ func (p *HostProber) Probe(ctx context.Context, iface, target string) ProbeResul
 	conn, err := d.DialContext(ctx, "tcp4", addr)
 	if err != nil {
 		res.Err = err.Error()
+		if hsAge, hasHS := readLatestHandshakeAge(ctx, runner, iface); hasHS {
+			res.LastHandshakeSec = hsAge
+		}
 		return res
 	}
 	_ = conn.Close()
 	res.RTTMs = max(int(time.Since(start).Milliseconds()), 1)
 
-	if hasHS && hsAge > maxHandshakeAgeSec {
-		res.Err = fmt.Sprintf("stale handshake (%ds > %ds)", hsAge, maxHandshakeAgeSec)
-		return res
+	// Read latest-handshakes AFTER DialContext so an idle tunnel has a chance to re-handshake (C-06).
+	if hsAge, hasHS := readLatestHandshakeAge(ctx, runner, iface); hasHS {
+		res.LastHandshakeSec = hsAge
+		if hsAge > maxHandshakeAgeSec {
+			res.Err = fmt.Sprintf("stale handshake (%ds > %ds)", hsAge, maxHandshakeAgeSec)
+			return res
+		}
 	}
 	res.OK = true
 	return res

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/NeziaProject/nezia/internal/core/vpn"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
@@ -64,8 +65,10 @@ func defaultCPInstanceID() string {
 func defaultCapabilities() []string {
 	caps := make([]string, len(agentCapabilities), len(agentCapabilities)+1)
 	copy(caps, agentCapabilities)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	if detectControlPlaneBinary() != "" && defaultCPInstanceID() != "" &&
-		exec.CommandContext(context.Background(), "systemctl", "is-active", "--quiet", "nezia.service").Run() == nil {
+		exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "nezia.service").Run() == nil {
 		caps = append(caps, "cp-ota")
 	}
 	return caps
@@ -94,11 +97,8 @@ func SelfUpdateControlPlane(ctx context.Context, targetVersion string, cfg *Self
 		return false, false, "", nil
 	}
 
-	ok, d, uErr := SelfUpdate(ctx, tag, &c)
-	if uErr != nil || !ok {
-		return ok, false, d, uErr
-	}
-
+	// Resolve running executable BEFORE SelfUpdate replaces targetPath (otherwise Linux
+	// /proc/self/exe returns "... (deleted)" and sameBinary is always false, H-03).
 	if exe, eErr := os.Executable(); eErr == nil {
 		if resolved, sErr := filepath.EvalSymlinks(exe); sErr == nil {
 			exe = resolved
@@ -108,6 +108,11 @@ func SelfUpdateControlPlane(ctx context.Context, targetVersion string, cfg *Self
 			targetResolved = resolved
 		}
 		sameBinary = exe == targetResolved
+	}
+
+	ok, d, uErr := SelfUpdate(ctx, tag, &c)
+	if uErr != nil || !ok {
+		return ok, false, d, uErr
 	}
 	return true, sameBinary, "cp:nezia->" + tag, nil
 }
@@ -124,7 +129,9 @@ func probeBinaryVersion(ctx context.Context, binPath string) string {
 }
 
 func defaultRestartControlPlane(ctx context.Context) error {
-	return exec.CommandContext(ctx, "systemctl", "restart", "nezia.service").Run()
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return exec.CommandContext(cctx, "systemctl", "restart", "nezia.service").Run()
 }
 
 func (r *Runner) applyOTAUpdates(ctx context.Context, st *agentv1.DesiredState, rep *agentv1.Report) (needCPRestart, needAgentRestart bool, detail string) {

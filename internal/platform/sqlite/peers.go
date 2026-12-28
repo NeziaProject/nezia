@@ -74,12 +74,14 @@ func (d *DB) GetPeerByNodeClientID(ctx context.Context, nodeID, clientID string)
 }
 
 // ListPeers returns filtered, paginated peers and total match count.
+// Passing Limit < 0 returns all matching peers (used internally by BuildDesiredState, H-19).
 func (d *DB) ListPeers(ctx context.Context, f *store.PeerFilter) ([]domain.Peer, int, error) {
 	if f == nil {
 		f = &store.PeerFilter{}
 	}
+	unlimited := f.Limit < 0
 	limit := f.Limit
-	if limit <= 0 || limit > 500 {
+	if !unlimited && (limit <= 0 || limit > 500) {
 		limit = 100
 	}
 	conds := make([]string, 0, 5)
@@ -115,14 +117,24 @@ func (d *DB) ListPeers(ctx context.Context, f *store.PeerFilter) ([]domain.Peer,
 		return nil, 0, err
 	}
 
-	qArgs := append(append([]any(nil), args...), limit, f.Offset)
-	rows, err := d.reader.QueryContext(ctx, peerSelectCols+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?", qArgs...)
+	var (
+		rows *sql.Rows
+		err  error
+		capN = limit
+	)
+	if unlimited {
+		capN = max(total, 0)
+		rows, err = d.reader.QueryContext(ctx, peerSelectCols+where+" ORDER BY created_at DESC", args...)
+	} else {
+		qArgs := append(append([]any(nil), args...), limit, f.Offset)
+		rows, err = d.reader.QueryContext(ctx, peerSelectCols+where+" ORDER BY created_at DESC LIMIT ? OFFSET ?", qArgs...)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	out := make([]domain.Peer, 0, limit)
+	out := make([]domain.Peer, 0, capN)
 	for rows.Next() {
 		p, scanErr := scanPeer(rows)
 		if scanErr != nil {

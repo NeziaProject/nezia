@@ -81,12 +81,14 @@ func TestZeroTrustLinkExitAutoUpdatesStealthACLAndRegistersExitPeer(t *testing.T
 	}
 
 	// 2. Entry agent reports its on-host generated PublicKey -> CP auto-creates infra peer on Exit.
+	entryPub1 := "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="
+	entryPub2 := "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD="
 	repJSON, _ := json.Marshal(&fleet.UplinksReport{
 		Enabled:      true,
 		Mode:         "auto",
 		ActiveUplink: res.Uplink.Name,
 		Uplinks: []fleet.UplinkStatus{
-			{Name: res.Uplink.Name, ExitNodeID: exit.ID, Priority: 1, State: "up", Active: true, PublicKey: "entryOnHostPubKey=="},
+			{Name: res.Uplink.Name, ExitNodeID: exit.ID, Priority: 1, State: "up", Active: true, PublicKey: entryPub1},
 		},
 	})
 	if err = svc.HandleReport(ctx, entry, &fleet.ReportInput{
@@ -98,8 +100,29 @@ func TestZeroTrustLinkExitAutoUpdatesStealthACLAndRegistersExitPeer(t *testing.T
 	}
 
 	peers, _, err := db.ListPeers(ctx, &store.PeerFilter{NodeID: exit.ID, Limit: 20})
-	if err != nil || len(peers) != 1 || peers[0].PublicKey != "entryOnHostPubKey==" {
-		t.Fatalf("expected infra peer registered on Exit with Entry public key, got %+v err=%v", peers, err)
+	if err != nil || len(peers) != 1 || peers[0].PublicKey != entryPub1 || peers[0].DeviceType != domain.DeviceInfra {
+		t.Fatalf("expected DeviceInfra peer registered on Exit with Entry public key, got %+v err=%v", peers, err)
+	}
+
+	// 2b. Entry rotates its on-host key -> Exit infra peer is updated in-place without ErrConflict (C-05).
+	rotJSON, _ := json.Marshal(&fleet.UplinksReport{
+		Enabled:      true,
+		Mode:         "auto",
+		ActiveUplink: res.Uplink.Name,
+		Uplinks: []fleet.UplinkStatus{
+			{Name: res.Uplink.Name, ExitNodeID: exit.ID, Priority: 1, State: "up", Active: true, PublicKey: entryPub2},
+		},
+	})
+	if err = svc.HandleReport(ctx, entry, &fleet.ReportInput{
+		ReconciledGeneration: res.EntryDesiredGen,
+		Health:               "healthy",
+		Uplinks:              rotJSON,
+	}); err != nil {
+		t.Fatalf("HandleReport rotate: %v", err)
+	}
+	peers, _, _ = db.ListPeers(ctx, &store.PeerFilter{NodeID: exit.ID, Limit: 20})
+	if len(peers) != 1 || peers[0].PublicKey != entryPub2 {
+		t.Fatalf("expected in-place rotated infra peer key %q, got %+v", entryPub2, peers)
 	}
 
 	// 3. Subsequent report with failover -> emits uplink.failover event.
@@ -109,7 +132,7 @@ func TestZeroTrustLinkExitAutoUpdatesStealthACLAndRegistersExitPeer(t *testing.T
 		ActiveUplink:     "",
 		KillSwitchActive: true,
 		Uplinks: []fleet.UplinkStatus{
-			{Name: res.Uplink.Name, ExitNodeID: exit.ID, Priority: 1, State: "down", Active: false, PublicKey: "entryOnHostPubKey=="},
+			{Name: res.Uplink.Name, ExitNodeID: exit.ID, Priority: 1, State: "down", Active: false, PublicKey: entryPub2},
 		},
 	})
 	if err = svc.HandleReport(ctx, entry, &fleet.ReportInput{
@@ -120,14 +143,30 @@ func TestZeroTrustLinkExitAutoUpdatesStealthACLAndRegistersExitPeer(t *testing.T
 		t.Fatalf("HandleReport 2: %v", err)
 	}
 
-	sawFailover := false
+	// 4. Recovery from full kill-switch must emit uplink.recovered (M-05).
+	if err = svc.HandleReport(ctx, entry, &fleet.ReportInput{
+		ReconciledGeneration: res.EntryDesiredGen,
+		Health:               "healthy",
+		Uplinks:              rotJSON,
+	}); err != nil {
+		t.Fatalf("HandleReport recover: %v", err)
+	}
+
+	sawFailover, sawRecovered := false, false
 	for len(events) > 0 {
 		ev := <-events
 		if ev.Type == "uplink.failover" {
 			sawFailover = true
 		}
+		if ev.Type == "uplink.recovered" {
+			sawRecovered = true
+		}
 	}
-	if !sawFailover {
-		t.Fatal("expected uplink.failover event on plugins.Bus")
+	if !sawFailover || !sawRecovered {
+		t.Fatalf("expected uplink.failover=%v and uplink.recovered=%v on plugins.Bus", sawFailover, sawRecovered)
+	}
+	// C-10: reject shell/nft injection in FWMark.
+	if _, err := fleet.NormalizeUplinksPolicy(&fleet.UplinksPolicy{FWMark: "0x10; drop"}); err == nil {
+		t.Fatal("expected error for invalid fwmark")
 	}
 }

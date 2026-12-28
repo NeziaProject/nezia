@@ -76,10 +76,7 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "setup already completed")
 		return
 	}
-	if err = s.store.ConsumeSetupToken(r.Context(), auth.HashToken(strings.TrimSpace(req.Token)), time.Now().UTC()); err != nil {
-		writeDomainError(w, err)
-		return
-	}
+	// Validate credentials BEFORE consuming the one-time setup token so typos don't burn it (M-30).
 	uname := strings.TrimSpace(req.Username)
 	if len(uname) < 3 {
 		writeError(w, http.StatusBadRequest, "username must be at least 3 characters")
@@ -88,6 +85,10 @@ func (s *Server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	pwHash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err = s.store.ConsumeSetupToken(r.Context(), auth.HashToken(strings.TrimSpace(req.Token)), time.Now().UTC()); err != nil {
+		writeDomainError(w, err)
 		return
 	}
 	admin := &domain.AdminAccount{Username: uname, PasswordHash: pwHash}

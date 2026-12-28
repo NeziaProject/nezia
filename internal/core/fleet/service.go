@@ -79,7 +79,7 @@ type DesiredState struct {
 	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`
 	SafeMerge                 bool                `json:"safe_merge,omitempty"`
 	Containers                []DesiredContainer  `json:"containers"`
-	Relays                    []DesiredRelay      `json:"relays,omitempty"`
+	Relays                    []DesiredRelay      `json:"relays"`
 	State                     string              `json:"state"`
 }
 
@@ -98,11 +98,13 @@ type Service struct {
 	errNodes     map[string]bool
 	auditScores  map[string]string
 	mtlsPreAllow map[string]time.Time
+	provisionMu  sync.Mutex
+	inviteMu     sync.Mutex
 }
 
 // BuildDesiredState constructs the declarative desired-state and ETag for node.
 func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*DesiredState, string, error) {
-	peers, _, err := s.Store.ListPeers(ctx, &store.PeerFilter{NodeID: node.ID, Limit: 500})
+	peers, _, err := s.Store.ListPeers(ctx, &store.PeerFilter{NodeID: node.ID, Limit: -1})
 	if err != nil {
 		return nil, "", fmt.Errorf("list peers for node %s: %w", node.Name, err)
 	}
@@ -127,7 +129,7 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		})
 	}
 
-	relays, err := s.buildRelayRules(ctx, node.ID, node.Role)
+	relays, err := s.buildRelayRules(ctx, node.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -176,7 +178,7 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	return ds, computeDesiredETag(ds), nil
 }
 
-func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role domain.NodeRole) ([]DesiredRelay, error) {
+func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string) ([]DesiredRelay, error) {
 	all, err := s.Store.ListRelays(ctx, "")
 	if err != nil {
 		return nil, err
@@ -206,7 +208,7 @@ func (s *Service) buildRelayRules(ctx context.Context, relayNodeID string, role 
 			TargetPort: r.TargetPort,
 		})
 	}
-	if len(out) == 0 && (role == domain.NodeRoleRelay || role == domain.NodeRoleEntry) {
+	if len(out) == 0 {
 		return []DesiredRelay{}, nil
 	}
 	return out, nil

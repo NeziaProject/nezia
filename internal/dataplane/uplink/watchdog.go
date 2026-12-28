@@ -45,7 +45,7 @@ func NewWatchdog(mgr *Manager, prober Prober, log *slog.Logger) *Watchdog {
 		mgr = NewManager(log)
 	}
 	if prober == nil {
-		prober = &HostProber{Runner: mgr.Runner}
+		prober = &HostProber{Runner: mgr.Runner, ProbeMark: mgr.ProbeMark}
 	}
 	return &Watchdog{
 		mgr:    mgr,
@@ -204,44 +204,25 @@ func (w *Watchdog) CheckOnce(ctx context.Context) {
 	nextActive := w.selectActiveLocked(pol)
 	prevActive := w.active
 	changed := nextActive != prevActive
-	if changed {
-		now := time.Now().UTC()
-		w.active = nextActive
-		w.lastSwitch = now
-		w.switchTimes = append(w.switchTimes, now)
-	}
 	table := pol.RoutingTable
 	w.mu.Unlock()
 
-	if changed || nextActive == "" {
-		if err := w.mgr.SwitchActive(ctx, table, nextActive); err != nil && w.log != nil {
+	// Always reconcile table 100 route so an external awg-quick down/up cannot leave a blackhole (H-12).
+	if err := w.mgr.SwitchActive(ctx, table, nextActive); err != nil {
+		if w.log != nil {
 			w.log.Warn("uplink route switch failed", "active", nextActive, "error", err)
-		} else if changed && w.log != nil {
+		}
+		return
+	}
+	if changed {
+		now := time.Now().UTC()
+		w.mu.Lock()
+		w.active = nextActive
+		w.lastSwitch = now
+		w.switchTimes = append(w.switchTimes, now)
+		w.mu.Unlock()
+		if w.log != nil {
 			w.log.Info("backbone uplink switched", "from", prevActive, "to", nextActive)
 		}
 	}
-}
-
-func (w *Watchdog) selectActiveLocked(pol *agentv1.UplinksPolicy) string {
-	if pol.Mode == "manual" && pol.ManualActive != "" {
-		for i := range pol.Uplinks {
-			u := &pol.Uplinks[i]
-			if u.Name == pol.ManualActive && u.Enabled {
-				if st := w.states[u.Name]; st != nil && st.healthy {
-					return u.Name
-				}
-			}
-		}
-		return ""
-	}
-	for i := range pol.Uplinks {
-		u := &pol.Uplinks[i]
-		if !u.Enabled {
-			continue
-		}
-		if st := w.states[u.Name]; st != nil && st.healthy {
-			return u.Name
-		}
-	}
-	return ""
 }

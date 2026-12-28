@@ -63,14 +63,15 @@ func WithPollTimeout(d time.Duration) Option {
 
 // RuntimeConfig holds the active Telegram bot configuration loaded from SQLite.
 type RuntimeConfig struct {
-	Enabled          bool
-	Token            string
-	AdminIDs         map[int64]bool
-	AlertsEnabled    bool
-	PublicBaseURL    string
-	BackupSchedule   string
-	BackupPassphrase string
-	Fingerprint      string
+	Enabled             bool
+	Token               string
+	AdminIDs            map[int64]bool
+	AlertsEnabled       bool
+	PublicBaseURL       string
+	BackupSchedule      string
+	BackupPassphrase    string
+	BackupPassphraseErr error
+	Fingerprint         string
 }
 
 // LoadConfig reads Telegram bot settings from store and decrypts the bot token via sealer.
@@ -131,7 +132,11 @@ func LoadConfig(ctx context.Context, st store.Store, sealer *auth.Sealer) (Runti
 		raw := strings.TrimSpace(bpSetting.Value)
 		if raw != "" {
 			if bpSetting.Encrypted && sealer != nil {
-				if plain, openErr := sealer.Open(raw); openErr == nil {
+				plain, openErr := sealer.Open(raw)
+				if openErr != nil {
+					// Fail-closed: never send a plaintext backup when sealed passphrase fails to decrypt (H-30).
+					cfg.BackupPassphraseErr = openErr
+				} else {
 					cfg.BackupPassphrase = strings.TrimSpace(plain)
 				}
 			} else {

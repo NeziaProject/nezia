@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -134,7 +135,7 @@ func (m *MCPServer) dispatchTool(ctx context.Context, name string, args map[stri
 	case "nezia_peer_list":
 		path := "/api/v1/peers?limit=200"
 		if q := strArg("q"); q != "" {
-			path += "&q=" + q
+			path += "&q=" + url.QueryEscape(q)
 		}
 		return callAPI(http.MethodGet, path, nil)
 	case "nezia_smart_entry_probe":

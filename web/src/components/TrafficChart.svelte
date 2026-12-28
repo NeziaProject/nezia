@@ -48,34 +48,34 @@
     }
 
     const dayKeys = [...perDayNode.keys()].sort();
-    const rawDaily = dayKeys.map((day) => {
+    // Compute monotonic per-day deltas per node first so a single node counter reset/reboot
+    // does not skew the fleet-wide sum.
+    const lastByNode = new Map<string, { rx: number; tx: number }>();
+    const bars: DayBar[] = [];
+
+    for (let i = 0; i < dayKeys.length; i++) {
+      const day = dayKeys[i]!;
+      const nodesMap = perDayNode.get(day)!;
       let rx = 0;
       let tx = 0;
-      for (const v of perDayNode.get(day)!.values()) {
-        rx += v.rx;
-        tx += v.tx;
+      for (const [nodeId, cur] of nodesMap.entries()) {
+        const prev = lastByNode.get(nodeId);
+        if (prev) {
+          rx += cur.rx >= prev.rx ? cur.rx - prev.rx : cur.rx;
+          tx += cur.tx >= prev.tx ? cur.tx - prev.tx : cur.tx;
+        } else {
+          rx += cur.rx;
+          tx += cur.tx;
+        }
+        lastByNode.set(nodeId, cur);
       }
-      return { day, rx, tx };
-    });
-
-    // Convert monotonic cumulative totals into per-day deltas when monotonically increasing
-    const bars: DayBar[] = [];
-    for (let i = 0; i < rawDaily.length; i++) {
-      const cur = rawDaily[i]!;
-      const prev = i > 0 ? rawDaily[i - 1]! : null;
-      let rx = cur.rx;
-      let tx = cur.tx;
-      if (prev && cur.rx >= prev.rx && cur.tx >= prev.tx) {
-        rx = cur.rx - prev.rx;
-        tx = cur.tx - prev.tx;
-      }
-      if (rawDaily.length > 1 && i === 0 && rawDaily[1]!.rx >= cur.rx) {
-        // First day is the baseline for cumulative deltas
+      if (dayKeys.length > 1 && i === 0) {
+        // First day is the baseline for cumulative per-node deltas
         continue;
       }
       bars.push({
-        date: cur.day,
-        label: cur.day.slice(5),
+        date: day,
+        label: day.slice(5),
         rx,
         tx,
         total: rx + tx,

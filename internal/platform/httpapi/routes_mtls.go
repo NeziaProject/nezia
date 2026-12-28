@@ -103,7 +103,7 @@ func (s *Server) handlePutMTLSSettings(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	s.fleet.MTLSAddr = nextAddr
+	s.fleet.SetMTLSAddr(nextAddr)
 	if cpID := s.cpOTANodeID(ctx); cpID != "" {
 		_, _ = s.store.BumpNodeGeneration(ctx, cpID)
 	}

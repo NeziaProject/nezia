@@ -41,7 +41,11 @@ func (p *Payload) AttachSubURL(subURL string) {
 	if u == "" {
 		return
 	}
-	p.Amnis.Commands.AddSub = fmt.Sprintf("amnis vpn add '%s'", u)
+	p.Amnis.Commands.AddSub = fmt.Sprintf("amnis vpn add '%s'", escapeSingleQuotes(u))
+}
+
+func escapeSingleQuotes(s string) string {
+	return strings.ReplaceAll(s, "'", `'\''`)
 }
 
 func buildAmnisMetadata(peer *domain.Peer, routes []RouteOption, vpnURI, selectedRouteID string) *AmnisMetadata {
@@ -64,12 +68,12 @@ func buildAmnisMetadata(peer *domain.Peer, routes []RouteOption, vpnURI, selecte
 			directEndpoint = rt.Endpoint
 			continue
 		}
-		if primaryRelay == "" && (rt.ID == selectedRouteID || rt.IsDefault) {
+		if selectedRouteID != "direct" && primaryRelay == "" && (rt.ID == selectedRouteID || (selectedRouteID == "" && rt.IsDefault)) {
 			primaryRelay = rt.Endpoint
 		}
 		failover = append(failover, rt.Endpoint)
 	}
-	if primaryRelay == "" && len(failover) > 0 {
+	if selectedRouteID != "direct" && primaryRelay == "" && len(failover) > 0 {
 		primaryRelay = failover[0]
 	}
 	if directEndpoint != "" {
@@ -78,10 +82,11 @@ func buildAmnisMetadata(peer *domain.Peer, routes []RouteOption, vpnURI, selecte
 
 	cmds := AmnisCommands{}
 	if vpnURI != "" {
+		safeURI := escapeSingleQuotes(vpnURI)
 		if primaryRelay != "" {
-			cmds.SetProfile = fmt.Sprintf("amnis vpn set '%s' --relay %s", vpnURI, primaryRelay)
+			cmds.SetProfile = fmt.Sprintf("amnis vpn set '%s' --relay %s", safeURI, primaryRelay)
 		} else {
-			cmds.SetProfile = fmt.Sprintf("amnis vpn set '%s'", vpnURI)
+			cmds.SetProfile = fmt.Sprintf("amnis vpn set '%s'", safeURI)
 		}
 	}
 	if primaryRelay != "" {

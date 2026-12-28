@@ -156,7 +156,7 @@ func RunSSHBootstrap(ctx context.Context, cfg *SSHBootstrapConfig, out io.Writer
 		EnvFile: "/etc/nezia/agent.env",
 		Remote:  true,
 	})
-	if runErr := runRemoteStdin(client, "mkdir -p /etc/nezia && umask 077 && cat > /etc/nezia/agent.env && rm -f /etc/nezia-agent/agent.env /usr/bin/nezia-agent 2>/dev/null || true", envPayload); runErr != nil {
+	if runErr := runRemoteStdin(client, "mkdir -p /etc/nezia && umask 077 && cat > /etc/nezia/agent.env && (rm -f /etc/nezia-agent/agent.env /usr/bin/nezia-agent 2>/dev/null || true)", envPayload); runErr != nil {
 		return fmt.Errorf("stream agent.env: %w", runErr)
 	}
 	if runErr := runRemoteStdin(client, "cat > /etc/systemd/system/nezia-agent.service", unitPayload); runErr != nil {

@@ -10,6 +10,15 @@ func computeDesiredETag(ds *DesiredState) string {
 	if ds.State == "draining" {
 		etag += "-draining"
 	}
+	if ds.HardeningProfile != "" {
+		etag += "-hp-" + ds.HardeningProfile
+	}
+	if ds.PublicDomain != "" {
+		etag += "-dom-" + shortJSONHash(ds.PublicDomain)
+	}
+	if ds.SafeMerge {
+		etag += "-sm"
+	}
 	if ds.TargetAgentVersion != "" {
 		etag += "-upg-" + ds.TargetAgentVersion
 	}
@@ -42,6 +51,12 @@ func computeDesiredETag(ds *DesiredState) string {
 	}
 	if ds.SmartEntry != nil {
 		etag += "-se-" + shortJSONHash(ds.SmartEntry)
+	}
+	if len(ds.Relays) > 0 {
+		etag += "-rel-" + shortJSONHash(ds.Relays)
+	}
+	if len(ds.Containers) > 0 {
+		etag += "-cnt-" + shortJSONHash(ds.Containers)
 	}
 	return etag
 }

@@ -148,15 +148,17 @@ func (c *DNSCache) Do(key string, txID uint16, fn func() ([]byte, []string, time
 	c.inflight[key] = call
 	c.mu.Unlock()
 
+	defer func() {
+		c.mu.Lock()
+		delete(c.inflight, key)
+		close(call.done)
+		c.mu.Unlock()
+	}()
+
 	call.wire, call.ips, call.ttl, call.err = fn()
-	if call.err == nil && len(call.wire) >= 12 {
+	if call.err == nil && isCacheableDNSResponse(call.wire) {
 		c.Set(key, call.wire, call.ips, call.ttl)
 	}
-
-	c.mu.Lock()
-	delete(c.inflight, key)
-	close(call.done)
-	c.mu.Unlock()
 
 	if call.err != nil {
 		return nil, nil, call.err
@@ -167,6 +169,20 @@ func (c *DNSCache) Do(key string, txID uint16, fn func() ([]byte, []string, time
 		binary.BigEndian.PutUint16(out[:2], txID)
 	}
 	return out, append([]string(nil), call.ips...), nil
+}
+
+// isCacheableDNSResponse rejects SERVFAIL (2), REFUSED (5), FORMERR (1), NOTIMP (4),
+// and truncated (TC=1) responses so transient upstream failures never poison the cache (H-14).
+func isCacheableDNSResponse(wire []byte) bool {
+	if len(wire) < 12 {
+		return false
+	}
+	flags := binary.BigEndian.Uint16(wire[2:4])
+	if flags&0x0200 != 0 { // TC (Truncated) bit
+		return false
+	}
+	rcode := flags & 0x000F
+	return rcode == 0 || rcode == 3 // NOERROR or NXDOMAIN only
 }
 
 // Clear flushes all cached DNS responses (called whenever ULM routing lists change).

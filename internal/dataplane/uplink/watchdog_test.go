@@ -54,8 +54,8 @@ func TestOnHostKeygenPreservesPrivateKeyAndTableOff(t *testing.T) {
 		Enabled:       true,
 		AssignedIP:    "10.8.1.250/32",
 		ExitEndpoint:  "198.51.100.20:443",
-		ExitPublicKey: "exitPubKeyBase64==",
-		PresharedKey:  "pskBase64==",
+		ExitPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+		PresharedKey:  "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=",
 		AWGParams:     []byte(`{"jc":4,"jmin":40,"jmax":70,"s1":15,"s2":25,"h1":"100","mtu":1340}`),
 	}
 
@@ -117,7 +117,7 @@ func TestRenderUplinkAWGConfStringClientParamsAndErrorSurface(t *testing.T) {
 		Enabled:       true,
 		AssignedIP:    "10.8.1.251/32",
 		ExitEndpoint:  "198.51.100.21:443",
-		ExitPublicKey: "exitPubKeyBase64==",
+		ExitPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 		AWGParams:     realClientParams,
 	}
 	if _, _, err := EnsureOnHostConfig(dir, spec); err != nil {
@@ -159,7 +159,7 @@ func TestRenderUplinkAWGConfStringClientParamsAndErrorSurface(t *testing.T) {
 		t.Fatal("expected error for invalid awg_params JSON")
 	}
 
-	// Standalone table inet nezia_uplink (P1-2).
+	// Standalone table inet nezia_uplink (P1-2 + H-11: MSS clamping must precede accept).
 	nftDoc, err := RenderUplinkNFT([]string{"awg-nl", "awg-nl-bak"})
 	if err != nil {
 		t.Fatalf("RenderUplinkNFT: %v", err)
@@ -173,6 +173,22 @@ func TestRenderUplinkAWGConfStringClientParamsAndErrorSurface(t *testing.T) {
 		if !strings.Contains(nftDoc, want) {
 			t.Fatalf("RenderUplinkNFT missing %q:\n%s", want, nftDoc)
 		}
+	}
+	if strings.Index(nftDoc, "tcp option maxseg size set rt mtu") > strings.Index(nftDoc, "meta mark set 0x4e5a accept") {
+		t.Fatalf("H-11 regression: MSS clamping must appear BEFORE accept:\n%s", nftDoc)
+	}
+
+	// C-05: reject path traversal in uplink name and newline injection in ExitEndpoint.
+	badName := *spec
+	badName.Name = "../../etc/passwd"
+	if _, _, err := EnsureOnHostConfig(dir, &badName); err == nil {
+		t.Fatal("expected error for path-traversal uplink name")
+	}
+	badEP := *spec
+	badEP.Name = "awg-inject"
+	badEP.ExitEndpoint = "198.51.100.21:443\nPostUp = id"
+	if _, _, err := EnsureOnHostConfig(dir, &badEP); err == nil {
+		t.Fatal("expected error for newline injection in exit_endpoint")
 	}
 }
 
@@ -262,7 +278,7 @@ func TestManagedUplinkEnablesAndDisablesSystemdUnit(t *testing.T) {
 				Enabled:       true,
 				AssignedIP:    "10.8.1.251/32",
 				ExitEndpoint:  "198.51.100.21:443",
-				ExitPublicKey: "exitPubKeyBase64==",
+				ExitPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 			},
 			{
 				Name:          "awg-off",
@@ -271,7 +287,7 @@ func TestManagedUplinkEnablesAndDisablesSystemdUnit(t *testing.T) {
 				Enabled:       false,
 				AssignedIP:    "10.8.1.252/32",
 				ExitEndpoint:  "198.51.100.22:443",
-				ExitPublicKey: "exitPubKeyBase64==",
+				ExitPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
 			},
 		},
 	}

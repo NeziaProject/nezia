@@ -68,6 +68,7 @@ type Server struct {
 	limiter       *rateLimiter
 	updates       *updateCache
 	probeCache    *probeULMCache
+	s3Mu          sync.Mutex
 	onBotCfg      func(ctx context.Context)
 	botStatus     func() BotStatus
 	onPeerDeliver func(ctx context.Context, peer *domain.Peer, target *domain.User)
@@ -102,24 +103,21 @@ func New(cfg *Config, st store.Store, sealer *auth.Sealer, bus *plugins.Bus, log
 			MTLSAddr:     c.MTLSAddr,
 			PublicDomain: c.PublicDomain,
 		},
-		delivery: &delivery.Service{Store: st},
-		bus:      bus,
-		pki:      &pki.Manager{Dir: c.PKIDir},
-		log:      log,
-		limiter:  newRateLimiter(),
-		updates:  newUpdateCache(),
+		delivery:   &delivery.Service{Store: st},
+		bus:        bus,
+		pki:        &pki.Manager{Dir: c.PKIDir},
+		log:        log,
+		limiter:    newRateLimiter(),
+		updates:    newUpdateCache(),
+		probeCache: newProbeULMCache(c.DataDir),
 	}
 }
 
 // SetBotReloadHook registers a callback invoked when Telegram bot settings change via API.
-func (s *Server) SetBotReloadHook(fn func(ctx context.Context)) {
-	s.onBotCfg = fn
-}
+func (s *Server) SetBotReloadHook(fn func(ctx context.Context)) { s.onBotCfg = fn }
 
 // SetBotStatusProvider registers a read-only status callback for GET /api/v1/bot/status.
-func (s *Server) SetBotStatusProvider(fn func() BotStatus) {
-	s.botStatus = fn
-}
+func (s *Server) SetBotStatusProvider(fn func() BotStatus) { s.botStatus = fn }
 
 // SetPeerDeliverHook registers an optional Telegram delivery callback invoked on peer transfer.
 func (s *Server) SetPeerDeliverHook(fn func(ctx context.Context, peer *domain.Peer, target *domain.User)) {
@@ -127,14 +125,21 @@ func (s *Server) SetPeerDeliverHook(fn func(ctx context.Context, peer *domain.Pe
 }
 
 // Handler returns the main WebUI + REST API + /sub + /agent/v1 HTTP handler.
-func (s *Server) Handler() http.Handler {
+func (s *Server) Handler() http.Handler { return s.buildHandler(true) }
+
+// PublicHandler serves WebUI + REST API + /sub + /invite WITHOUT /agent/v1/* for public :443 (H-26).
+func (s *Server) PublicHandler() http.Handler { return s.buildHandler(false) }
+
+func (s *Server) buildHandler(includeAgent bool) http.Handler {
 	mux := http.NewServeMux()
 	s.registerAuthRoutes(mux)
 	s.registerNodeRoutes(mux)
 	s.registerPeerRoutes(mux)
 	s.registerDeliveryRoutes(mux)
 	s.registerAdminRoutes(mux)
-	s.registerAgentRoutes(mux)
+	if includeAgent {
+		s.registerAgentRoutes(mux)
+	}
 	s.registerSSERoutes(mux)
 	s.registerSPARoutes(mux)
 	return s.withSecurityHeaders(s.withCorrelation(mux))
@@ -188,7 +193,7 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 			s.cfg.LoopbackAddr = nextLoop
 			s.cfg.MTLSAddr = nextMTLS
-			s.fleet.MTLSAddr = nextMTLS
+			s.fleet.SetMTLSAddr(nextMTLS)
 		}
 	}
 

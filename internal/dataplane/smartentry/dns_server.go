@@ -106,8 +106,12 @@ func (s *DNSServer) Stats() (total int64, hitPct float64, recent []agentv1.DNSQu
 	return total, hitPct, recent
 }
 
-// HandleQuery processes one raw wire-format DNS query and returns the wire-format reply.
+// HandleQuery processes one raw wire-format UDP DNS query and returns the wire-format reply.
 func (s *DNSServer) HandleQuery(ctx context.Context, query []byte) ([]byte, error) {
+	return s.handleQuery(ctx, query, "udp")
+}
+
+func (s *DNSServer) handleQuery(ctx context.Context, query []byte, transport string) ([]byte, error) {
 	var p dnsmessage.Parser
 	hdr, err := p.Start(query)
 	if err != nil || hdr.Response {
@@ -136,13 +140,19 @@ func (s *DNSServer) HandleQuery(ctx context.Context, query []byte) ([]byte, erro
 	} else if matched && routeID == ulm.RouteBypass {
 		routeTag = "bypass"
 	}
-	cacheKey := fmt.Sprintf("%s|%d|%s", domain, q.Type, routeTag)
+	// Include q.Class and transport (udp/tcp) in cacheKey so truncated UDP replies never poison TCP retries (H-14).
+	cacheKey := fmt.Sprintf("%s|%d|%d|%s|%s", domain, q.Type, q.Class, routeTag, transport)
 	start := time.Now()
 
 	if wire, ips, fresh, stale := s.cache.Get(cacheKey, hdr.ID); fresh {
 		s.cacheHits.Add(1)
 		if isVPN && s.injector != nil && len(ips) > 0 {
-			_ = s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout)
+			if injErr := s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout); injErr != nil {
+				if s.log != nil {
+					s.log.Warn("smartentry vpn_dst inject failed on cache hit", "domain", domain, "error", injErr)
+				}
+				return nil, injErr
+			}
 		}
 		s.recordEvent(domain, routeTag, listName, "cache", ips, time.Since(start))
 		return wire, nil
@@ -158,7 +168,12 @@ func (s *DNSServer) HandleQuery(ctx context.Context, query []byte) ([]byte, erro
 			return resp, nil
 		}
 		if isVPN && s.injector != nil && len(ips) > 0 {
-			_ = s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout)
+			if injErr := s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout); injErr != nil {
+				if s.log != nil {
+					s.log.Warn("smartentry vpn_dst inject failed on stale hit", "domain", domain, "error", injErr)
+				}
+				return nil, injErr
+			}
 		}
 		s.recordEvent(domain, routeTag, listName, "stale", ips, time.Since(start))
 		return wire, nil
@@ -189,7 +204,12 @@ func (s *DNSServer) resolveAndInject(ctx context.Context, cacheKey string, txID 
 		return nil, nil, err
 	}
 	if isVPN && s.injector != nil && len(ips) > 0 {
-		_ = s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout)
+		if injErr := s.injector.InjectIPs(ctx, ips, defaultDynamicIPTimeout); injErr != nil {
+			if s.log != nil {
+				s.log.Warn("smartentry vpn_dst inject failed", "error", injErr)
+			}
+			return nil, nil, injErr
+		}
 	}
 	return resp, ips, nil
 }

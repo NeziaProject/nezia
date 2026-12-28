@@ -59,14 +59,18 @@ func (b *Bus) Subscribe(bufSize int) (ch <-chan Event, unsubscribe func()) {
 
 // Publish broadcasts ev to all active subscribers without blocking slow consumers.
 func (b *Bus) Publish(ev *Event) {
-	if ev.Timestamp.IsZero() {
-		ev.Timestamp = time.Now().UTC()
+	if b == nil || ev == nil {
+		return
+	}
+	copyEv := *ev
+	if copyEv.Timestamp.IsZero() {
+		copyEv.Timestamp = time.Now().UTC()
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for _, ch := range b.subs {
 		select {
-		case ch <- *ev:
+		case ch <- copyEv:
 		default:
 		}
 	}

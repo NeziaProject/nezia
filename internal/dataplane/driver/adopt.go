@@ -98,10 +98,10 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		switch section {
 		case "[interface]":
-			switch k {
-			case "PrivateKey", "PostUp", "PostDown", "PreUp", "PreDown", "Table", "SaveConfig":
-				// Never export server private key or host shell hooks (ADR-0005/0011).
-			case "Address":
+			switch strings.ToLower(k) {
+			case "privatekey", "postup", "postdown", "preup", "predown", "table", "saveconfig":
+				// Never export server private key or host shell hooks (ADR-0005/0011, H-07).
+			case "address":
 				ip, _, _ := strings.Cut(strings.SplitN(v, ",", 2)[0], "/")
 				parts := strings.Split(strings.TrimSpace(ip), ".")
 				if len(parts) == 4 {
@@ -114,12 +114,12 @@ func ParseAWGFull(confText, clientsTableJSON string) (iface map[string]string, p
 			if cur == nil {
 				continue
 			}
-			switch k {
-			case "PublicKey":
+			switch strings.ToLower(k) {
+			case "publickey":
 				cur.PublicKey = v
-			case "AllowedIPs":
+			case "allowedips":
 				cur.AllowedIPs = v
-			case "PresharedKey":
+			case "presharedkey":
 				cur.PresharedKey = v
 			}
 		}

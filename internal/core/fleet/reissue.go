@@ -76,6 +76,10 @@ func (s *Service) ReissuePeer(ctx context.Context, peerID string, mode vpn.Migra
 		return nil, fmt.Errorf("%w: unsupported migration mode %q", domain.ErrInvalidInput, mode)
 	}
 
+	// Preserve existing split-tunnel AllowedIPs when reissuing so split peers are never reset to 0.0.0.0/0 (M-04).
+	if prevAllowed := extractPeerAllowedIPsFromConf(peer.RawConf); prevAllowed != "" {
+		params.ClientAllowedIPs = prevAllowed
+	}
 	rawConf, err := vpn.RenderClientConf(&params, clientPriv, psk, peer.AllowedIPs, peer.DeviceType == domain.DeviceRouter)
 	if err != nil {
 		return nil, err
@@ -135,7 +139,7 @@ func (s *Service) MigrateNodeConfigs(ctx context.Context, nodeID string, mode vp
 	if mode == "" {
 		mode = vpn.MigrationRerender
 	}
-	peers, _, err := s.Store.ListPeers(ctx, &store.PeerFilter{NodeID: node.ID, Limit: 500})
+	peers, _, err := s.Store.ListPeers(ctx, &store.PeerFilter{NodeID: node.ID, Limit: -1})
 	if err != nil {
 		return nil, err
 	}
@@ -195,4 +199,22 @@ func (s *Service) TransferPeer(ctx context.Context, peerID, targetUserID string,
 		Message: fmt.Sprintf("Peer %s transferred to user %s", peer.Name, target.ID),
 	})
 	return peer, target, nil
+}
+
+func extractPeerAllowedIPsFromConf(conf string) string {
+	inPeer := false
+	for raw := range strings.SplitSeq(conf, "\n") {
+		line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
+		if strings.HasPrefix(line, "[") {
+			inPeer = strings.EqualFold(line, "[Peer]")
+			continue
+		}
+		if !inPeer {
+			continue
+		}
+		if k, v, ok := strings.Cut(line, "="); ok && strings.EqualFold(strings.TrimSpace(k), "AllowedIPs") {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

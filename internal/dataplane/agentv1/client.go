@@ -70,18 +70,24 @@ func NewClient(cfg *ClientConfig) (*Client, error) {
 			return d.DialContext(ctx, "unix", sockPath)
 		}
 		baseURL = "http://nezia-local"
-	} else if cfg.CACertPath != "" || cfg.CertPath != "" {
+	} else if cfg.CACertPath != "" || cfg.CertPath != "" || cfg.KeyPath != "" {
 		tlsCfg, err := buildTLSConfig(cfg.CACertPath, cfg.CertPath, cfg.KeyPath)
 		if err != nil {
 			return nil, err
 		}
 		tr.TLSClientConfig = tlsCfg
+	} else {
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	}
 
 	return &Client{
 		baseURL: baseURL,
 		token:   strings.TrimSpace(cfg.NodeToken),
-		http:    &http.Client{Transport: tr, Timeout: timeout},
+		http: &http.Client{
+			Transport:     tr,
+			Timeout:       timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}, nil
 }
 
@@ -180,6 +186,9 @@ func buildTLSConfig(caPath, certPath, keyPath string) (*tls.Config, error) {
 			return nil, fmt.Errorf("invalid PEM in ca cert %s", caPath)
 		}
 		tlsCfg.RootCAs = pool
+	}
+	if (certPath != "") != (keyPath != "") {
+		return nil, errors.New("both client mTLS cert and key paths must be set together")
 	}
 	if certPath != "" && keyPath != "" {
 		cert, err := tls.LoadX509KeyPair(certPath, keyPath)

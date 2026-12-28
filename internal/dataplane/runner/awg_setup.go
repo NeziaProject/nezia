@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/buildinfo"
+	"github.com/NeziaProject/nezia/internal/core/vpn"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 )
 
@@ -29,17 +30,32 @@ func defaultRebootHost(ctx context.Context) error {
 }
 
 func defaultSetupAWG(ctx context.Context, spec *agentv1.AWGSetupSpec) (string, error) {
-	if spec == nil || strings.TrimSpace(spec.Script) == "" {
-		return "", errors.New("empty AWG setup script")
+	if spec == nil || strings.TrimSpace(spec.InterfaceName) == "" {
+		return "", errors.New("empty AWG setup spec")
 	}
-	if !strings.HasPrefix(spec.Script, "#!/usr/bin/env bash\n") {
-		return "", errors.New("invalid AWG setup script header")
+	// C-01: synthesize the setup script locally from declarative fields rather than executing
+	// arbitrary script bodies received over /agent/v1/desired-state.
+	plan, err := vpn.BuildAWG31Plan(&vpn.AWG31PlanOptions{
+		Mode:                   spec.Mode,
+		Engine:                 spec.Engine,
+		InterfaceName:          spec.InterfaceName,
+		ListenPort:             spec.ListenPort,
+		SubnetPrefix:           spec.SubnetPrefix,
+		I1:                     spec.I1,
+		UpgradeKernelAndReboot: spec.UpgradeKernelAndReboot,
+	})
+	if err != nil {
+		return "", fmt.Errorf("build local AWG 3.1+ plan: %w", err)
 	}
+	return runAWGSetupScript(ctx, plan.Script, spec)
+}
+
+func runAWGSetupScript(ctx context.Context, script string, spec *agentv1.AWGSetupSpec) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, awgSetupTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(cctx, "bash", "-s")
-	cmd.Stdin = strings.NewReader(spec.Script)
+	cmd.Stdin = strings.NewReader(script)
 	cmd.Env = append(os.Environ(),
 		"DEBIAN_FRONTEND=noninteractive",
 		"NEZIA_AGENT_SELF_EXEC=1",

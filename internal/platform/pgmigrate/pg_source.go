@@ -137,7 +137,7 @@ func loadFromLocalPSQL(ctx context.Context, dsn string, opts *SourceOptions) (*V
 	if psqlBin == "" {
 		psqlBin = "psql"
 	}
-	args := []string{"-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", dsn}
+	args := []string{"-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-d", dsn}
 	return runPSQLCommand(ctx, psqlBin, args)
 }
 

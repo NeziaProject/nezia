@@ -138,6 +138,8 @@ func Sync(
 		return nil, fmt.Errorf("write %s: %w", sc.ConfigPath, err)
 	}
 	if err := target.Restart(ctx); err != nil {
+		// Roll back server.json if container failed to restart with the new config (M-17).
+		_ = target.WriteFile(ctx, sc.ConfigPath, raw)
 		return nil, fmt.Errorf("restart %s: %w", sc.Container, err)
 	}
 	return res, nil

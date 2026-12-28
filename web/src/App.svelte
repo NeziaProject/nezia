@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import AppShell from './components/AppShell.svelte';
   import LogoMark from './components/LogoMark.svelte';
   import ToastHost from './components/ToastHost.svelte';
@@ -11,7 +12,7 @@
   import SetupPage from './pages/SetupPage.svelte';
   import UsersPage from './pages/UsersPage.svelte';
 
-  $effect(() => {
+  onMount(() => {
     void app.bootstrap();
   });
 </script>

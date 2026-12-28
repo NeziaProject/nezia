@@ -188,12 +188,17 @@ func (r *Runner) Step(ctx context.Context) {
 				Generation: st.Generation, OK: false, Detail: applyErr.Error(),
 			}}
 		} else {
-			r.etag = newETag
-			r.generation = st.Generation
-			rep.ReconciledGeneration = st.Generation
 			rep.Containers = outcome.Containers
 			rep.ExternalPeers = outcome.ExternalPeers
 			needCPRestart, needRestart, needReboot, restartReason = r.runPostApplyOps(ctx, st, rep, outcome.Detail, prevGen)
+			// Only advance ETag and generation after post-apply ops succeed so failed OTA/ops retry cleanly (H-08).
+			if rep.Health != agentv1.HealthError && !needReboot {
+				r.etag = newETag
+				r.generation = st.Generation
+				rep.ReconciledGeneration = st.Generation
+			} else {
+				rep.ReconciledGeneration = prevGen
+			}
 		}
 	}
 

@@ -61,16 +61,18 @@ func ValidateRule(r agentv1.RelayRule) error {
 		return fmt.Errorf("relay %d: invalid target_port %d", r.ID, r.TargetPort)
 	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(r.TargetHost))
-	if err != nil || !addr.Is4() || addr.IsUnspecified() || addr.IsMulticast() {
+	if err != nil || !addr.Is4() || addr.IsUnspecified() || addr.IsMulticast() || addr.IsLoopback() {
 		return fmt.Errorf("relay %d: target_host must be a routable IPv4 literal, got %q", r.ID, r.TargetHost)
 	}
 	return nil
 }
 
 // BuildNFTDocument renders an atomic, idempotent nftables document for all managed relays.
+// Byte/packet counters live in `chain forward` (filter hook) so every packet is counted rather
+// than only the first conntrack packet in `type nat` chains (H-10).
 func BuildNFTDocument(rules []agentv1.RelayRule) (string, error) {
 	seen := make(map[string]struct{}, len(rules))
-	var pre, post strings.Builder
+	var pre, post, fwd strings.Builder
 	for _, r := range rules {
 		if err := ValidateRule(r); err != nil {
 			return "", err
@@ -82,10 +84,16 @@ func BuildNFTDocument(rules []agentv1.RelayRule) (string, error) {
 		seen[key] = struct{}{}
 		host := strings.TrimSpace(r.TargetHost)
 		fmt.Fprintf(&pre,
-			"\t\tfib daddr type local %s dport %d counter dnat to %s:%d comment \"nezia-relay-in-%d\"\n",
-			r.Protocol, r.ListenPort, host, r.TargetPort, r.ID)
+			"\t\tfib daddr type local %s dport %d dnat to %s:%d\n",
+			r.Protocol, r.ListenPort, host, r.TargetPort)
 		fmt.Fprintf(&post,
-			"\t\tct status dnat ct original proto-dst %d ip daddr %s %s dport %d counter masquerade comment \"nezia-relay-out-%d\"\n",
+			"\t\tct status dnat ct original proto-dst %d ip daddr %s %s dport %d masquerade\n",
+			r.ListenPort, host, r.Protocol, r.TargetPort)
+		fmt.Fprintf(&fwd,
+			"\t\tct status dnat ct original proto-dst %d ip daddr %s %s dport %d counter meta mark set 0x4e5a comment \"nezia-relay-in-%d\"\n",
+			r.ListenPort, host, r.Protocol, r.TargetPort, r.ID)
+		fmt.Fprintf(&fwd,
+			"\t\tct status dnat ct original proto-dst %d ip saddr %s %s sport %d counter meta mark set 0x4e5a comment \"nezia-relay-out-%d\"\n",
 			r.ListenPort, host, r.Protocol, r.TargetPort, r.ID)
 	}
 
@@ -93,6 +101,8 @@ func BuildNFTDocument(rules []agentv1.RelayRule) (string, error) {
 	fmt.Fprintf(&doc, "table ip %s\ndelete table ip %s\ntable ip %s {\n", TableName, TableName, TableName)
 	doc.WriteString("\tchain prerouting {\n\t\ttype nat hook prerouting priority -101; policy accept;\n")
 	doc.WriteString(pre.String())
+	doc.WriteString("\t}\n\tchain forward {\n\t\ttype filter hook forward priority -5; policy accept;\n")
+	doc.WriteString(fwd.String())
 	doc.WriteString("\t}\n\tchain postrouting {\n\t\ttype nat hook postrouting priority 99; policy accept;\n")
 	doc.WriteString(post.String())
 	doc.WriteString("\t}\n}\n")
@@ -121,8 +131,19 @@ func SyncWith(ctx context.Context, run Runner, rules []agentv1.RelayRule, draini
 	if _, err := run.Run(ctx, "", "sysctl", "-w", "net.ipv4.ip_forward=1"); err != nil {
 		return 0, fmt.Errorf("enable ipv4 forwarding: %w", err)
 	}
-	if _, err := run.Run(ctx, doc, "nft", "-f", "-"); err != nil {
-		return 0, fmt.Errorf("apply nftables relay table: %w", err)
+	// Preserve live nftables counters when the rendered table matches disk and is already loaded (H-10).
+	skipTableRecreate := false
+	if _, ok := run.(execRunner); ok {
+		if prev, rErr := os.ReadFile(relayNFTPath); rErr == nil && string(prev) == doc {
+			if _, lErr := run.Run(ctx, "", "nft", "list", "table", "ip", TableName); lErr == nil {
+				skipTableRecreate = true
+			}
+		}
+	}
+	if !skipTableRecreate {
+		if _, err := run.Run(ctx, doc, "nft", "-f", "-"); err != nil {
+			return 0, fmt.Errorf("apply nftables relay table: %w", err)
+		}
 	}
 	if _, ok := run.(execRunner); ok {
 		if os.MkdirAll(filepath.Dir(relayNFTPath), 0o750) == nil {
@@ -137,100 +158,4 @@ func SyncWith(ctx context.Context, run Runner, rules []agentv1.RelayRule, draini
 		log.Info("nftables relays reconciled", "table", TableName, "rules", len(rules))
 	}
 	return len(rules), nil
-}
-
-type chainRef struct{ family, table, chain string }
-
-func findDropForwardChains(ruleset string) []chainRef {
-	var (
-		chains     []chainRef
-		fam, tbl   string
-		chn        string
-		inChain    bool
-		isForward  bool
-		policyDrop bool
-	)
-	flush := func() {
-		if inChain && isForward && policyDrop && (fam == "ip" || fam == "inet") && tbl != "" && chn != "" {
-			chains = append(chains, chainRef{family: fam, table: tbl, chain: chn})
-		}
-		inChain, isForward, policyDrop = false, false, false
-	}
-	for line := range strings.SplitSeq(ruleset, "\n") {
-		trim := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trim, "table "):
-			flush()
-			if p := strings.Fields(trim); len(p) >= 3 {
-				fam, tbl = p[1], p[2]
-			}
-		case strings.HasPrefix(trim, "chain "):
-			flush()
-			if p := strings.Fields(trim); len(p) >= 2 {
-				chn = p[1]
-				inChain = true
-			}
-		case inChain && trim == "}":
-			flush()
-		case inChain:
-			if strings.Contains(trim, "hook forward") {
-				isForward = true
-			}
-			if strings.Contains(trim, "policy drop") {
-				policyDrop = true
-			}
-		}
-	}
-	flush()
-	return chains
-}
-
-func removeForwardHooks(ctx context.Context, run Runner) {
-	removeRulesByComment(ctx, run, forwardComment)
-}
-
-func removeRulesByComment(ctx context.Context, run Runner, comment string) {
-	out, err := run.Run(ctx, "", "nft", "-a", "list", "ruleset")
-	if err != nil {
-		return
-	}
-	var fam, tbl, chn string
-	for line := range strings.SplitSeq(string(out), "\n") {
-		trim := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trim, "table "):
-			if p := strings.Fields(trim); len(p) >= 3 {
-				fam, tbl = p[1], p[2]
-			}
-		case strings.HasPrefix(trim, "chain "):
-			if p := strings.Fields(trim); len(p) >= 2 {
-				chn = p[1]
-			}
-		case strings.Contains(trim, comment):
-			if _, after, ok := strings.Cut(trim, "# handle "); ok {
-				handle := strings.Fields(after)[0]
-				_, _ = run.Run(ctx, "", "nft", "delete", "rule", fam, tbl, chn, "handle", handle)
-			}
-		}
-	}
-}
-
-func applyForwardHooks(ctx context.Context, run Runner, rules []agentv1.RelayRule, log *slog.Logger) {
-	removeForwardHooks(ctx, run)
-	out, err := run.Run(ctx, "", "nft", "list", "ruleset")
-	if err != nil {
-		return
-	}
-	for _, c := range findDropForwardChains(string(out)) {
-		_, _ = run.Run(ctx, "", "nft", "insert", "rule", c.family, c.table, c.chain,
-			"ct", "state", "established,related", "counter", "accept", "comment", `"`+forwardComment+`"`)
-		for _, r := range rules {
-			if _, err := run.Run(ctx, "", "nft", "insert", "rule", c.family, c.table, c.chain,
-				"ct", "status", "dnat", "ip", "daddr", strings.TrimSpace(r.TargetHost),
-				r.Protocol, "dport", strconv.Itoa(r.TargetPort),
-				"counter", "accept", "comment", `"`+forwardComment+`"`); err != nil && log != nil {
-				log.Warn("failed to insert nft forward hook", "chain", c.chain, "error", err)
-			}
-		}
-	}
 }

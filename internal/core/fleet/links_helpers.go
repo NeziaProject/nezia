@@ -68,10 +68,6 @@ func (s *Service) queueTargetInfraIface(
 	if err != nil {
 		return nil, err
 	}
-	gen, err := s.Store.BumpNodeGeneration(ctx, toNode.ID)
-	if err != nil {
-		return nil, err
-	}
 	spec := &AWGSetupSpec{
 		RequestID:     uuid.NewString(),
 		Mode:          plan.Mode,
@@ -79,12 +75,12 @@ func (s *Service) queueTargetInfraIface(
 		InterfaceName: plan.InterfaceName,
 		ListenPort:    plan.ListenPort,
 		SubnetPrefix:  plan.SubnetPrefix,
-		Script:        plan.Script,
-		TargetGen:     gen,
+		I1:            plan.I1,
+		TargetGen:     toNode.DesiredGeneration + 1,
 	}
 	rawSpec, _ := json.Marshal(spec)
-	if err := s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(toNode.ID), Value: string(rawSpec)}); err != nil {
-		return nil, err
+	if upErr := s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(toNode.ID), Value: string(rawSpec)}); upErr != nil {
+		return nil, upErr
 	}
 	aclQueued := false
 	if autoACL {
@@ -94,6 +90,16 @@ func (s *Service) queueTargetInfraIface(
 				_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: PendingInterfaceACLKey(toNode.ID, ifaceName), Value: string(rawACL)})
 				aclQueued = true
 			}
+		}
+	}
+	gen, err := s.Store.BumpNodeGeneration(ctx, toNode.ID)
+	if err != nil {
+		return nil, err
+	}
+	if gen != spec.TargetGen {
+		spec.TargetGen = gen
+		if updated, mErr := json.Marshal(spec); mErr == nil {
+			_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{Key: AWGSetupSettingKey(toNode.ID), Value: string(updated)})
 		}
 	}
 	return &LinkResult{

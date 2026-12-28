@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
@@ -171,8 +172,16 @@ func (m *Manager) loadOwnedPeer(ctx context.Context, user *domain.User, isAdmin 
 	if err != nil {
 		return nil, false
 	}
-	if !isAdmin && p.UserID != user.ID {
-		return nil, false
+	if !isAdmin {
+		if p.UserID != user.ID {
+			return nil, false
+		}
+		if p.Status == domain.PeerStatusDisabled || p.Status == domain.PeerStatusExpired {
+			return nil, false
+		}
+		if p.ExpiresAt != nil && !p.ExpiresAt.After(time.Now().UTC()) {
+			return nil, false
+		}
 	}
 	return p, true
 }

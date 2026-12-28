@@ -51,6 +51,9 @@ func (d *DB) GetUserByTelegramID(ctx context.Context, tgID int64) (*domain.User,
 
 // GetUserByAPIKeyHash retrieves a user by SHA-256 hash of their personal API key.
 func (d *DB) GetUserByAPIKeyHash(ctx context.Context, keyHash string) (*domain.User, error) {
+	if strings.TrimSpace(keyHash) == "" {
+		return nil, domain.ErrNotFound
+	}
 	return d.getUserWhere(ctx, "api_key_hash = ?", keyHash)
 }
 

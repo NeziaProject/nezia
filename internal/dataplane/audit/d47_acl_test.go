@@ -84,13 +84,14 @@ func TestRenderDefaultDenyInputNFTForwardDropAndUntrustedIfaces(t *testing.T) {
 		t.Fatalf("RenderDefaultDenyInputNFT: %v", err)
 	}
 	dropIdx := strings.Index(doc, `iifname { "awg-nl", "awg-ru-bak" } drop`)
-	allowIdx := strings.Index(doc, `iifname { "awg*", "wg*" } accept`)
+	allowIdx := strings.Index(doc, `iifname "awg*" accept`)
 	mtlsIdx := strings.Index(doc, "meta mark 0x4e5a4d54 accept")
 	if dropIdx == -1 || allowIdx == -1 || mtlsIdx == -1 {
 		t.Fatalf("missing expected input isolation rules:\n%s", doc)
 	}
-	if mtlsIdx >= dropIdx || dropIdx >= allowIdx {
-		t.Fatalf("expected order mTLS < untrusted-drop < blanket-awg-accept:\n%s", doc)
+	// H-09: UntrustedVPNIfaces drop MUST come before mTLS mark accept and blanket awg* accept.
+	if dropIdx >= mtlsIdx || mtlsIdx >= allowIdx {
+		t.Fatalf("expected order untrusted-drop < mTLS < blanket-awg-accept:\n%s", doc)
 	}
 	if strings.Contains(doc, "bad;iface") {
 		t.Fatalf("invalid iface name must be stripped:\n%s", doc)
@@ -99,7 +100,8 @@ func TestRenderDefaultDenyInputNFTForwardDropAndUntrustedIfaces(t *testing.T) {
 		"chain forward {",
 		"type filter hook forward priority 0; policy drop;",
 		"meta mark 0x4e5a accept",
-		`iifname { "awg*", "wg*" } oifname "ens3" accept`,
+		`iifname "awg*" oifname "ens3" accept`,
+		`iifname "wg*" oifname "ens3" accept`,
 	} {
 		if !strings.Contains(doc, want) {
 			t.Fatalf("missing forward isolation rule %q:\n%s", want, doc)

@@ -230,7 +230,7 @@ func (s *Server) resolvePublicSubURL(r *http.Request, rawTok string) string {
 		return "https://" + dom + "/sub/" + rawTok
 	}
 	host := strings.TrimSpace(r.Host)
-	if host == "" {
+	if host == "" || !isSafeSubHost(host) {
 		return ""
 	}
 	scheme := "https"

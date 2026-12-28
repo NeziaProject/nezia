@@ -115,11 +115,9 @@ func (c *Coordinator) Apply(ctx context.Context, pol *agentv1.SmartEntryPolicy, 
 	c.cancelLoop = cancel
 	c.mu.Unlock()
 
-	if err := c.SyncNow(ctx); err != nil {
-		return err
-	}
+	// Start periodic syncLoop regardless of transient initial SyncNow failure (M-22).
 	go c.syncLoop(loopCtx)
-	return nil
+	return c.SyncNow(ctx)
 }
 
 // Stop shuts down the background sync loop and embedded Go DNS server.

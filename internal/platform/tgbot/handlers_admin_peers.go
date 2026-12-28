@@ -89,7 +89,13 @@ func (m *Manager) showAdminPeersPage(ctx context.Context, b *bot.Bot, chatID int
 	now := time.Now().UTC()
 	filtered := filterPeerList(allPeers, filter, now)
 	total := len(filtered)
-	start := min(page*adminPeersPageSize, total)
+	// Clamp page BEFORE multiplying by adminPeersPageSize to prevent integer overflow panic (M-33).
+	maxPage := 0
+	if total > 0 {
+		maxPage = (total - 1) / adminPeersPageSize
+	}
+	page = min(max(page, 0), maxPage)
+	start := page * adminPeersPageSize
 	end := min(start+adminPeersPageSize, total)
 	slice := filtered[start:end]
 

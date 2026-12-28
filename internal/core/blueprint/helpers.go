@@ -13,16 +13,16 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/fleet"
 )
 
-func (e *Engine) loadNodeMap(ctx context.Context) map[string]*domain.Node {
+func (e *Engine) loadNodeMap(ctx context.Context) (map[string]*domain.Node, error) {
 	nodes, err := e.Store.ListNodes(ctx)
 	if err != nil {
-		return map[string]*domain.Node{}
+		return nil, err
 	}
 	out := make(map[string]*domain.Node, len(nodes))
 	for i := range nodes {
 		out[strings.ToLower(nodes[i].Name)] = &nodes[i]
 	}
-	return out
+	return out, nil
 }
 
 func defaultRole(r string) string {

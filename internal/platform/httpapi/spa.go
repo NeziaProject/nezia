@@ -51,6 +51,13 @@ func (s *Server) registerSPARoutes(mux *http.ServeMux) {
 			return
 		}
 
+		// Never serve index.html for missing static assets (prevents SW cache poisoning after OTA).
+		if isStaticAssetPath(clean) {
+			w.Header().Set("Cache-Control", "no-store")
+			http.NotFound(w, r)
+			return
+		}
+
 		// SPA client-side route fallback to index.html
 		indexBytes, idxErr := fs.ReadFile(dist, "index.html")
 		if idxErr != nil {
@@ -63,4 +70,17 @@ func (s *Server) registerSPARoutes(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+func isStaticAssetPath(clean string) bool {
+	if strings.HasPrefix(clean, "assets/") {
+		return true
+	}
+	switch strings.ToLower(path.Ext(clean)) {
+	case ".js", ".mjs", ".css", ".map", ".svg", ".png", ".jpg", ".jpeg", ".webp",
+		".ico", ".woff", ".woff2", ".webmanifest", ".json", ".txt", ".xml":
+		return true
+	default:
+		return false
+	}
 }

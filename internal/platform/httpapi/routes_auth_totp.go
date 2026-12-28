@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"github.com/NeziaProject/nezia/internal/core/auth"
+	"github.com/NeziaProject/nezia/internal/core/domain"
 )
+
+func totpPendingKey(adminID string) string { return "totp_pending:" + adminID }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 	sessions, err := s.store.ListSessionsByAdmin(r.Context(), actorFrom(r.Context()).AdminID)
@@ -20,7 +23,26 @@ func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteSession(r.Context(), r.PathValue("id")); err != nil {
+	actor := actorFrom(r.Context())
+	targetID := r.PathValue("id")
+	// Prevent cross-admin session revocation IDOR (LOW).
+	sessions, err := s.store.ListSessionsByAdmin(r.Context(), actor.AdminID)
+	if err != nil {
+		writeDomainError(w, err)
+		return
+	}
+	owned := false
+	for i := range sessions {
+		if sessions[i].ID == targetID {
+			owned = true
+			break
+		}
+	}
+	if !owned {
+		writeError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if err := s.store.DeleteSession(r.Context(), targetID); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -51,9 +73,12 @@ func (s *Server) handleTOTPEnroll(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	admin.TOTPSecretEnc = sealed
-	admin.TOTPEnabled = false
-	if err = s.store.UpdateAdmin(r.Context(), admin); err != nil {
+	// H-22: stage pending TOTP secret without disabling an already-active TOTP enrollment.
+	if err = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{
+		Key:       totpPendingKey(admin.ID),
+		Value:     sealed,
+		Encrypted: true,
+	}); err != nil {
 		writeDomainError(w, err)
 		return
 	}
@@ -76,16 +101,22 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		writeDomainError(w, err)
 		return
 	}
-	secret, err := s.sealer.Open(admin.TOTPSecretEnc)
+	sealed := admin.TOTPSecretEnc
+	if st, sErr := s.store.GetSetting(r.Context(), totpPendingKey(admin.ID)); sErr == nil && st != nil && st.Value != "" {
+		sealed = st.Value
+	}
+	secret, err := s.sealer.Open(sealed)
 	if err != nil || !auth.VerifyTOTP(secret, req.Code, time.Now().UTC()) {
 		writeError(w, http.StatusBadRequest, "invalid totp code")
 		return
 	}
+	admin.TOTPSecretEnc = sealed
 	admin.TOTPEnabled = true
 	if err = s.store.UpdateAdmin(r.Context(), admin); err != nil {
 		writeDomainError(w, err)
 		return
 	}
+	_ = s.store.UpsertSetting(r.Context(), &domain.SystemSetting{Key: totpPendingKey(admin.ID), Value: "", Encrypted: true})
 	writeJSON(w, http.StatusOK, map[string]bool{"totp_enabled": true})
 }
 

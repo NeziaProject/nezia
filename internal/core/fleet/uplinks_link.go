@@ -5,8 +5,6 @@ package fleet
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -73,13 +71,8 @@ func (s *Service) LinkExitNode(ctx context.Context, in *LinkExitInput) (*LinkExi
 	if pol == nil {
 		pol, _ = NormalizeUplinksPolicy(nil)
 	}
-	// Reserve any IPs already assigned to pending uplinks targeting this exit interface.
-	for i := range pol.Uplinks {
-		existing := &pol.Uplinks[i]
-		if existing.ExitNodeID == exitNode.ID && existing.ExitIfaceName == exitIface && existing.AssignedIP != "" {
-			used = append(used, existing.AssignedIP)
-		}
-	}
+	// Reserve any IPs already assigned to pending uplinks across ALL entry nodes targeting this exit interface (C-05).
+	used = append(used, s.collectPendingExitIPs(ctx, exitNode.ID, exitIface)...)
 	assignedIP, err := vpn.AllocateClientIP(awgParams.SubnetPrefix, used)
 	if err != nil {
 		return nil, fmt.Errorf("allocate uplink IP on %s: %w", exitNode.Name, err)
@@ -145,80 +138,6 @@ func (s *Service) LinkExitNode(ctx context.Context, in *LinkExitInput) (*LinkExi
 		EntryDesiredGen:    gen,
 		ExitACLAutoUpdated: aclUpdated,
 	}, nil
-}
-
-// reconcileUplinkPublicKeys completes the Zero-Trust handshake: when the Entry agent reports
-// its locally generated Curve25519 PublicKey, CP registers the infra peer on the Exit node.
-func (s *Service) reconcileUplinkPublicKeys(ctx context.Context, entryNode *domain.Node, rep *UplinksReport) {
-	pol := s.GetUplinksPolicy(ctx, entryNode.ID)
-	if pol == nil || len(pol.Uplinks) == 0 {
-		return
-	}
-	pubByName := make(map[string]string, len(rep.Uplinks))
-	for _, st := range rep.Uplinks {
-		if strings.TrimSpace(st.PublicKey) != "" {
-			pubByName[st.Name] = strings.TrimSpace(st.PublicKey)
-		}
-	}
-	changed := false
-	for i := range pol.Uplinks {
-		u := &pol.Uplinks[i]
-		pub := pubByName[u.Name]
-		if !u.Managed || u.ExitNodeID == "" || pub == "" {
-			continue
-		}
-		if u.EntryPublicKey == pub && u.ExitPeerID != "" {
-			continue
-		}
-		peerID, err := s.ensureExitInfraPeer(ctx, entryNode, u, pub)
-		if err != nil {
-			continue
-		}
-		u.EntryPublicKey = pub
-		u.ExitPeerID = peerID
-		changed = true
-	}
-	if changed {
-		if raw, err := json.Marshal(pol); err == nil {
-			_ = s.Store.UpsertSetting(ctx, &domain.SystemSetting{
-				Key:   UplinksSettingKey(entryNode.ID),
-				Value: string(raw),
-			})
-		}
-	}
-}
-
-func (s *Service) ensureExitInfraPeer(ctx context.Context, entryNode *domain.Node, u *UplinkSpec, pubKey string) (string, error) {
-	if existing, err := s.Store.GetPeerByNodeClientID(ctx, u.ExitNodeID, pubKey); err == nil && existing != nil {
-		return existing.ID, nil
-	}
-	ownerID, err := s.ensureDefaultOwner(ctx)
-	if err != nil {
-		return "", err
-	}
-	gen, err := s.Store.BumpNodeGeneration(ctx, u.ExitNodeID)
-	if err != nil {
-		return "", err
-	}
-	peer := &domain.Peer{
-		UserID:            ownerID,
-		NodeID:            u.ExitNodeID,
-		InterfaceName:     u.ExitIfaceName,
-		Protocol:          domain.ProtocolAWG,
-		ClientID:          pubKey,
-		Name:              fmt.Sprintf("backbone:%s:%s", entryNode.Name, u.Name),
-		Status:            domain.PeerStatusProvisioning,
-		Origin:            domain.PeerOriginManaged,
-		DeviceType:        domain.DeviceRouter,
-		PublicKey:         pubKey,
-		PresharedKey:      u.PresharedKey,
-		AllowedIPs:        u.AssignedIP,
-		PendingGeneration: gen,
-	}
-	if err := s.Store.CreatePeer(ctx, peer); err != nil && !errors.Is(err, domain.ErrConflict) {
-		return "", err
-	}
-	return peer.ID, nil
 }
 
 func defaultUplinkName(exitName string, existing []UplinkSpec) string {

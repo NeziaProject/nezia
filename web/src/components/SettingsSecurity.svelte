@@ -31,9 +31,26 @@
 
   async function saveTelegramId(e: SubmitEvent): Promise<void> {
     e.preventDefault();
-    busyTg = true;
     const trimmed = tgIdInput.trim();
-    const num = trimmed ? Number(trimmed) : null;
+    let num: number | null = null;
+    if (trimmed !== '') {
+      if (!/^\d+$/.test(trimmed)) {
+        app.toast(
+          app.lang === 'ru'
+            ? 'Telegram ID должен содержать только цифры'
+            : 'Telegram ID must be a positive numeric ID',
+          'err'
+        );
+        return;
+      }
+      const parsed = Number(trimmed);
+      if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+        app.toast(app.lang === 'ru' ? 'Некорректный Telegram ID' : 'Invalid Telegram ID', 'err');
+        return;
+      }
+      num = parsed;
+    }
+    busyTg = true;
     try {
       const res = await api.patchMe(num);
       app.admin = res.admin;

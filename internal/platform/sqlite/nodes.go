@@ -6,6 +6,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -101,15 +102,15 @@ func (d *DB) ListNodes(ctx context.Context) ([]domain.Node, error) {
 	return out, rows.Err()
 }
 
-// UpdateNode persists updates to a node record.
+// UpdateNode persists updates to a node record while never regressing desired_generation (C-09).
 func (d *DB) UpdateNode(ctx context.Context, n *domain.Node) error {
 	n.UpdatedAt = time.Now().UTC()
 	res, err := d.writer.ExecContext(ctx, `
 		UPDATE nodes SET
 			owner_id = ?, name = ?, role = ?, status = ?, engine = ?, safe_merge = ?,
 			endpoint = ?, agent_token_hash = ?, agent_version = ?, poll_interval_sec = ?,
-			desired_generation = ?, reported_generation = ?, hardening_profile = ?,
-			awg_server_config = ?, awg_client_params = ?, xray_server_config = ?,
+			desired_generation = MAX(desired_generation, ?), reported_generation = MAX(reported_generation, ?),
+			hardening_profile = ?, awg_server_config = ?, awg_client_params = ?, xray_server_config = ?,
 			last_audit = ?, telemetry = ?, last_seen_at = ?, updated_at = ?
 		WHERE id = ?`,
 		n.OwnerID, n.Name, string(n.Role), string(n.Status), string(n.Engine), boolToInt(n.SafeMerge),
@@ -118,6 +119,37 @@ func (d *DB) UpdateNode(ctx context.Context, n *domain.Node) error {
 		rawJSONNull(n.AWGServerConfig), rawJSONNull(n.AWGClientParams), rawJSONNull(n.XrayServerConfig),
 		rawJSONNull(n.LastAudit), rawJSONNull(n.Telemetry), formatTimePtr(n.LastSeenAt),
 		formatTime(n.UpdatedAt), n.ID,
+	)
+	if err != nil {
+		return mapSQLiteErr(err)
+	}
+	return checkRowsAffected(res)
+}
+
+// UpdateNodeReport atomically updates heartbeat/audit/reported_generation without touching desired_generation (C-09).
+func (d *DB) UpdateNodeReport(ctx context.Context, nodeID string, status domain.NodeStatus, reportedGen int64, lastAudit json.RawMessage, lastSeen time.Time) error {
+	nowStr := formatTime(time.Now().UTC())
+	res, err := d.writer.ExecContext(ctx, `
+		UPDATE nodes SET
+			status = ?,
+			reported_generation = MAX(reported_generation, ?),
+			last_audit = COALESCE(?, last_audit),
+			last_seen_at = ?,
+			updated_at = ?
+		WHERE id = ?`,
+		string(status), reportedGen, rawJSONNull(lastAudit), formatTime(lastSeen), nowStr, nodeID,
+	)
+	if err != nil {
+		return mapSQLiteErr(err)
+	}
+	return checkRowsAffected(res)
+}
+
+// UpdateNodeStatus atomically updates only node status without racing desired_generation (C-09).
+func (d *DB) UpdateNodeStatus(ctx context.Context, nodeID string, status domain.NodeStatus) error {
+	res, err := d.writer.ExecContext(ctx, `
+		UPDATE nodes SET status = ?, updated_at = ? WHERE id = ?`,
+		string(status), formatTime(time.Now().UTC()), nodeID,
 	)
 	if err != nil {
 		return mapSQLiteErr(err)

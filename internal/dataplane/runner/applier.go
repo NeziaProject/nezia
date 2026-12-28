@@ -100,6 +100,22 @@ func (a *HostApplier) Apply(ctx context.Context, st *agentv1.DesiredState) (*App
 
 func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredState, hasDocker bool) ([]string, error) {
 	var details []string
+	if st.MTLSFirewall != nil {
+		allowed, err := relay.SyncMTLSFirewall(ctx, st.MTLSFirewall, a.Log)
+		if err != nil {
+			return nil, fmt.Errorf("reconcile mtls firewall: %w", err)
+		}
+		details = append(details, fmt.Sprintf("mtls:%d", allowed))
+	}
+	if st.MTLSFirewall != nil || len(st.PortACLs) > 0 || len(st.UntrustedVPNIfaces) > 0 {
+		// P0-2 / N-2 / H-01: refresh table inet nezia_input BEFORE relay.Sync so relay forward hooks survive.
+		dockerSafe := hasDocker || st.HardeningProfile == "docker-safe"
+		if refreshed, rErr := audit.RefreshInputNFTIfPresent(ctx, collectD47Options(st, dockerSafe), a.Log); rErr != nil {
+			return nil, fmt.Errorf("refresh nezia_input: %w", rErr)
+		} else if refreshed {
+			details = append(details, "input-nft:refreshed")
+		}
+	}
 	if st.Relays != nil {
 		count, err := relay.Sync(ctx, st.Relays, st.State == agentv1.StateDraining, a.Log)
 		if err != nil {
@@ -113,22 +129,6 @@ func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredS
 			return nil, fmt.Errorf("reconcile mesh: %w", err)
 		}
 		details = append(details, fmt.Sprintf("mesh:%d", rules))
-	}
-	if st.MTLSFirewall != nil {
-		allowed, err := relay.SyncMTLSFirewall(ctx, st.MTLSFirewall, a.Log)
-		if err != nil {
-			return nil, fmt.Errorf("reconcile mtls firewall: %w", err)
-		}
-		details = append(details, fmt.Sprintf("mtls:%d", allowed))
-	}
-	if st.MTLSFirewall != nil || len(st.PortACLs) > 0 || len(st.UntrustedVPNIfaces) > 0 {
-		// P0-2 / N-2: keep table inet nezia_input synced with mTLS, PortACLs, and UntrustedVPNIfaces.
-		dockerSafe := hasDocker || st.HardeningProfile == "docker-safe"
-		if refreshed, rErr := audit.RefreshInputNFTIfPresent(ctx, collectD47Options(st, dockerSafe), a.Log); rErr != nil {
-			return nil, fmt.Errorf("refresh nezia_input: %w", rErr)
-		} else if refreshed {
-			details = append(details, "input-nft:refreshed")
-		}
 	}
 	if st.Uplinks != nil {
 		if a.Uplinks == nil {

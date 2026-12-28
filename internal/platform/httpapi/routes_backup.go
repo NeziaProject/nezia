@@ -59,6 +59,7 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filepath.Base(p)))
 	_, _ = w.Write(raw)
 }
@@ -85,10 +86,14 @@ func (s *Server) handleExportBackup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Passphrase string `json:"passphrase"`
 	}
-	_ = decodeJSON(r, &req)
+	// Fail-closed: never silently export an unencrypted backup when the caller sent malformed JSON (H-26).
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid backup export payload")
+		return
+	}
 
 	nodes, _ := s.store.ListNodes(r.Context())
-	peers, _, _ := s.store.ListPeers(r.Context(), &store.PeerFilter{Limit: 1000})
+	peers, _, _ := s.store.ListPeers(r.Context(), &store.PeerFilter{Limit: -1})
 	users, _, _ := s.store.ListUsers(r.Context(), "", 1000, 0)
 
 	res, err := backup.Export(r.Context(), &backup.ExportInput{
@@ -111,6 +116,7 @@ func (s *Server) handleExportBackup(w http.ResponseWriter, r *http.Request) {
 		TargetID: res.Filename,
 	})
 	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", res.Filename))
 	w.Header().Set("X-Nezia-Backup-Filename", res.Filename)
 	_, _ = w.Write(res.Bytes)
@@ -121,6 +127,11 @@ func readUploadedBundle(r *http.Request) (raw []byte, passphrase string, err err
 	if err = r.ParseMultipartForm(32 << 20); err != nil {
 		return nil, "", fmt.Errorf("parse multipart upload: %w", err)
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	f, _, fErr := r.FormFile("file")
 	if fErr != nil {
 		return nil, "", fmt.Errorf("missing backup file field: %w", fErr)

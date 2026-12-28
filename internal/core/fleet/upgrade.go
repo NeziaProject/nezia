@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/NeziaProject/nezia/internal/core/domain"
@@ -31,7 +32,7 @@ type SSHHardenSpec struct {
 	TargetGen           int64  `json:"target_gen,omitempty"`
 }
 
-// AWGSetupSpec is an operator-approved AWG 3.1+ Mode A setup task queued for a pull-only agent.
+// AWGSetupSpec is a declarative operator-approved AWG 3.1+ Mode A setup task queued for a pull-only agent.
 type AWGSetupSpec struct {
 	RequestID              string `json:"request_id"`
 	Mode                   string `json:"mode"`
@@ -40,7 +41,7 @@ type AWGSetupSpec struct {
 	InterfaceName          string `json:"interface_name"`
 	ListenPort             int    `json:"listen_port"`
 	SubnetPrefix           string `json:"subnet_prefix"`
-	Script                 string `json:"script"`
+	I1                     string `json:"i1,omitempty"`
 	TargetGen              int64  `json:"target_gen,omitempty"`
 }
 
@@ -138,7 +139,7 @@ func (s *Service) pendingAWGSetup(ctx context.Context, node *domain.Node) *AWGSe
 		return nil
 	}
 	var spec AWGSetupSpec
-	if err := json.Unmarshal([]byte(st.Value), &spec); err != nil || spec.RequestID == "" || spec.Script == "" {
+	if err := json.Unmarshal([]byte(st.Value), &spec); err != nil || spec.RequestID == "" || strings.TrimSpace(spec.InterfaceName) == "" {
 		return nil
 	}
 	if spec.TargetGen > 0 && node.ReportedGeneration >= spec.TargetGen {
@@ -223,10 +224,10 @@ func extractHost(endpoint string) string {
 	if i := strings.IndexByte(s, '/'); i >= 0 {
 		s = s[:i]
 	}
-	if host, _, ok := strings.Cut(s, ":"); ok {
-		return host
+	if host, _, err := net.SplitHostPort(s); err == nil {
+		return strings.Trim(host, "[]")
 	}
-	return s
+	return strings.Trim(s, "[]")
 }
 
 func monotonicDelta(current, previous int64) int64 {

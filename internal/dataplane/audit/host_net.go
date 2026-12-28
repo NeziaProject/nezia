@@ -76,8 +76,27 @@ func HasMTLSAllowlistNFT(nftRuleset string, port int) bool {
 	portStr := strconv.Itoa(port)
 	hasDrop := false
 	hasSaddrAllow := false
+	hasInputPolicyDrop := false
+	inChain, isInput := false, false
 	for line := range strings.SplitSeq(nftRuleset, "\n") {
 		trim := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trim, "chain "):
+			inChain = true
+			isInput = strings.Contains(trim, "hook input")
+			if isInput && strings.Contains(trim, "policy drop") {
+				hasInputPolicyDrop = true
+			}
+		case inChain && trim == "}":
+			inChain, isInput = false, false
+		case inChain:
+			if strings.Contains(trim, "hook input") {
+				isInput = true
+			}
+			if isInput && strings.Contains(trim, "policy drop") {
+				hasInputPolicyDrop = true
+			}
+		}
 		if !strings.Contains(trim, "tcp dport") || !ruleMentionsPort(trim, portStr) {
 			continue
 		}
@@ -91,7 +110,7 @@ func HasMTLSAllowlistNFT(nftRuleset string, port int) bool {
 	if strings.Contains(nftRuleset, "table inet nezia_mtls") && hasDrop {
 		return true
 	}
-	return hasSaddrAllow && (hasDrop || strings.Contains(nftRuleset, "policy drop"))
+	return hasSaddrAllow && (hasDrop || hasInputPolicyDrop)
 }
 
 // FindMeshForwardDropConflicts detects external ip/inet forward chains with policy drop

@@ -115,10 +115,6 @@ func (s *Server) handleRebindFleetCP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) queueNodeRebindCP(r *http.Request, node *domain.Node, cleanURL string, req *rebindCPRequest) (gen int64, reqID string, err error) {
 	ctx := r.Context()
-	gen, err = s.store.BumpNodeGeneration(ctx, node.ID)
-	if err != nil {
-		return 0, "", err
-	}
 	reqID = uuid.NewString()
 	spec := &fleet.RebindCPSpec{
 		RequestID:     reqID,
@@ -127,10 +123,18 @@ func (s *Server) queueNodeRebindCP(r *http.Request, node *domain.Node, cleanURL 
 		CACertPEM:     strings.TrimSpace(req.CACertPEM),
 		ClientCertPEM: strings.TrimSpace(req.ClientCertPEM),
 		ClientKeyPEM:  strings.TrimSpace(req.ClientKeyPEM),
-		TargetGen:     gen,
+		TargetGen:     node.DesiredGeneration + 1,
 	}
 	if saveErr := s.fleet.SaveRebindCP(ctx, node.ID, spec); saveErr != nil {
 		return 0, "", saveErr
+	}
+	gen, err = s.store.BumpNodeGeneration(ctx, node.ID)
+	if err != nil {
+		return 0, "", err
+	}
+	if gen != spec.TargetGen {
+		spec.TargetGen = gen
+		_ = s.fleet.SaveRebindCP(ctx, node.ID, spec)
 	}
 	_ = s.store.InsertFleetEvent(ctx, &domain.FleetEvent{
 		NodeID: node.ID, Severity: severityInfo, Kind: "rebind_cp_queued",

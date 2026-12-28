@@ -145,8 +145,18 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 	defer cancel()
 
 	p.Banner("Atomic Control Plane Restore", *dataDir)
+	stoppedCP := false
+	if !*noRestart && os.Geteuid() == 0 {
+		if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "nezia.service").Run() == nil {
+			_ = exec.CommandContext(ctx, "systemctl", "stop", "nezia.service").Run()
+			stoppedCP = true
+		}
+	}
 	man, err := backup.Restore(ctx, *dataDir, filepath.Join(*dataDir, "backups"), raw, *pass)
 	if err != nil {
+		if stoppedCP {
+			_ = exec.CommandContext(ctx, "systemctl", "start", "nezia.service").Run()
+		}
 		p.Err("restore aborted (live state untouched): %v", err)
 		return 1
 	}
@@ -167,7 +177,11 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 	}
 	fixDataDirOwnerIfRoot(ctx, *dataDir)
 	if !*noRestart && os.Geteuid() == 0 {
-		_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia.service").Run()
+		if stoppedCP {
+			_ = exec.CommandContext(ctx, "systemctl", "start", "nezia.service").Run()
+		} else {
+			_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia.service").Run()
+		}
 		p.OK("Restarted nezia.service")
 		if promoted != nil && promoted.EnrolledLocalAgent {
 			_ = exec.CommandContext(ctx, "systemctl", "try-restart", "nezia-agent.service").Run()

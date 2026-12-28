@@ -387,12 +387,12 @@ func TestV1AgentWireCompatibilityAndMonotonicTraffic(t *testing.T) {
 	_ = json.NewDecoder(dsResp.Body).Decode(&ds)
 	etag := dsResp.Header.Get("ETag")
 	_ = dsResp.Body.Close()
-	if dsResp.StatusCode != http.StatusOK || ds.SchemaVersion != "1.0" || etag != "7" || len(ds.Containers) != 1 || ds.Containers[0].Name != "host" {
+	if dsResp.StatusCode != http.StatusOK || ds.SchemaVersion != "1.0" || !strings.HasPrefix(etag, "7-") || len(ds.Containers) != 1 || ds.Containers[0].Name != "host" {
 		t.Fatalf("unexpected v1 desired-state: status=%d etag=%q ds=%+v", dsResp.StatusCode, etag, ds)
 	}
-	// Quoted or bare If-None-Match both yield 304.
+	// Quoted or bare If-None-Match matching the server ETag both yield 304.
 	ds304 := doJSON(t, http.MethodGet, ts.URL+"/agent/v1/desired-state", nil, map[string]string{
-		"X-Node-Token": rawTok, "If-None-Match": `"7"`,
+		"X-Node-Token": rawTok, "If-None-Match": `"` + etag + `"`,
 	}, nil)
 	_ = ds304.Body.Close()
 	if ds304.StatusCode != http.StatusNotModified {

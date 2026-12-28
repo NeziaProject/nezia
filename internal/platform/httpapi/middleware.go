@@ -7,8 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"strings"
 	"sync"
@@ -143,10 +145,18 @@ func decodeJSON(r *http.Request, dst any) error {
 	defer func() { _ = r.Body.Close() }()
 	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxJSONBodyBytes))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return err
+	return dec.Decode(dst)
+}
+
+func decodeOptionalJSON(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return nil
 	}
-	return nil
+	err := decodeJSON(r, dst)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -180,11 +190,18 @@ func writeDomainError(w http.ResponseWriter, err error) {
 }
 
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
+	raw := strings.TrimSpace(r.RemoteAddr)
+	if host, _, err := net.SplitHostPort(raw); err == nil && host != "" {
+		raw = host
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	if addr, err := netip.ParseAddr(raw); err == nil {
+		addr = addr.Unmap()
+		if addr.Is6() {
+			return netip.PrefixFrom(addr, 64).Masked().String()
+		}
+		return addr.String()
+	}
+	return raw
 }
 
 const maxRateLimiterBuckets = 10000
@@ -211,12 +228,12 @@ func (rl *rateLimiter) allowPerMinute(bucket string, limit int) bool {
 				delete(rl.buckets, k)
 			}
 		}
-		if len(rl.buckets) > maxRateLimiterBuckets {
-			clear(rl.buckets)
-		}
 		rl.lastCleanup = now
 	}
-	hits := rl.buckets[bucket]
+	hits, exists := rl.buckets[bucket]
+	if !exists && len(rl.buckets) >= maxRateLimiterBuckets {
+		return false // Fail-closed under flood without wiping existing brute-force buckets (M-26).
+	}
 	kept := hits[:0]
 	for _, ts := range hits {
 		if ts.After(cutoff) {

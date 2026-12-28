@@ -73,8 +73,7 @@ func filterAndPreparePortACLs(
 }
 
 func splitACLPrefixes(raw []string) (v4, v6 []string, err error) {
-	seen4 := make(map[string]bool)
-	seen6 := make(map[string]bool)
+	var p4, p6 []netip.Prefix
 	for _, item := range raw {
 		s := strings.TrimSpace(item)
 		if s == "" {
@@ -94,20 +93,42 @@ func splitACLPrefixes(raw []string) (v4, v6 []string, err error) {
 			return nil, nil, fmt.Errorf("invalid port ACL source %q", item)
 		}
 		if pfx.Addr().Is4() {
-			seen4[pfx.String()] = true
+			p4 = append(p4, pfx)
 		} else {
-			seen6[pfx.String()] = true
+			p6 = append(p6, pfx)
 		}
 	}
-	for k := range seen4 {
-		v4 = append(v4, k)
+	return pruneOverlappingACLPrefixes(p4), pruneOverlappingACLPrefixes(p6), nil
+}
+
+// pruneOverlappingACLPrefixes removes redundant sub-prefixes so nftables never rejects
+// a PortACL anonymous set with "conflicting intervals" (M-23).
+func pruneOverlappingACLPrefixes(in []netip.Prefix) []string {
+	sort.Slice(in, func(i, j int) bool {
+		if in[i].Bits() != in[j].Bits() {
+			return in[i].Bits() < in[j].Bits()
+		}
+		return in[i].String() < in[j].String()
+	})
+	kept := make([]netip.Prefix, 0, len(in))
+	for _, p := range in {
+		covered := false
+		for _, k := range kept {
+			if k.Contains(p.Addr()) && k.Bits() <= p.Bits() {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			kept = append(kept, p)
+		}
 	}
-	for k := range seen6 {
-		v6 = append(v6, k)
+	out := make([]string, 0, len(kept))
+	for _, p := range kept {
+		out = append(out, p.String())
 	}
-	sort.Strings(v4)
-	sort.Strings(v6)
-	return v4, v6, nil
+	sort.Strings(out)
+	return out
 }
 
 func excludePorts(in []int, blocked map[int]bool) []int {

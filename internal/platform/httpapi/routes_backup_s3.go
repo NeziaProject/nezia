@@ -130,33 +130,31 @@ func (s *Server) handlePutS3Backup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleTestS3Backup(w http.ResponseWriter, r *http.Request) {
 	saved, _ := s.loadS3Settings(r.Context())
 	cfg := saved.clientCfg
-	if r.ContentLength > 0 {
-		var req s3SettingsUpdate
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid s3 test payload")
-			return
-		}
-		if v := strings.TrimSpace(req.Endpoint); v != "" {
-			cfg.Endpoint = v
-		}
-		if v := strings.TrimSpace(req.Region); v != "" {
-			cfg.Region = v
-		}
-		if v := strings.TrimSpace(req.Bucket); v != "" {
-			cfg.Bucket = v
-		}
-		if req.Prefix != "" {
-			cfg.Prefix = strings.TrimSpace(req.Prefix)
-		}
-		if v := strings.TrimSpace(req.AccessKeyID); v != "" {
-			cfg.AccessKeyID = v
-		}
-		if v := strings.TrimSpace(req.SecretAccessKey); v != "" && v != "********" {
-			cfg.SecretAccessKey = v
-		}
-		if req.PathStyle != nil {
-			cfg.PathStyle = *req.PathStyle
-		}
+	var req s3SettingsUpdate
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid s3 test payload")
+		return
+	}
+	if v := strings.TrimSpace(req.Endpoint); v != "" {
+		cfg.Endpoint = v
+	}
+	if v := strings.TrimSpace(req.Region); v != "" {
+		cfg.Region = v
+	}
+	if v := strings.TrimSpace(req.Bucket); v != "" {
+		cfg.Bucket = v
+	}
+	if req.Prefix != "" {
+		cfg.Prefix = strings.TrimSpace(req.Prefix)
+	}
+	if v := strings.TrimSpace(req.AccessKeyID); v != "" {
+		cfg.AccessKeyID = v
+	}
+	if v := strings.TrimSpace(req.SecretAccessKey); v != "" && v != "********" {
+		cfg.SecretAccessKey = v
+	}
+	if req.PathStyle != nil {
+		cfg.PathStyle = *req.PathStyle
 	}
 	cli, err := backup.NewS3Client(&cfg)
 	if err != nil {

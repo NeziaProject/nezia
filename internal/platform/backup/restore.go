@@ -88,6 +88,7 @@ func unpackAndVerify(ctx context.Context, blob []byte, passphrase string) (*Mani
 
 	tr := tar.NewReader(gz)
 	var manBytes []byte
+	var totalRead int64
 	files := make(map[string][]byte)
 	for {
 		hdr, err := tr.Next()
@@ -104,13 +105,24 @@ func unpackAndVerify(ctx context.Context, blob []byte, passphrase string) (*Mani
 		if strings.HasPrefix(clean, "..") || strings.HasPrefix(clean, "/") {
 			return nil, nil, fmt.Errorf("unsafe archive entry: %s", hdr.Name)
 		}
-		raw, err := io.ReadAll(io.LimitReader(tr, maxBundleBytes))
+		remaining := maxBundleBytes - totalRead
+		if remaining <= 0 {
+			return nil, nil, errors.New("backup uncompressed payload exceeds 256 MiB limit")
+		}
+		raw, err := io.ReadAll(io.LimitReader(tr, remaining+1))
 		if err != nil {
 			return nil, nil, err
+		}
+		totalRead += int64(len(raw))
+		if totalRead > maxBundleBytes {
+			return nil, nil, errors.New("backup uncompressed payload exceeds 256 MiB limit")
 		}
 		if clean == "manifest.json" {
 			manBytes = raw
 		} else {
+			if !isAllowedRestorePath(clean) {
+				return nil, nil, fmt.Errorf("unexpected file path in backup archive: %s", clean)
+			}
 			files[clean] = raw
 		}
 	}
@@ -128,7 +140,16 @@ func unpackAndVerify(ctx context.Context, blob []byte, passphrase string) (*Mani
 	if !ok || len(dbBytes) == 0 {
 		return nil, nil, errors.New("backup missing nezia.db")
 	}
+	// Reject unlisted archive files so unhashed payloads cannot bypass manifest verification (H-28).
+	for rel := range files {
+		if _, listed := man.Files[rel]; !listed {
+			return nil, nil, fmt.Errorf("backup contains unlisted file not covered by manifest: %s", rel)
+		}
+	}
 	for rel, expectedHash := range man.Files {
+		if !isAllowedRestorePath(rel) {
+			return nil, nil, fmt.Errorf("disallowed manifest path: %s", rel)
+		}
 		raw, exists := files[rel]
 		if !exists {
 			return nil, nil, fmt.Errorf("backup missing file listed in manifest: %s", rel)
@@ -142,4 +163,14 @@ func unpackAndVerify(ctx context.Context, blob []byte, passphrase string) (*Mani
 		return nil, nil, err
 	}
 	return &man, files, nil
+}
+
+func isAllowedRestorePath(rel string) bool {
+	if rel == "nezia.db" || rel == "master.key" {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(rel, "pki/"); ok && rest != "" && !strings.Contains(rest, "/") {
+		return strings.HasSuffix(rest, ".crt") || strings.HasSuffix(rest, ".key")
+	}
+	return false
 }

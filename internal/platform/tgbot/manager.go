@@ -40,6 +40,7 @@ type Manager struct {
 
 	alertMu   sync.Mutex
 	lastAlert map[string]time.Time
+	reloadMu  sync.Mutex
 
 	mu          sync.Mutex
 	baseCtx     context.Context
@@ -101,6 +102,10 @@ func (m *Manager) Start(ctx context.Context) {
 
 // Reload re-reads Telegram settings from SQLite and starts, restarts, or stops the bot live.
 func (m *Manager) Reload(ctx context.Context) {
+	// Serialize Reload/Stop so concurrent reloads never leave orphaned polling goroutines -> HTTP 409 (H-30).
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
+
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -204,6 +209,8 @@ func (m *Manager) startInstance(baseCtx context.Context, cfg *RuntimeConfig) {
 
 // Stop terminates any running polling goroutine cleanly.
 func (m *Manager) Stop() {
+	m.reloadMu.Lock()
+	defer m.reloadMu.Unlock()
 	m.mu.Lock()
 	oldCancel, oldDone := m.detachLocked()
 	m.mu.Unlock()

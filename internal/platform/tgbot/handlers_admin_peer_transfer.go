@@ -63,10 +63,14 @@ func (m *Manager) finalizeTransferPeer(ctx context.Context, b *bot.Bot, chatID i
 	var targetUserID string
 	var targetTGID *int64
 	if after, ok := strings.CutPrefix(in, "@"); ok {
-		uname := after
+		uname := strings.TrimSpace(after)
+		if uname == "" {
+			m.sendHTML(ctx, b, chatID, tr(admin.Language, "transfer_invalid_id"), nil)
+			return
+		}
 		users, _, _ := m.store.ListUsers(ctx, uname, 20, 0)
 		for i := range users {
-			if strings.EqualFold(users[i].Username, uname) {
+			if users[i].Username != "" && strings.EqualFold(users[i].Username, uname) {
 				targetUserID = users[i].ID
 				break
 			}

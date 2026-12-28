@@ -25,8 +25,10 @@ func writeAWGConfAndStart(b *strings.Builder, mode, engine, iface, subnet string
 	writeAWGFirewallHook(b)
 
 	b.WriteString("PRIV=$(awg genkey)\n")
-	b.WriteString("cat > \"$CONF\" <<EOF\n[Interface]\n")
-	b.WriteString("PrivateKey = ${PRIV}\n")
+	// Write PrivateKey separately, then append all remaining params via quoted heredoc <<'EOF'
+	// so bash never expands $(), backticks, or ${...} inside I1 or other params (C-02).
+	b.WriteString("printf '[Interface]\\nPrivateKey = %s\\n' \"$PRIV\" > \"$CONF\"\n")
+	b.WriteString("cat >> \"$CONF\" <<'EOF'\n")
 	fmt.Fprintf(b, "Address = %s.1/24\n", subnet)
 	fmt.Fprintf(b, "ListenPort = %d\n", listenPort)
 	fmt.Fprintf(b, "MTU = %d\n", DefaultServerMTU)
