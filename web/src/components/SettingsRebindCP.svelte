@@ -8,6 +8,7 @@
   let nodes = $state<NodeItem[]>([]);
   let selectedIds = $state<Record<string, boolean>>({});
   let newUrl = $state('');
+  let recommendedSelfUrl = $state('');
   let caCertPem = $state('');
   let busy = $state(false);
   let lastSummary = $state('');
@@ -17,8 +18,14 @@
 
   async function loadNodes(): Promise<void> {
     try {
-      const res = await api.listNodes();
+      const [res, mtls] = await Promise.all([
+        api.listNodes(),
+        api.getMTLSSettings().catch(() => null),
+      ]);
       nodes = res.nodes ?? [];
+      if (mtls?.recommended_url) {
+        recommendedSelfUrl = mtls.recommended_url;
+      }
       const next: Record<string, boolean> = {};
       for (const n of nodes) {
         if (!n.is_control_plane) next[n.id] = true;
@@ -27,6 +34,13 @@
     } catch {
       // ignore
     }
+  }
+
+  function selectAllToThisCP(): void {
+    if (recommendedSelfUrl) newUrl = recommendedSelfUrl;
+    const next: Record<string, boolean> = {};
+    for (const n of remoteNodes) next[n.id] = true;
+    selectedIds = next;
   }
 
   $effect(() => {
@@ -75,7 +89,14 @@
   </div>
 
   <div class="field" style="max-width:520px">
-    <label for="rebind-url">{ru ? 'Новый URL Control Plane (mTLS :8443)' : 'New Control Plane URL (mTLS :8443)'}</label>
+    <div class="row-between" style="gap:8px;flex-wrap:wrap">
+      <label for="rebind-url">{ru ? 'Новый URL Control Plane (mTLS :8443)' : 'New Control Plane URL (mTLS :8443)'}</label>
+      {#if recommendedSelfUrl && remoteNodes.length > 0}
+        <button type="button" class="btn btn-sm" onclick={selectAllToThisCP}>
+          {ru ? 'Подставить этот CP и выбрать все' : 'Use This CP & Select All'}
+        </button>
+      {/if}
+    </div>
     <input
       id="rebind-url"
       class="input mono"

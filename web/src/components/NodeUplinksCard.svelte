@@ -32,11 +32,13 @@
   let linkModalOpen = $state(false);
   let adoptModalOpen = $state(false);
 
-  // 1-click Link Exit form
+  // 1-click Link Exit form (v1.12 One-Step Fleet Link)
   let linkExitNodeId = $state('');
   let linkExitIface = $state('');
   let linkName = $state('');
   let linkPrio = $state(1);
+  let linkRole = $state<'primary-exit' | 'backup-exit'>('primary-exit');
+  let linkCreateInfra = $state(false);
 
   // Adopt existing unmanaged uplink (Safe-Merge e.g. awg-nl)
   let adoptName = $state('awg-nl');
@@ -73,6 +75,8 @@
     linkExitIface = '';
     linkName = '';
     linkPrio = (policy.uplinks?.length ?? 0) + 1;
+    linkRole = (policy.uplinks?.length ?? 0) === 0 ? 'primary-exit' : 'backup-exit';
+    linkCreateInfra = false;
     linkModalOpen = true;
   }
 
@@ -81,17 +85,22 @@
     if (!linkExitNodeId) return;
     busy = true;
     try {
-      const res = await api.linkNodeUplink(node.id, {
-        exit_node_id: linkExitNodeId,
+      const res = await api.createFleetLink({
+        from_node: node.id,
+        to_node: linkExitNodeId,
+        role: linkRole,
+        preset: 'dtls',
+        priority: Number(linkPrio) || undefined,
         exit_iface_name: linkExitIface || undefined,
         uplink_name: linkName.trim() || undefined,
-        priority: Number(linkPrio) || undefined,
+        auto_stealth_acl: true,
+        create_infra_iface: linkCreateInfra,
       });
-      const aclNote = res.exit_acl_auto_updated
-        ? ru ? ' (Exit Stealth ACL обновлён автоматически)' : ' (Exit Stealth ACL auto-updated)'
-        : '';
-      app.toast((ru ? `Подключён аплинк ${res.uplink.name}` : `Linked uplink ${res.uplink.name}`) + aclNote);
-      onUpdated({ targetGen: res.entry_desired_generation, detail: `Uplink ${res.uplink.name}` });
+      app.toast(res.message, res.status === 'linked' ? 'ok' : 'info');
+      const targetGen = res.entry_desired_generation || res.target_desired_generation || 0;
+      if (targetGen > 0) {
+        onUpdated({ targetGen, detail: res.message });
+      }
       linkModalOpen = false;
       await load(node.id);
     } catch (err) {
@@ -308,14 +317,25 @@
     {/if}
     <div class="grid-2">
       <div class="field">
-        <label for="lnk-name">{ru ? 'Имя интерфейса на Entry' : 'Entry Interface Name'}</label>
-        <input id="lnk-name" class="input mono" bind:value={linkName} placeholder="awg-nl-1 (auto)" />
+        <label for="lnk-role">{ru ? 'Роль аплинка' : 'Link Role'} <HelpTip topic="fleet_link" /></label>
+        <select id="lnk-role" class="select" bind:value={linkRole}>
+          <option value="primary-exit">{ru ? 'Основной выход (Primary Exit)' : 'Primary Exit'}</option>
+          <option value="backup-exit">{ru ? 'Резервный выход (Backup Exit)' : 'Backup Exit'}</option>
+        </select>
       </div>
       <div class="field">
         <label for="lnk-prio">{ru ? 'Приоритет (1 = Primary)' : 'Priority (1 = Primary)'}</label>
         <input id="lnk-prio" class="input mono" type="number" min="1" max="99" bind:value={linkPrio} />
       </div>
     </div>
+    <div class="field">
+      <label for="lnk-name">{ru ? 'Имя интерфейса на Entry (опц.)' : 'Entry Interface Name (opt.)'}</label>
+      <input id="lnk-name" class="input mono" bind:value={linkName} placeholder="awg-nl-1 (auto)" />
+    </div>
+    <label class="row" style="gap:8px;font-size:12.5px;cursor:pointer">
+      <input type="checkbox" bind:checked={linkCreateInfra} />
+      <span>{ru ? 'Автосоздать изолированную infra-сеть (DTLS + Stealth ACL), если на Exit только клиентская сеть' : 'Auto-create isolated infra interface (DTLS + Stealth ACL) if target only has a client network'}</span>
+    </label>
     <div class="row" style="justify-content:flex-end;gap:8px">
       <button type="button" class="btn" onclick={() => (linkModalOpen = false)}>{app.t('cancel')}</button>
       <button type="submit" class="btn btn-primary" disabled={busy || !linkExitNodeId}>

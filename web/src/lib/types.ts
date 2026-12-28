@@ -689,3 +689,68 @@ export interface ULMPreviewResult {
   sample_cidrs: string[];
   warnings?: string[];
 }
+
+export interface DoctorCheck {
+  stage: string;
+  status: 'pass' | 'warn' | 'fail' | 'skip';
+  title: string;
+  detail: string;
+  hint?: string;
+}
+
+export interface NodeDoctorReport {
+  node_id: string;
+  node_name: string;
+  role: string;
+  status: 'pass' | 'warn' | 'fail';
+  agent_version?: string;
+  checks: DoctorCheck[];
+}
+
+export interface FleetDoctorReport {
+  generated_at: string;
+  cp_version: string;
+  status: 'pass' | 'warn' | 'fail';
+  summary: { pass: number; warn: number; fail: number };
+  nodes: NodeDoctorReport[];
+}
+
+export interface FleetLinkResult {
+  status: 'linked' | 'provisioning_target_iface' | 'mesh_configured';
+  role: string;
+  from_node: string;
+  to_node: string;
+  target_iface?: string;
+  target_desired_generation?: number;
+  entry_desired_generation?: number;
+  exit_acl_auto_updated?: boolean;
+  message: string;
+}
+
+export interface BlueprintPreset {
+  id: string;
+  name: string;
+  name_ru: string;
+  description: string;
+  description_ru: string;
+}
+
+export interface BlueprintPlanStep {
+  action: 'create' | 'update' | 'noop' | 'warn';
+  target: string;
+  kind: string;
+  detail: string;
+}
+
+export interface BlueprintPlanResult {
+  scenario?: string;
+  summary: { create: number; update: number; noop: number; warn: number };
+  steps: BlueprintPlanStep[];
+}
+
+export interface BlueprintApplyResult {
+  plan: BlueprintPlanResult;
+  applied: number;
+  failed: number;
+  results: Array<{ target: string; kind: string; ok: boolean; detail: string }>;
+}

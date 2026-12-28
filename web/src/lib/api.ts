@@ -4,11 +4,16 @@ import type {
   AWG31UpgradePlan,
   BackupFileInfo,
   BackupManifest,
+  BlueprintApplyResult,
+  BlueprintPlanResult,
+  BlueprintPreset,
   BotStatus,
   ClientAppsResponse,
   DomainCheckResult,
   DomainSettings,
+  FleetDoctorReport,
   FleetEvent,
+  FleetLinkResult,
   Invite,
   InviteRedemption,
   InvitesResponse,
@@ -583,4 +588,21 @@ export const api = {
       method: 'POST',
       body: { preset, sni },
     }),
+  fleetDoctor: () => request<FleetDoctorReport>('/api/v1/fleet/doctor'),
+  createFleetLink: (body: {
+    from_node: string;
+    to_node: string;
+    role: 'primary-exit' | 'backup-exit' | 'mesh';
+    preset?: 'dtls' | 'quic';
+    priority?: number;
+    exit_iface_name?: string;
+    uplink_name?: string;
+    auto_stealth_acl?: boolean;
+    create_infra_iface?: boolean;
+  }) => request<FleetLinkResult>('/api/v1/fleet/links', { method: 'POST', body }),
+  blueprintPresets: () => request<{ presets: BlueprintPreset[] }>('/api/v1/fleet/blueprints/presets'),
+  blueprintPlan: (body: Record<string, unknown>) =>
+    request<BlueprintPlanResult>('/api/v1/fleet/blueprints/plan', { method: 'POST', body }),
+  blueprintApply: (body: Record<string, unknown>) =>
+    request<BlueprintApplyResult>('/api/v1/fleet/blueprints/apply', { method: 'POST', body }),
 };

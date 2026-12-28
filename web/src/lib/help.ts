@@ -35,7 +35,10 @@ export type HelpTopicId =
   | 'sub_delivery'
   | 'backup_encryption'
   | 's3_backup'
-  | 'ota_updates';
+  | 'ota_updates'
+  | 'fleet_doctor'
+  | 'fleet_link'
+  | 'scenario_blueprints';
 
 export interface BiText {
   ru: string;
@@ -598,6 +601,51 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
       en: 'Because `nezia serve` runs unprivileged (`User=nezia`), Control Plane OTA is executed by the local privileged agent verified via `cp_instance_id`. WebUI reconnects automatically once the restart completes.',
     },
     keywords: ['ota', 'update', 'upgrade', 'sha256', 'rollback', 'cp-ota'],
+  },
+  {
+    id: 'fleet_doctor',
+    category: 'nodes',
+    routes: ['nodes', 'dashboard'],
+    title: { ru: 'Единая диагностика флота (6 стадий, без SSH)', en: 'Unified Fleet Healthcheck (6-Stage, Zero-SSH)' },
+    summary: {
+      ru: 'Проверяет все серверы сразу без SSH: версии/heartbeat, фаервол, туннели (отлов TX>0/RX=0 и routed_cidrs), Multi-Exit failover, Smart Entry DNS и D-47.',
+      en: 'Audits every node at once without SSH: versions/heartbeats, firewall isolation, tunnel liveness (TX>0/RX=0 & routed_cidrs), Multi-Exit failover, Smart Entry DNS, and D-47.',
+    },
+    details: {
+      ru: 'То же самое доступно из CLI командой `nezia doctor --fleet --json` и из MCP-инструмента `nezia_fleet_doctor` с детерминированным кодом выхода PASS/FAIL.',
+      en: 'Powered by the exact same engine as `nezia doctor --fleet --json` and the `nezia_fleet_doctor` MCP tool with deterministic PASS/FAIL exit codes.',
+    },
+    keywords: ['doctor', 'healthcheck', 'diagnostics', 'fleet', 'mcp'],
+  },
+  {
+    id: 'fleet_link',
+    category: 'routing',
+    routes: ['nodes'],
+    title: { ru: 'One-Step Inter-Node Link (Связка нод в 1 шаг)', en: 'One-Step Inter-Node Link' },
+    summary: {
+      ru: 'Автоматически связывает Entry и Exit (или резервный выход): при необходимости создаёт изолированную infra-сеть, прописывает Stealth ACL и поднимает Zero-Trust аплинк.',
+      en: 'Links Entry to Primary/Backup Exit in one step: optionally provisions an isolated infra interface, configures Stealth ACL, and pushes the Zero-Trust uplink.',
+    },
+    details: {
+      ru: 'Из CLI и AI-агентов вызывается одной командой `nezia fleet link --from ru-entry-1 --to nl-home --role backup-exit --preset dtls --json` без ручного копирования 25 AWG-параметров.',
+      en: 'From CLI or AI agents, run `nezia fleet link --from ru-entry-1 --to nl-home --role backup-exit --preset dtls --json` with zero manual copy-paste.',
+    },
+    keywords: ['fleet link', 'backup-exit', 'primary-exit', 'infra', 'one-step'],
+  },
+  {
+    id: 'scenario_blueprints',
+    category: 'nodes',
+    routes: ['nodes'],
+    title: { ru: 'Декларативные сценарии (Blueprint Plan → Apply)', en: 'Declarative Scenario Blueprints (Plan → Apply)' },
+    summary: {
+      ru: 'Идемпотентная настройка типовых ролей (`home-gateway`, `roam-lan-mesh`, `ru-entry-smart`) или произвольного YAML с предпросмотром diff до применения.',
+      en: 'Idempotent rollout of built-in topology presets (`home-gateway`, `roam-lan-mesh`, `ru-entry-smart`) or custom YAML with diff preview before applying.',
+    },
+    details: {
+      ru: 'Сначала Plan вычисляет отличия (`create` / `update` / `noop` / `warn`), ничего не меняя, а Apply применяет только недостающие шаги. Повторный Plan после Apply всегда показывает 0 изменений. В CLI: `nezia plan` / `nezia apply`.',
+      en: 'Plan computes a non-destructive diff (`create` / `update` / `noop` / `warn`), and Apply mutates only what differs. Re-running Plan after Apply yields 0 changes. CLI parity: `nezia plan` / `nezia apply`.',
+    },
+    keywords: ['blueprint', 'plan', 'apply', 'yaml', 'scenario', 'wizard', 'home-gateway', 'roam-lan-mesh'],
   },
 ];
 

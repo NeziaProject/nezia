@@ -1,6 +1,7 @@
 <script lang="ts">
   import EditNodeModal from '../components/EditNodeModal.svelte';
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
+  import FleetHealthModal from '../components/FleetHealthModal.svelte';
   import HardenSSHModal from '../components/HardenSSHModal.svelte';
   import HelpTip from '../components/HelpTip.svelte';
   import Icon from '../components/Icon.svelte';
@@ -11,6 +12,7 @@
   import NodeTelemetryCard from '../components/NodeTelemetryCard.svelte';
   import NodeUplinksCard from '../components/NodeUplinksCard.svelte';
   import RelayModal from '../components/RelayModal.svelte';
+  import ScenarioWizardModal from '../components/ScenarioWizardModal.svelte';
   import SetupAWGModal from '../components/SetupAWGModal.svelte';
   import SmartEntryPanel from '../components/SmartEntryPanel.svelte';
   import TopologySvg from '../components/TopologySvg.svelte';
@@ -28,6 +30,8 @@
   let nodeTab = $state<'overview' | 'networks' | 'smart-entry'>('overview');
   let enrolOpen = $state(false);
   let relayOpen = $state(false);
+  let healthOpen = $state(false);
+  let scenarioOpen = $state(false);
   let liteModalOpen = $state(false);
   let setupAWGOpen = $state(false);
   let hardenSSHOpen = $state(false);
@@ -325,7 +329,15 @@
     <h1 class="page-title">
       {nodes.length >= 2 ? `${app.t('nav_nodes')} (${nodes.length})` : app.t('nav_server')}
     </h1>
-    <div class="row">
+    <div class="row" style="flex-wrap:wrap">
+      <button type="button" class="btn" onclick={() => (healthOpen = true)}>
+        <Icon name="activity" size={14} />
+        {app.lang === 'ru' ? 'Healthcheck' : 'Healthcheck'}
+      </button>
+      <button type="button" class="btn" onclick={() => (scenarioOpen = true)}>
+        <Icon name="network" size={14} />
+        {app.lang === 'ru' ? 'Сценарии' : 'Scenarios'}
+      </button>
       <button type="button" class="btn" onclick={() => (relayOpen = true)}>
         <Icon name="plus" size={14} />
         {app.t('add_relay')}
@@ -728,6 +740,9 @@
     </div>
   {/if}
 </ModalSheet>
+
+<FleetHealthModal open={healthOpen} onclose={() => (healthOpen = false)} />
+<ScenarioWizardModal open={scenarioOpen} {nodes} onclose={() => (scenarioOpen = false)} onapplied={() => void load()} />
 
 <style>
   .gold-ico {
