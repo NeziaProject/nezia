@@ -69,3 +69,40 @@ func TestRenderDefaultDenyInputNFTRejectsInvalidPortACL(t *testing.T) {
 		t.Fatal("expected error for invalid PortACL source CIDR")
 	}
 }
+
+func TestRenderDefaultDenyInputNFTForwardDropAndUntrustedIfaces(t *testing.T) {
+	t.Parallel()
+
+	doc, err := RenderDefaultDenyInputNFT(&InputFirewallConfig{
+		SSHPorts:           []int{5559},
+		UDPPorts:           []int{443},
+		UntrustedVPNIfaces: []string{"awg-ru-bak", "awg-nl", "bad;iface"},
+		WANInterface:       "ens3",
+		HasMTLS:            true,
+	})
+	if err != nil {
+		t.Fatalf("RenderDefaultDenyInputNFT: %v", err)
+	}
+	dropIdx := strings.Index(doc, `iifname { "awg-nl", "awg-ru-bak" } drop`)
+	allowIdx := strings.Index(doc, `iifname { "awg*", "wg*" } accept`)
+	mtlsIdx := strings.Index(doc, "meta mark 0x4e5a4d54 accept")
+	if dropIdx == -1 || allowIdx == -1 || mtlsIdx == -1 {
+		t.Fatalf("missing expected input isolation rules:\n%s", doc)
+	}
+	if mtlsIdx >= dropIdx || dropIdx >= allowIdx {
+		t.Fatalf("expected order mTLS < untrusted-drop < blanket-awg-accept:\n%s", doc)
+	}
+	if strings.Contains(doc, "bad;iface") {
+		t.Fatalf("invalid iface name must be stripped:\n%s", doc)
+	}
+	for _, want := range []string{
+		"chain forward {",
+		"type filter hook forward priority 0; policy drop;",
+		"meta mark 0x4e5a accept",
+		`iifname { "awg*", "wg*" } oifname "ens3" accept`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("missing forward isolation rule %q:\n%s", want, doc)
+		}
+	}
+}

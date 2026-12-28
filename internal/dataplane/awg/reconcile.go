@@ -122,6 +122,9 @@ func Sync(
 	if err := applySyncConf(ctx, target, sc); err != nil {
 		return nil, err
 	}
+	if err := syncPeerRoutes(ctx, target, iface, ifaceBlock, existingPeers, finalPeers); err != nil {
+		return nil, err
+	}
 	return res, nil
 }
 

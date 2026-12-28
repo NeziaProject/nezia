@@ -20,6 +20,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/cli"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 	"github.com/NeziaProject/nezia/internal/dataplane/audit"
+	"github.com/NeziaProject/nezia/internal/dataplane/awg"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 	"github.com/NeziaProject/nezia/internal/dataplane/runner"
 	"github.com/NeziaProject/nezia/internal/platform/logger"
@@ -96,6 +97,9 @@ func runDoctor(stdout, stderr io.Writer) int {
 		} else {
 			ia.Protocol = audit.DetectAWGMode(a.Interface)
 			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
+			if a.Engine != "docker" {
+				ia.Warnings = append(ia.Warnings, audit.CheckPeerRoutedCIDRs(ctx, awg.IfaceName(a.ConfigPath), a.Interface, a.Peers)...)
+			}
 		}
 		insts = append(insts, ia)
 	}

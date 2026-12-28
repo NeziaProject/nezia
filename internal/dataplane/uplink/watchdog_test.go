@@ -244,3 +244,45 @@ func TestWatchdogHysteresisFailoverAndBlackholeKillSwitch(t *testing.T) {
 		t.Fatalf("expected awg-nl recovered after 2 ok checks, got %+v", snap)
 	}
 }
+
+func TestManagedUplinkEnablesAndDisablesSystemdUnit(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cmd := &fakeCmdRunner{}
+	mgr := &Manager{ConfDir: t.TempDir(), Runner: cmd, NFTApply: func(context.Context, string) error { return nil }}
+
+	pol := &agentv1.UplinksPolicy{
+		Enabled: true,
+		Uplinks: []agentv1.UplinkSpec{
+			{
+				Name:          "awg-nl-bak",
+				Priority:      2,
+				Managed:       true,
+				Enabled:       true,
+				AssignedIP:    "10.8.1.251/32",
+				ExitEndpoint:  "198.51.100.21:443",
+				ExitPublicKey: "exitPubKeyBase64==",
+			},
+			{
+				Name:          "awg-off",
+				Priority:      3,
+				Managed:       true,
+				Enabled:       false,
+				AssignedIP:    "10.8.1.252/32",
+				ExitEndpoint:  "198.51.100.22:443",
+				ExitPublicKey: "exitPubKeyBase64==",
+			},
+		},
+	}
+	if _, errs, err := mgr.EnsureInterfaces(ctx, pol); err != nil || len(errs) != 0 {
+		t.Fatalf("EnsureInterfaces: errs=%v err=%v", errs, err)
+	}
+	joined := strings.Join(cmd.cmds, "\n")
+	if !strings.Contains(joined, "systemctl enable awg-quick@awg-nl-bak") {
+		t.Fatalf("expected systemctl enable for managed enabled uplink, got:\n%s", joined)
+	}
+	if !strings.Contains(joined, "systemctl disable awg-quick@awg-off") {
+		t.Fatalf("expected systemctl disable for managed disabled uplink, got:\n%s", joined)
+	}
+}

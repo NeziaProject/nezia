@@ -47,12 +47,14 @@ func ApplyBaselineD47WithOptions(ctx context.Context, opts *D47Options, log *slo
 		sshPorts := CollectSSHPorts(ctx)
 		udpPorts := append(collectLocalVPNPorts(), opts.ExtraUDPPorts...)
 		inCfg := &InputFirewallConfig{
-			SSHPorts:  sshPorts,
-			UDPPorts:  udpPorts,
-			TCPPorts:  opts.ExtraTCPPorts,
-			PortACLs:  opts.PortACLs,
-			AllowHTTP: strings.TrimSpace(opts.PublicDomain) != "",
-			HasMTLS:   opts.HasMTLS,
+			SSHPorts:           sshPorts,
+			UDPPorts:           udpPorts,
+			TCPPorts:           opts.ExtraTCPPorts,
+			PortACLs:           opts.PortACLs,
+			UntrustedVPNIfaces: opts.UntrustedVPNIfaces,
+			WANInterface:       detectDefaultWAN(ctx),
+			AllowHTTP:          strings.TrimSpace(opts.PublicDomain) != "",
+			HasMTLS:            opts.HasMTLS,
 		}
 		if inDoc, err := RenderDefaultDenyInputNFT(inCfg); err == nil {
 			inCmd := exec.CommandContext(ctx, "nft", "-f", "-")
@@ -77,6 +79,11 @@ func ApplyBaselineD47WithOptions(ctx context.Context, opts *D47Options, log *slo
 		applied = append(applied, "fail2ban:active")
 	} else if reason != "" {
 		applied = append(applied, "fail2ban:err("+reason+")")
+	}
+	if ok, reason := ensureUnattendedUpgrades(ctx, log); ok {
+		applied = append(applied, "unattended-upgrades:active")
+	} else if reason != "" {
+		applied = append(applied, "unattended-upgrades:err("+reason+")")
 	}
 	return applied
 }
@@ -124,41 +131,6 @@ func ensureLowRAMSwap(ctx context.Context, log *slog.Logger) (enabled bool, errM
 			_, _ = f.WriteString("\n/swapfile none swap sw 0 0\n")
 			_ = f.Close()
 		}
-	}
-	return true, ""
-}
-
-func ensureFail2ban(ctx context.Context, log *slog.Logger) (enabled bool, errMsg string) {
-	if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", "fail2ban").Run() == nil {
-		return false, ""
-	}
-	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-	if _, err := exec.LookPath("fail2ban-client"); err != nil {
-		switch {
-		case hasBin("apt-get"):
-			_ = exec.CommandContext(cctx, "apt-get", "update", "-qq").Run()
-			icmd := exec.CommandContext(cctx, "apt-get", "install", "-y", "-qq", "fail2ban")
-			icmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
-			if iErr := runShortErr(icmd); iErr != "" {
-				if log != nil {
-					log.Warn("fail2ban install failed", "error", iErr)
-				}
-				return false, iErr
-			}
-		case hasBin("dnf"):
-			if iErr := runShortErr(exec.CommandContext(cctx, "dnf", "install", "-y", "-q", "fail2ban")); iErr != "" {
-				return false, iErr
-			}
-		default:
-			return false, "no-pkg-mgr"
-		}
-	}
-	if stErr := runShortErr(exec.CommandContext(cctx, "systemctl", "enable", "--now", "fail2ban")); stErr != "" {
-		if log != nil {
-			log.Warn("fail2ban start failed", "error", stErr)
-		}
-		return false, stErr
 	}
 	return true, ""
 }

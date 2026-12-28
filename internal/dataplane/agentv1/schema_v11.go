@@ -5,6 +5,13 @@ package agentv1
 
 import "encoding/json"
 
+// MTLSFirewallPolicy declares the source-IP allowlist enforced on the Control Plane mTLS port (H-03).
+type MTLSFirewallPolicy struct {
+	Enabled    bool     `json:"enabled"`
+	Port       int      `json:"port"`
+	AllowedIPs []string `json:"allowed_ips,omitempty"`
+}
+
 // PortACL declares a Stealth Source-IP ACL for a single VPN or service port (F-02).
 // Ports listed here with non-empty AllowedSources are excluded from the public
 // udp/tcp dport allow sets in table inet nezia_input and admitted strictly from AllowedSources.

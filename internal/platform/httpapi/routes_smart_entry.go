@@ -128,15 +128,15 @@ func (s *Server) handleProbeNodeSmartEntry(w http.ResponseWriter, r *http.Reques
 	if pol == nil {
 		pol = fleet.DefaultSmartEntryPolicy()
 	}
-	// Check custom rules immediately without fetching external mirrors.
-	comp, err := ulm.Compile(r.Context(), nil, pol.CustomVPN, pol.CustomBypass)
+	comp, err := s.compileSmartEntryForProbe(r.Context(), pol)
 	if err != nil {
 		writeDomainError(w, err)
 		return
 	}
 	route := "direct"
 	matchedList := ""
-	if ctype == ulm.TypeDomain || ctype == ulm.TypeAdBlock {
+	switch ctype {
+	case ulm.TypeDomain, ulm.TypeAdBlock:
 		if rid, src, ok := comp.Engine.MatchWithSource(val); ok {
 			matchedList = src
 			if rid == ulm.RouteVPN {
@@ -145,6 +145,8 @@ func (s *Server) handleProbeNodeSmartEntry(w http.ResponseWriter, r *http.Reques
 				route = "bypass"
 			}
 		}
+	case ulm.TypeCIDR:
+		route, matchedList = matchCompiledIPv4(val, comp)
 	}
 	// Also inspect recent DNS query events reported by the agent for live list matches.
 	if matchedList == "" {

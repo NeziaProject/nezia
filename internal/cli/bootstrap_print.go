@@ -113,4 +113,9 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 	}
 	p.KV(trText(lang, "Новый токен", "Fresh Token"), "nezia setup-token")
 	p.KV(trText(lang, "Статус", "Status"), "nezia status")
+	if probe != nil && probe.CandidateKernel != "" && !rebootQueued {
+		p.Warn("%s", trText(lang,
+			fmt.Sprintf("Доступно более новое ядро ОС (%s вместо %s) — рекомендуется `apt-get upgrade -y && reboot`", probe.CandidateKernel, probe.Kernel),
+			fmt.Sprintf("Newer OS kernel available (%s vs running %s) — consider `apt-get upgrade -y && reboot`", probe.CandidateKernel, probe.Kernel)))
+	}
 }

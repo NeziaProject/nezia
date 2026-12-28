@@ -172,3 +172,21 @@ table ip nat {
 		t.Fatalf("InspectSmartEntryConflicts = (in=%v, nat=%v), want 1 each", inDrop, natConf)
 	}
 }
+
+func TestCollectPeerRoutedCIDRsAndMatch(t *testing.T) {
+	t.Parallel()
+	peers := []agentv1.AdoptedPeer{
+		{PublicKey: "p1", AllowedIPs: "10.8.1.3/32, 198.51.100.0/24, 0.0.0.0/0"},
+		{PublicKey: "p2", AllowedIPs: "10.8.1.4/32"},
+	}
+	cidrs := CollectPeerRoutedCIDRs("10.8.1.1/24", peers)
+	if len(cidrs) != 1 || cidrs[0].String() != "198.51.100.0/24" {
+		t.Fatalf("CollectPeerRoutedCIDRs = %v, want [198.51.100.0/24]", cidrs)
+	}
+	if !RouteOutputMatchesIface("198.51.100.1 dev awg0 src 10.8.1.1 uid 0", "awg0") {
+		t.Fatal("expected awg0 route match")
+	}
+	if RouteOutputMatchesIface("198.51.100.1 via 203.0.113.1 dev ens3 src 203.0.113.5", "awg0") {
+		t.Fatal("ens3 gateway must not match awg0")
+	}
+}

@@ -19,7 +19,6 @@ var (
 	reValidCase = regexp.MustCompile(`^([IHS]\d|Jc|Jmin|Jmax)$`)
 	reSpan      = regexp.MustCompile(`^(\d+)(?:-(\d+))?$`)
 	reLoneRand  = regexp.MustCompile(`^<r\s+\d+>$`)
-	reRealHex   = regexp.MustCompile(`<b\s+0x[0-9a-fA-F]{200,}>`)
 	reHexTag    = regexp.MustCompile(`<b\s+0x([0-9a-fA-F]+)>`)
 )
 
@@ -100,7 +99,7 @@ func lintI1Payload(i1 string) (errs, warnings []string) {
 		warnings = append(warnings, "no I1 signature packet (vulnerable to UDP protocol fingerprinting)")
 	case reLoneRand.MatchString(i1):
 		errs = append(errs, "I1 is a lone <r N> random blob — use a real QUIC Initial capture")
-	case !reRealHex.MatchString(i1):
+	case totalStaticHexBytes(i1) < 100:
 		warnings = append(warnings, "I1 has no real capture of >= 100 bytes")
 	}
 	if m := reHexTag.FindStringSubmatch(i1); len(m) == 2 {
@@ -114,6 +113,16 @@ func lintI1Payload(i1 string) (errs, warnings []string) {
 		}
 	}
 	return errs, warnings
+}
+
+func totalStaticHexBytes(i1 string) int {
+	total := 0
+	for _, m := range reHexTag.FindAllStringSubmatch(i1, -1) {
+		if len(m) == 2 {
+			total += len(m[1]) / 2
+		}
+	}
+	return total
 }
 
 func lintAWGModeAndHeaders(k map[string]string, s []int, h [4][2]int64, jmax int) (errs, warnings []string) {

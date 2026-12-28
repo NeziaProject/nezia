@@ -31,6 +31,9 @@ func computeDesiredETag(ds *DesiredState) string {
 	if len(ds.PortACLs) > 0 {
 		etag += "-acl-" + shortJSONHash(ds.PortACLs)
 	}
+	if len(ds.UntrustedVPNIfaces) > 0 {
+		etag += "-uvpn-" + shortJSONHash(ds.UntrustedVPNIfaces)
+	}
 	if ds.RebindCP != nil {
 		etag += "-rebind-" + ds.RebindCP.RequestID
 	}

@@ -107,6 +107,7 @@ Type=simple
 ExecStart=%s
 Restart=on-failure
 RestartSec=5s
+SuccessExitStatus=75 76
 PrivateTmp=yes
 ProtectSystem=no
 ProtectHome=no

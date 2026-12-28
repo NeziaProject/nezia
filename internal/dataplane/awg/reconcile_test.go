@@ -84,3 +84,44 @@ func FuzzParsePeerBlocks(f *testing.F) {
 		_, _ = ParsePeerBlocks(input)
 	})
 }
+
+func TestSyncReconcilesKernelRoutesForRoutedCIDRs(t *testing.T) {
+	t.Parallel()
+
+	initial := "[Interface]\nAddress = 10.8.1.1/24\nListenPort = 443\n\n" +
+		"[Peer]\nPublicKey = router-1\nAllowedIPs = 10.8.1.3/32, 198.51.100.0/24\n"
+	mt := &memTarget{files: map[string][]byte{"/etc/amnezia/amneziawg/awg0.conf": []byte(initial)}}
+	sc := &ServerConfig{Tool: "awg", ConfigPath: "/etc/amnezia/amneziawg/awg0.conf"}
+
+	// Replace 198.51.100.0/24 with 203.0.113.0/24 + keep 10.8.1.3/32 (covered by interface subnet).
+	_, err := Sync(context.Background(), mt, sc, []agentv1.Peer{
+		{PublicKey: "router-1", AllowedIPs: "10.8.1.3/32, 203.0.113.0/24"},
+		{PublicKey: "mobile-1", AllowedIPs: "10.8.1.4/32"},
+	}, false)
+	if err != nil {
+		t.Fatalf("Sync routed_cidrs: %v", err)
+	}
+
+	joined := strings.Join(mt.cmds, "\n")
+	if !strings.Contains(joined, "ip route del 198.51.100.0/24 dev awg0") {
+		t.Fatalf("expected stale route deletion, got cmds:\n%s", joined)
+	}
+	if !strings.Contains(joined, "ip route replace 203.0.113.0/24 dev awg0") {
+		t.Fatalf("expected routed_cidrs route replace, got cmds:\n%s", joined)
+	}
+	if strings.Contains(joined, "10.8.1.3/32") || strings.Contains(joined, "10.8.1.4/32") {
+		t.Fatalf("must not touch routes covered by interface subnet 10.8.1.0/24:\n%s", joined)
+	}
+
+	// Removing router-1 must remove 203.0.113.0/24 kernel route cleanly.
+	mt.cmds = nil
+	_, err = Sync(context.Background(), mt, sc, []agentv1.Peer{
+		{PublicKey: "mobile-1", AllowedIPs: "10.8.1.4/32"},
+	}, false)
+	if err != nil {
+		t.Fatalf("Sync prune routed_cidrs: %v", err)
+	}
+	if !strings.Contains(strings.Join(mt.cmds, "\n"), "ip route del 203.0.113.0/24 dev awg0") {
+		t.Fatalf("expected route del when peer removed, got cmds: %v", mt.cmds)
+	}
+}

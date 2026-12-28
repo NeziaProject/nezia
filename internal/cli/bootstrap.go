@@ -29,6 +29,7 @@ type BootstrapOptions struct {
 	Lite           bool
 	SafeMerge      bool
 	SetupAWG       bool
+	NoDefaultPeer  bool
 	Port           int
 	I1             string
 	Harden         bool
@@ -62,6 +63,7 @@ func RunBootstrap(args []string, stdout, stderr io.Writer) int {
 	fs.BoolVar(&adoptAlias, "adopt", false, "Alias for --lite (zero-downtime Safe-Merge adoption)")
 	fs.BoolVar(&opts.SafeMerge, "safe-merge", false, "Preserve existing peers during reconciliation")
 	fs.BoolVar(&opts.SetupAWG, "setup-awg", false, "Deploy fresh AmneziaWG 3.1+ Mode A interface during bootstrap")
+	fs.BoolVar(&opts.NoDefaultPeer, "no-default-peer", false, "Skip creating Day-1 admin peer during --setup-awg (for backup restore targets)")
 	fs.IntVar(&opts.Port, "port", 0, "AWG 3.1+ UDP listen port (0 = conflict-free random 30000-60000)")
 	fs.StringVar(&opts.I1, "i1", "auto", "CPS I1 mimicry (auto|quic|dtls|dns|stun|none|<raw CPS>)")
 	fs.BoolVar(&opts.Harden, "harden", false, "Queue baseline D-47 host hardening (BBR, CVE, Swap, Fail2Ban)")

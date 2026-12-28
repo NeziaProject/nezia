@@ -73,6 +73,7 @@ type DesiredState struct {
 	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
 	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
 	PortACLs                  []PortACL           `json:"port_acls,omitempty"`
+	UntrustedVPNIfaces        []string            `json:"untrusted_vpn_ifaces,omitempty"`
 	RebindCP                  *RebindCPSpec       `json:"rebind_cp,omitempty"`
 	Uplinks                   *UplinksPolicy      `json:"uplinks,omitempty"`
 	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`
@@ -144,6 +145,7 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 	portACLs := s.buildPortACLs(ctx, node.ID, setupAWG)
 	rebindCP := s.pendingRebindCP(ctx, node)
 	uplinksPol := s.GetUplinksPolicy(ctx, node.ID)
+	untrustedIfaces := s.buildUntrustedVPNIfaces(ctx, node.ID, uplinksPol)
 	smartEntryPol := s.GetSmartEntryPolicy(ctx, node.ID)
 	pubDomain := ""
 	if s.settingValue(ctx, SettingCPOTANodeID) == node.ID {
@@ -162,6 +164,7 @@ func (s *Service) BuildDesiredState(ctx context.Context, node *domain.Node) (*De
 		MeshPolicy:                meshPolicy,
 		MTLSFirewall:              mtlsFW,
 		PortACLs:                  portACLs,
+		UntrustedVPNIfaces:        untrustedIfaces,
 		RebindCP:                  rebindCP,
 		Uplinks:                   uplinksPol,
 		SmartEntry:                smartEntryPol,

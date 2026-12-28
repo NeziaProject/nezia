@@ -21,7 +21,7 @@ import (
 const (
 	agentUnitPath      = "/etc/systemd/system/nezia-agent.service"
 	agentOTADropInPath = "/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf"
-	agentOTADropInBody = "[Service]\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent\n"
+	agentOTADropInBody = "[Service]\nSuccessExitStatus=75 76\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent\n"
 )
 
 func defaultSelfUpdater(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error) {
@@ -122,7 +122,8 @@ func ensureAgentUnitDropIn(ctx context.Context) bool {
 	unitStr := string(unitRaw)
 	if strings.Contains(unitStr, "ProtectSystem=no") &&
 		strings.Contains(unitStr, "CapabilityBoundingSet=~") &&
-		strings.Contains(unitStr, "ReadWritePaths=") {
+		strings.Contains(unitStr, "ReadWritePaths=") &&
+		strings.Contains(unitStr, "SuccessExitStatus=75") {
 		return false
 	}
 	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o750); err != nil {
@@ -168,6 +169,9 @@ func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {
 		} else {
 			ia.Protocol = audit.DetectAWGMode(a.Interface)
 			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
+			if a.Engine != "docker" {
+				ia.Warnings = append(ia.Warnings, audit.CheckPeerRoutedCIDRs(ctx, awg.IfaceName(a.ConfigPath), a.Interface, a.Peers)...)
+			}
 		}
 		insts = append(insts, ia)
 	}

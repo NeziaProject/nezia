@@ -67,6 +67,7 @@ type Server struct {
 	log           *slog.Logger
 	limiter       *rateLimiter
 	updates       *updateCache
+	probeCache    *probeULMCache
 	onBotCfg      func(ctx context.Context)
 	botStatus     func() BotStatus
 	onPeerDeliver func(ctx context.Context, peer *domain.Peer, target *domain.User)

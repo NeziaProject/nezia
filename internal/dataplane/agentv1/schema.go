@@ -95,13 +95,6 @@ type MeshPolicy struct {
 	Bridges     []MeshRule `json:"bridges,omitempty"`
 }
 
-// MTLSFirewallPolicy declares the source-IP allowlist enforced on the Control Plane mTLS port (H-03).
-type MTLSFirewallPolicy struct {
-	Enabled    bool     `json:"enabled"`
-	Port       int      `json:"port"`
-	AllowedIPs []string `json:"allowed_ips,omitempty"`
-}
-
 // DesiredState is the declarative target state pulled by the agent.
 type DesiredState struct {
 	SchemaVersion             string              `json:"schema_version"`
@@ -116,6 +109,7 @@ type DesiredState struct {
 	MeshPolicy                *MeshPolicy         `json:"mesh_policy,omitempty"`
 	MTLSFirewall              *MTLSFirewallPolicy `json:"mtls_firewall,omitempty"`
 	PortACLs                  []PortACL           `json:"port_acls,omitempty"`
+	UntrustedVPNIfaces        []string            `json:"untrusted_vpn_ifaces,omitempty"`
 	RebindCP                  *RebindCPSpec       `json:"rebind_cp,omitempty"`
 	Uplinks                   *UplinksPolicy      `json:"uplinks,omitempty"`
 	SmartEntry                *SmartEntryPolicy   `json:"smart_entry,omitempty"`

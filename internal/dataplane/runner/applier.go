@@ -120,10 +120,12 @@ func (a *HostApplier) applyFleetAddons(ctx context.Context, st *agentv1.DesiredS
 			return nil, fmt.Errorf("reconcile mtls firewall: %w", err)
 		}
 		details = append(details, fmt.Sprintf("mtls:%d", allowed))
-		// P0-2: immediately sync table inet nezia_input if present so meta mark 0x4e5a4d54 accept matches MTLSFirewall.
+	}
+	if st.MTLSFirewall != nil || len(st.PortACLs) > 0 || len(st.UntrustedVPNIfaces) > 0 {
+		// P0-2 / N-2: keep table inet nezia_input synced with mTLS, PortACLs, and UntrustedVPNIfaces.
 		dockerSafe := hasDocker || st.HardeningProfile == "docker-safe"
 		if refreshed, rErr := audit.RefreshInputNFTIfPresent(ctx, collectD47Options(st, dockerSafe), a.Log); rErr != nil {
-			return nil, fmt.Errorf("refresh nezia_input for mtls: %w", rErr)
+			return nil, fmt.Errorf("refresh nezia_input: %w", rErr)
 		} else if refreshed {
 			details = append(details, "input-nft:refreshed")
 		}
@@ -194,11 +196,20 @@ func (a *HostApplier) applyXray(ctx context.Context, cs *agentv1.ContainerSpec, 
 }
 
 func collectD47Options(st *agentv1.DesiredState, dockerSafe bool) *audit.D47Options {
+	untrusted := append([]string(nil), st.UntrustedVPNIfaces...)
+	if st.Uplinks != nil {
+		for i := range st.Uplinks.Uplinks {
+			if name := strings.TrimSpace(st.Uplinks.Uplinks[i].Name); name != "" {
+				untrusted = append(untrusted, name)
+			}
+		}
+	}
 	opts := &audit.D47Options{
-		DockerSafe:   dockerSafe,
-		PublicDomain: st.PublicDomain,
-		PortACLs:     st.PortACLs,
-		HasMTLS:      st.MTLSFirewall != nil && st.MTLSFirewall.Enabled,
+		DockerSafe:         dockerSafe,
+		PublicDomain:       st.PublicDomain,
+		PortACLs:           st.PortACLs,
+		UntrustedVPNIfaces: untrusted,
+		HasMTLS:            st.MTLSFirewall != nil && st.MTLSFirewall.Enabled,
 	}
 	if st.SetupAWG != nil && st.SetupAWG.ListenPort > 0 {
 		opts.ExtraUDPPorts = append(opts.ExtraUDPPorts, st.SetupAWG.ListenPort)

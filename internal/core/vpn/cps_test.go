@@ -309,3 +309,22 @@ func TestBuildAWG31PlanUserspaceAndKernelUpgrade(t *testing.T) {
 		t.Fatal("kernel upgrade script must emit NEZIA_REBOOT_REQUIRED and exit 76")
 	}
 }
+
+func TestDTLSAllDefaultSNIsExceed100Bytes(t *testing.T) {
+	t.Parallel()
+	candidates := append(append([]string(nil), DefaultCPSSNIPool...), "a.co", "cdn.jsdelivr.net")
+	for _, sni := range candidates {
+		res, err := GenerateCPS("dtls", sni)
+		if err != nil {
+			t.Fatalf("GenerateCPS(dtls, %q): %v", sni, err)
+		}
+		parts := strings.Split(res.I1, "<b 0x")
+		if len(parts) < 3 {
+			t.Fatalf("DTLS I1 for %q missing head/tail blocks: %s", sni, res.I1)
+		}
+		tailHex := strings.TrimSuffix(parts[2], ">")
+		if len(tailHex)/2 < 100 {
+			t.Fatalf("DTLS I1 static tail for %q is %d bytes (< 100 B audit threshold)", sni, len(tailHex)/2)
+		}
+	}
+}

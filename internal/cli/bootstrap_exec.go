@@ -146,7 +146,7 @@ func finalizeBootstrapHost(
 	var peerInfo *day1PeerInfo
 	if awgPlan != nil && rebootQueued {
 		_ = queueDeferredAWGSetup(ctx, opts.DataDir, nodeID, awgPlan)
-	} else if awgPlan != nil {
+	} else if awgPlan != nil && !opts.NoDefaultPeer {
 		epHost := defaultStr(probe.PublicIP, "127.0.0.1")
 		if pi, pErr := provisionFirstAdminPeer(ctx, opts.DataDir, nodeID, epHost, awgPlan); pErr == nil {
 			peerInfo = pi

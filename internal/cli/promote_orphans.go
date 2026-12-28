@@ -1,0 +1,38 @@
+// Copyright (c) 2026 Nezia Project
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package cli
+
+import (
+	"context"
+
+	"github.com/NeziaProject/nezia/internal/core/store"
+	"github.com/NeziaProject/nezia/internal/dataplane/driver"
+	"github.com/NeziaProject/nezia/internal/platform/sqlite"
+)
+
+func countOrphanedLocalPeers(ctx context.Context, db *sqlite.DB) int {
+	adopted := driver.DiscoverAdopted(ctx)
+	if len(adopted) == 0 {
+		return 0
+	}
+	peers, _, err := db.ListPeers(ctx, &store.PeerFilter{Limit: 1000})
+	if err != nil {
+		return 0
+	}
+	known := make(map[string]bool, len(peers))
+	for i := range peers {
+		if peers[i].PublicKey != "" {
+			known[peers[i].PublicKey] = true
+		}
+	}
+	orphans := 0
+	for i := range adopted {
+		for _, ap := range adopted[i].Peers {
+			if ap.PublicKey != "" && !known[ap.PublicKey] {
+				orphans++
+			}
+		}
+	}
+	return orphans
+}

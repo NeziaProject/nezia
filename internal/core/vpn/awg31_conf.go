@@ -91,13 +91,15 @@ allow_ext_drop() {
 if command -v nft >/dev/null 2>&1; then
   if [ "$ACT" = "up" ]; then
     cleanup_ext_drop
+    FWD_OUT=""
+    [ -n "$WAN" ] && FWD_OUT="oifname \"${WAN}\" "
     nft -f - <<NFT
 table inet ${TBL}
 delete table inet ${TBL}
 table inet ${TBL} {
   chain forward {
     type filter hook forward priority -5; policy accept;
-    iifname "${IFACE}" meta mark set 0x4e5a accept
+    iifname "${IFACE}" ${FWD_OUT}meta mark set 0x4e5a accept
     oifname "${IFACE}" ct state established,related meta mark set 0x4e5a accept
   }
   chain mangle_forward {

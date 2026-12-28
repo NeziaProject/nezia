@@ -37,6 +37,7 @@ type PromoteResult struct {
 	EnrolledLocalAgent bool
 	LocalNodeName      string
 	AgentEnvPath       string
+	OrphanedLocalPeers int
 }
 
 // RunPromoteCP implements `nezia promote-cp` to promote a restored backup onto a new Control Plane host (F-03).
@@ -141,6 +142,7 @@ func PromoteControlPlaneWithOptions(ctx context.Context, dataDir string, opts *P
 			res.AgentEnvPath = envPath
 		}
 	}
+	res.OrphanedLocalPeers = countOrphanedLocalPeers(ctx, db)
 	return res, nil
 }
 
@@ -219,5 +221,8 @@ func printPromoteSummary(p *Printer, res *PromoteResult) {
 	}
 	if res.EnrolledLocalAgent {
 		p.OK("Re-enrolled local agent (%s) in %s via %s", res.LocalNodeName, res.AgentEnvPath, "unix://"+defaultUnixSock)
+	}
+	if res.OrphanedLocalPeers > 0 {
+		p.Warn("Detected %d local AWG peer(s) not present in restored DB (e.g. bootstrap placeholder) — remove unused Adopted Peer(s) in WebUI or bootstrap with --no-default-peer", res.OrphanedLocalPeers)
 	}
 }

@@ -26,24 +26,27 @@ const (
 	mtlsAllowMark      = "0x4e5a4d54"
 )
 
-// D47Options tunes baseline host hardening and optional default-deny input firewall (H-05).
+// D47Options tunes baseline host hardening and optional default-deny input firewall (H-05, N-2).
 type D47Options struct {
-	DockerSafe    bool
-	PublicDomain  string
-	ExtraUDPPorts []int
-	ExtraTCPPorts []int
-	PortACLs      []agentv1.PortACL
-	HasMTLS       bool
+	DockerSafe         bool
+	PublicDomain       string
+	ExtraUDPPorts      []int
+	ExtraTCPPorts      []int
+	PortACLs           []agentv1.PortACL
+	UntrustedVPNIfaces []string
+	HasMTLS            bool
 }
 
 // InputFirewallConfig holds the validated ports allowed through table inet nezia_input.
 type InputFirewallConfig struct {
-	SSHPorts  []int
-	UDPPorts  []int
-	TCPPorts  []int
-	PortACLs  []agentv1.PortACL
-	AllowHTTP bool
-	HasMTLS   bool
+	SSHPorts           []int
+	UDPPorts           []int
+	TCPPorts           []int
+	PortACLs           []agentv1.PortACL
+	UntrustedVPNIfaces []string
+	WANInterface       string
+	AllowHTTP          bool
+	HasMTLS            bool
 }
 
 var d47SysctlBaseline = []string{
@@ -96,6 +99,12 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 	b.WriteString("\t\tct state invalid drop\n")
 	b.WriteString("\t\tip protocol icmp icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept\n")
 	b.WriteString("\t\tip6 nexthdr icmpv6 icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept\n")
+	if cfg.HasMTLS {
+		fmt.Fprintf(&b, "\t\tmeta mark %s accept\n", mtlsAllowMark)
+	}
+	if untrusted := sanitizeNFTIfaces(cfg.UntrustedVPNIfaces); len(untrusted) > 0 {
+		fmt.Fprintf(&b, "\t\tiifname { %s } drop\n", quoteNFTList(untrusted))
+	}
 	b.WriteString("\t\tiifname { \"awg*\", \"wg*\" } accept\n")
 	fmt.Fprintf(&b, "\t\ttcp dport { %s } accept\n", joinIntPorts(sshPorts))
 	if len(udpPorts) > 0 {
@@ -107,8 +116,13 @@ func RenderDefaultDenyInputNFT(cfg *InputFirewallConfig) (string, error) {
 	for _, rule := range aclRules {
 		b.WriteString(rule)
 	}
-	if cfg.HasMTLS {
-		fmt.Fprintf(&b, "\t\tmeta mark %s accept\n", mtlsAllowMark)
+	b.WriteString("\t}\n")
+	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority 0; policy drop;\n")
+	b.WriteString("\t\tct state established,related accept\n")
+	b.WriteString("\t\tct state invalid drop\n")
+	b.WriteString("\t\tmeta mark 0x4e5a accept\n")
+	if wan := sanitizeNFTIface(cfg.WANInterface); wan != "" {
+		fmt.Fprintf(&b, "\t\tiifname { \"awg*\", \"wg*\" } oifname %q accept\n", wan)
 	}
 	b.WriteString("\t}\n}\n")
 	return b.String(), nil

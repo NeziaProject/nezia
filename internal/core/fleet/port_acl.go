@@ -178,3 +178,40 @@ func (s *Service) buildPortACLs(ctx context.Context, nodeID string, setupAWG *AW
 	}
 	return out
 }
+
+// buildUntrustedVPNIfaces returns transit/backbone/uplink AWG interfaces (network_role=infra
+// or F-04 uplinks) that must be excluded from blanket `iifname { "awg*", "wg*" } accept`
+// in table inet nezia_input so transit peers cannot access host WebUI or SSH (N-2).
+func (s *Service) buildUntrustedVPNIfaces(ctx context.Context, nodeID string, uplinks *UplinksPolicy) []string {
+	seen := make(map[string]bool)
+	if ifaces, err := s.Store.ListNodeInterfaces(ctx, nodeID); err == nil {
+		for i := range ifaces {
+			ni := &ifaces[i]
+			if ni.Name == "" || ni.Protocol != domain.ProtocolAWG || len(ni.ClientParams) == 0 {
+				continue
+			}
+			var meta struct {
+				NetworkRole string `json:"network_role"`
+			}
+			if json.Unmarshal(ni.ClientParams, &meta) == nil && strings.EqualFold(strings.TrimSpace(meta.NetworkRole), "infra") {
+				seen[ni.Name] = true
+			}
+		}
+	}
+	if uplinks != nil {
+		for i := range uplinks.Uplinks {
+			if name := strings.TrimSpace(uplinks.Uplinks[i].Name); name != "" {
+				seen[name] = true
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}

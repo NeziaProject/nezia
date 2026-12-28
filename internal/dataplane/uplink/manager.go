@@ -71,6 +71,7 @@ func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPoli
 		}
 		if !u.Enabled {
 			_, _ = m.Runner.Run(ctx, "awg-quick", "down", u.Name)
+			_, _ = m.Runner.Run(ctx, "systemctl", "disable", "awg-quick@"+u.Name)
 			continue
 		}
 		if !m.interfaceExists(ctx, u.Name) {
@@ -79,6 +80,7 @@ func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPoli
 				if m.Log != nil {
 					m.Log.Warn("awg-quick up failed", "uplink", u.Name, "error", upErr, "output", out)
 				}
+				continue
 			}
 		} else if changed {
 			// Restart interface cleanly so updated AWG 3.1+ obfuscation/endpoint takes effect.
@@ -88,8 +90,11 @@ func (m *Manager) EnsureInterfaces(ctx context.Context, pol *agentv1.UplinksPoli
 				if m.Log != nil {
 					m.Log.Warn("awg-quick reload failed", "uplink", u.Name, "error", upErr, "output", out)
 				}
+				continue
 			}
 		}
+		// Ensure managed uplink survives cold reboot via systemd even before agent connects (N-3).
+		_, _ = m.Runner.Run(ctx, "systemctl", "enable", "awg-quick@"+u.Name)
 	}
 	return pubKeys, configErrs, nil
 }
