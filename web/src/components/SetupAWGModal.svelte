@@ -4,6 +4,7 @@
   import { app } from '../lib/store.svelte';
   import type { AWG31UpgradePlan, NodeItem } from '../lib/types';
   import CpsGeneratorBar from './CpsGeneratorBar.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
@@ -190,6 +191,10 @@
         </div>
       {/if}
 
+      <div class="row" style="gap:4px">
+        <span class="muted" style="font-size:12px;font-weight:600">{ru ? 'Движок AmneziaWG' : 'AmneziaWG Engine'}</span>
+        <HelpTip topic="awg_engine" />
+      </div>
       <div class="eng-grid">
         <button
           type="button"
@@ -249,7 +254,7 @@
           <input id="awg-iface" class="input mono" bind:value={ifaceName} required />
         </div>
         <div class="field">
-          <label for="awg-port">UDP Port</label>
+          <label for="awg-port">UDP Port <HelpTip topic="awg_port_cps" /></label>
           <div class="row" style="gap:6px">
             <input id="awg-port" class="input mono" type="number" min="443" max="65535" bind:value={listenPort} required />
             <button
@@ -279,6 +284,7 @@
       <div class="surface stack" style="gap:8px;padding:10px 12px">
         <strong style="font-size:12.5px">
           {ru ? 'I1 (CPS-мимикрия, офлайн-генератор RFC)' : 'I1 (CPS protocol mimicry, built-in RFC generator)'}
+          <HelpTip topic="cps_sni" />
         </strong>
         <CpsGeneratorBar {listenPort} ongenerated={(val) => (i1 = val)} />
         <p class="muted" style="margin:0;font-size:11.5px;line-height:1.45">
@@ -292,6 +298,7 @@
       <details class="surface" style="padding:9px 11px">
         <summary class="muted" style="font-size:12px;cursor:pointer">
           🛡 {ru ? 'Stealth Source-IP ACL (опционально — для Exit-узлов)' : 'Stealth Source-IP ACL (optional — for Exit nodes)'}
+          <HelpTip topic="stealth_acl" />
         </summary>
         <div class="field" style="margin-top:8px">
           <input

@@ -3,6 +3,7 @@
   import { formatRelativeTime } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { NodeItem, UplinksPolicy, UplinksReport } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
@@ -180,11 +181,16 @@
       <h3 class="section-title">
         <span class="gold-ico"><Icon name="network" size={15} /></span>
         {ru ? 'Магистральные аплинки и Failover (table 100)' : 'Backbone Uplinks & Failover (table 100)'}
+        <HelpTip topic="uplinks_zerotrust" />
       </h3>
       {#if status?.kill_switch_active}
-        <span class="badge badge-err">🛡 Kill-Switch (Blackhole)</span>
+        <HelpTip topic="uplinks_killswitch" alwaysShow>
+          <span class="badge badge-err">🛡 Kill-Switch (Blackhole)</span>
+        </HelpTip>
       {:else if policy.kill_switch && policy.enabled}
-        <span class="badge badge-ok">🛡 Blackhole Kill-Switch</span>
+        <HelpTip topic="uplinks_killswitch" alwaysShow>
+          <span class="badge badge-ok">🛡 Blackhole Kill-Switch</span>
+        </HelpTip>
       {/if}
     </div>
     <div class="row" style="gap:6px;flex-wrap:wrap">
@@ -198,9 +204,12 @@
           Auto Failover
         </button>
       {/if}
-      <button type="button" class="btn btn-sm" disabled={busy} onclick={() => (adoptModalOpen = true)}>
-        {ru ? '+ Существующий' : '+ Adopt Existing'}
-      </button>
+      <span class="row" style="gap:2px">
+        <button type="button" class="btn btn-sm" disabled={busy} onclick={() => (adoptModalOpen = true)}>
+          {ru ? '+ Существующий' : '+ Adopt Existing'}
+        </button>
+        <HelpTip topic="uplinks_adopt" />
+      </span>
       <button type="button" class="btn btn-sm btn-primary" disabled={busy || exitCandidates.length === 0} onclick={openLinkModal}>
         <Icon name="plus" size={13} />
         {ru ? 'Подключить Exit-ноду' : 'Link Exit Node'}

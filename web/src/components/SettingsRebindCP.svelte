@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import type { NodeItem } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   let nodes = $state<NodeItem[]>([]);
@@ -64,6 +65,7 @@
     <h2 class="section-title">
       <span class="accent-ico"><Icon name="network" size={15} /></span>
       {ru ? 'Перенос Control Plane (Zero-SSH Agent Rebind)' : 'Control Plane Migration (Zero-SSH Agent Rebind)'}
+      <HelpTip topic="rebind_cp" />
     </h2>
     <p class="card-desc">
       {ru

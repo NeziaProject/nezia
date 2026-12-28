@@ -1,6 +1,7 @@
 <script lang="ts">
   import ClientAppsModal from '../components/ClientAppsModal.svelte';
   import CreatePeerModal from '../components/CreatePeerModal.svelte';
+  import HelpTip from '../components/HelpTip.svelte';
   import Icon from '../components/Icon.svelte';
   import PeerDrawer from '../components/PeerDrawer.svelte';
   import TopologySvg from '../components/TopologySvg.svelte';
@@ -403,7 +404,7 @@
 
     <button type="button" class="card kpi-card kpi-ok" onclick={() => (filter = filter === 'online' ? 'all' : 'online')}>
       <div class="kpi-head">
-        <span class="kpi-label">{app.t('kpi_online_now')}</span>
+        <span class="kpi-label">{app.t('kpi_online_now')} <HelpTip topic="kpi_online" /></span>
         <span class="kpi-ico tone-ok"><Icon name="activity" size={16} /></span>
       </div>
       <div class="kpi-val mono tone-ok">{onlinePeers}</div>
@@ -412,7 +413,7 @@
 
     <div class="card kpi-card">
       <div class="kpi-head">
-        <span class="kpi-label">{scopeLabel} · {monthLabel}</span>
+        <span class="kpi-label">{scopeLabel} · {monthLabel} <HelpTip topic="kpi_traffic" /></span>
         <span class="kpi-ico tone-rx"><Icon name="traffic" size={16} /></span>
       </div>
       <div class="kpi-val mono tone-rx">{formatBytes(monthRx + monthTx)}</div>

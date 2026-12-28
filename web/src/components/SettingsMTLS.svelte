@@ -3,6 +3,7 @@
   import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { MTLSSettings } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   let info = $state<MTLSSettings | null>(null);
@@ -72,6 +73,7 @@
       <h2 class="section-title">
         <span class="accent-ico"><Icon name="shield" size={15} /></span>
         {ru ? 'Fleet mTLS (:8443) — канал удалённых агентов' : 'Fleet mTLS (:8443) — Remote Agent Channel'}
+        <HelpTip topic="fleet_mtls" />
       </h2>
       <p class="card-desc">
         {ru

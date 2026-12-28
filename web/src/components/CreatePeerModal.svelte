@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import type { NodeItem, PeerDetailResponse, User } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
   interface Props {
@@ -189,18 +190,19 @@
         </div>
       {/if}
 
-      <div class="pills">
+      <div class="pills" style="align-items:center">
         <button type="button" class={['pill', { active: deviceType === 'standard' }]} onclick={() => (deviceType = 'standard')}>
           {app.t('device_standard')}
         </button>
         <button type="button" class={['pill', { active: deviceType === 'router' }]} onclick={() => (deviceType = 'router')}>
           {app.t('device_router')}
         </button>
+        <HelpTip topic="peer_device_types" />
       </div>
 
       {#if showSplitOption}
         <div class="field">
-          <span>{isRu ? 'Режим туннеля' : 'Tunnel Routing'}</span>
+          <span>{isRu ? 'Режим туннеля' : 'Tunnel Routing'} <HelpTip topic="peer_split_roam" /></span>
           <div class="pills">
             <button type="button" class={['pill', { active: tunnelMode === 'full' }]} onclick={() => (tunnelMode = 'full')}>
               {isRu ? 'Весь интернет (Full VPN)' : 'Full Internet VPN'}
@@ -223,7 +225,7 @@
 
       {#if deviceType === 'router'}
         <div class="field">
-          <label for="peer-cidrs">{app.t('routed_cidrs')}</label>
+          <label for="peer-cidrs">{app.t('routed_cidrs')} <HelpTip topic="routed_cidrs" /></label>
           <input id="peer-cidrs" class="input mono" bind:value={routedCidrs} placeholder="192.168.1.0/24" />
         </div>
       {/if}

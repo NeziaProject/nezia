@@ -3,6 +3,7 @@
   import { formatBytes, formatRelativeTime, shortId } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { AuditLog, BackupFileInfo, BackupManifest, FleetEvent } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import SettingsRebindCP from './SettingsRebindCP.svelte';
   import SettingsS3Backup from './SettingsS3Backup.svelte';
@@ -135,6 +136,7 @@
           <h2 class="section-title">
             <span class="accent-ico"><Icon name="disk" size={15} /></span>
             {app.lang === 'ru' ? 'Полный бэкап (перенос и DR)' : 'Full Control Plane Backup'}
+            <HelpTip topic="backup_encryption" />
           </h2>
           <p class="card-desc">
             {app.lang === 'ru'

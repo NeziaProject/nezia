@@ -126,6 +126,20 @@
               </div>
             </div>
           </div>
+
+          <label class="row" style="gap:8px;cursor:pointer;font-size:13px;color:var(--fg-secondary);user-select:none">
+            <input
+              type="checkbox"
+              style="accent-color:var(--accent);width:15px;height:15px"
+              checked={app.showHints}
+              onchange={(e) => app.setShowHints((e.currentTarget as HTMLInputElement).checked)}
+            />
+            <span>
+              {app.lang === 'ru'
+                ? 'Показывать всплывающие подсказки (?) в интерфейсе и формах (справочник всегда доступен по клавише ?)'
+                : 'Show floating (?) help tooltips across forms and cards (press ? anytime for the Quick Guide)'}
+            </span>
+          </label>
         </div>
 
         <SettingsDomain onPublicURLUpdated={(url) => (publicBaseUrl = url)} />

@@ -2,6 +2,7 @@
   import { formatBytes } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { NodeItem } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
 
   interface Props {
@@ -226,6 +227,7 @@
       <h3 class="section-title">
         <span class="gold-ico"><Icon name="shield" size={15} /></span>
         {app.t('audit_title')}
+        <HelpTip topic="d47_hardening" />
       </h3>
       <span class={`badge mono ${scoreInfo.cls}`}>{scoreInfo.text}</span>
     </div>

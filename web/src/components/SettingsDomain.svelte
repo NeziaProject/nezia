@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/store.svelte';
@@ -99,6 +100,7 @@
       <h2 class="section-title">
         <span class="accent-ico"><Icon name="lock" size={15} /></span>
         {ru ? 'Домен и авто-HTTPS (Let’s Encrypt)' : 'Domain & Auto-HTTPS (Let’s Encrypt)'}
+        <HelpTip topic="zero_exposure_domain" />
       </h2>
       <p class="card-desc">
         {ru

@@ -3,6 +3,7 @@
   import { formatBytes, formatRelativeTime } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { S3BackupSettings } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -143,6 +144,7 @@
       <h2 class="section-title">
         <span class="accent-ico"><Icon name="cloud" size={15} /></span>
         {app.lang === 'ru' ? 'S3 Off-Site бэкапы (MinIO / R2 / AWS S3 / B2)' : 'S3-Compatible Off-Site Backups'}
+        <HelpTip topic="s3_backup" />
       </h2>
       <p class="card-desc">
         {app.lang === 'ru'

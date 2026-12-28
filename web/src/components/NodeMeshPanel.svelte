@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import type { MeshPolicy, MeshRoutedHint, MeshRule, NodeInterface, NodeItem } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -194,6 +195,7 @@
         <h3 class="section-title">
           <span class="gold-ico"><Icon name="network" size={15} /></span>
           {ru ? 'Сети и доступ (Roam / Home LAN)' : 'Networks & Access (Roam / Home LAN)'}
+          <HelpTip topic="roam_mesh" />
         </h3>
         <span class="badge mono">{ifaces.length}</span>
       </div>
@@ -222,7 +224,9 @@
                 <span class="mono subtle" style="font-size:11.5px">:{iface.listen_port}</span>
               {/if}
               {#if aclCount > 0}
-                <span class="badge badge-ok">🛡 Stealth ACL ({aclCount})</span>
+                <HelpTip topic="stealth_acl" alwaysShow>
+                  <span class="badge badge-ok">🛡 Stealth ACL ({aclCount})</span>
+                </HelpTip>
               {:else}
                 <span class="badge">{ru ? 'Публичный' : 'Public'}</span>
               {/if}
@@ -240,37 +244,43 @@
                 <Icon name="shield" size={12} />
                 ACL
               </button>
-              <select
-                class="select select-xs"
-                aria-label="Manage mode"
-                disabled={busyIface === iface.name}
-                value={mode}
-                onchange={(e) =>
-                  updateIface(iface, {
-                    manage_mode: (e.currentTarget as HTMLSelectElement).value as 'managed' | 'safe_merge' | 'readonly',
-                  })
-                }
-              >
-                <option value="managed">{ru ? 'Управляемый (Managed)' : 'Managed'}</option>
-                <option value="safe_merge">{ru ? 'Бережный (Safe-Merge)' : 'Safe-Merge'}</option>
-                <option value="readonly">{ru ? 'Только чтение (Read-Only)' : 'Read-Only'}</option>
-              </select>
-              <select
-                class="select select-xs"
-                aria-label="Network role"
-                disabled={busyIface === iface.name}
-                value={role}
-                onchange={(e) =>
-                  updateIface(iface, {
-                    network_role: (e.currentTarget as HTMLSelectElement).value as 'vpn' | 'home' | 'roam' | 'infra',
-                  })
-                }
-              >
-                <option value="vpn">{ru ? 'Интернет VPN' : 'Internet VPN'}</option>
-                <option value="home">{ru ? 'Домашняя сеть (Home)' : 'Home Router (LAN)'}</option>
-                <option value="roam">{ru ? 'Личные устройства (Roam)' : 'Personal Roam'}</option>
-                <option value="infra">{ru ? 'Инфраструктура (Изолир.)' : 'Infra (Isolated)'}</option>
-              </select>
+              <span class="row" style="gap:2px">
+                <select
+                  class="select select-xs"
+                  aria-label="Manage mode"
+                  disabled={busyIface === iface.name}
+                  value={mode}
+                  onchange={(e) =>
+                    updateIface(iface, {
+                      manage_mode: (e.currentTarget as HTMLSelectElement).value as 'managed' | 'safe_merge' | 'readonly',
+                    })
+                  }
+                >
+                  <option value="managed">{ru ? 'Управляемый (Managed)' : 'Managed'}</option>
+                  <option value="safe_merge">{ru ? 'Бережный (Safe-Merge)' : 'Safe-Merge'}</option>
+                  <option value="readonly">{ru ? 'Только чтение (Read-Only)' : 'Read-Only'}</option>
+                </select>
+                <HelpTip topic="manage_mode" />
+              </span>
+              <span class="row" style="gap:2px">
+                <select
+                  class="select select-xs"
+                  aria-label="Network role"
+                  disabled={busyIface === iface.name}
+                  value={role}
+                  onchange={(e) =>
+                    updateIface(iface, {
+                      network_role: (e.currentTarget as HTMLSelectElement).value as 'vpn' | 'home' | 'roam' | 'infra',
+                    })
+                  }
+                >
+                  <option value="vpn">{ru ? 'Интернет VPN' : 'Internet VPN'}</option>
+                  <option value="home">{ru ? 'Домашняя сеть (Home)' : 'Home Router (LAN)'}</option>
+                  <option value="roam">{ru ? 'Личные устройства (Roam)' : 'Personal Roam'}</option>
+                  <option value="infra">{ru ? 'Инфраструктура (Изолир.)' : 'Infra (Isolated)'}</option>
+                </select>
+                <HelpTip topic="network_role" />
+              </span>
             </div>
           </div>
 
@@ -343,6 +353,7 @@
             <input type="checkbox" bind:checked={policy.mss_clamping} />
             <span>
               <strong>TCP MSS Clamping</strong>
+              <HelpTip topic="mss_clamping" />
               <span class="muted"> — {ru ? 'защита от фрагментации пакетов для Roam/роутеров' : 'prevents PMTU blackholes for Roam & routers'}</span>
             </span>
           </label>

@@ -2,6 +2,7 @@
   import { api, ApiError } from '../lib/api';
   import { app } from '../lib/store.svelte';
   import type { NodeItem } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
 
@@ -131,6 +132,7 @@
           {ru
             ? 'Отключить вход по паролю (только SSH-ключи, PermitRootLogin prohibit-password)'
             : 'Disable password authentication (key-only, PermitRootLogin prohibit-password)'}
+          <HelpTip topic="zero_ssh_harden" />
         </span>
       </label>
 

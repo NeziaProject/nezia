@@ -1,4 +1,5 @@
 import { api, setCsrfToken } from './api';
+import type { HelpTopicId } from './help';
 import { detectLang, translate, type I18nKey } from './i18n';
 import { sseClient } from './sse';
 import type { AdminAccount, Lang, RouteName, ThemeMode } from './types';
@@ -17,6 +18,9 @@ class AppState {
   route = $state<RouteName>('dashboard');
   lang = $state<Lang>(detectLang());
   theme = $state<ThemeMode>(loadTheme());
+  showHints = $state<boolean>(loadShowHints());
+  helpOpen = $state(false);
+  helpTopicId = $state<HelpTopicId | null>(null);
   sseConnected = $state(false);
   nodeCount = $state(0);
   inboxCount = $state(0);
@@ -45,6 +49,22 @@ class AppState {
       localStorage.setItem('nezia_theme', mode);
     }
     applyTheme(mode);
+  }
+
+  setShowHints(v: boolean): void {
+    this.showHints = v;
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('nezia_hints', v ? '1' : '0');
+    }
+  }
+
+  openHelp(topicId: HelpTopicId | null = null): void {
+    this.helpTopicId = topicId;
+    this.helpOpen = true;
+  }
+
+  closeHelp(): void {
+    this.helpOpen = false;
   }
 
   openUser(query: string): void {
@@ -117,6 +137,14 @@ function loadTheme(): ThemeMode {
     if (saved === 'dark' || saved === 'light' || saved === 'auto') return saved;
   }
   return 'dark';
+}
+
+function loadShowHints(): boolean {
+  if (typeof localStorage !== 'undefined') {
+    const saved = localStorage.getItem('nezia_hints');
+    if (saved === '0') return false;
+  }
+  return true;
 }
 
 export function applyTheme(mode: ThemeMode): void {

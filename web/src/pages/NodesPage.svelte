@@ -2,6 +2,7 @@
   import EditNodeModal from '../components/EditNodeModal.svelte';
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
   import HardenSSHModal from '../components/HardenSSHModal.svelte';
+  import HelpTip from '../components/HelpTip.svelte';
   import Icon from '../components/Icon.svelte';
   import LiteMigrateModal from '../components/LiteMigrateModal.svelte';
   import ModalSheet from '../components/ModalSheet.svelte';
@@ -374,11 +375,17 @@
           {#if n.is_control_plane}
             <span class="badge badge-ok">{app.t('node_cp_badge')}</span>
           {/if}
-          <span class="badge badge-accent">{roleLabel(n.role)}</span>
+          <HelpTip topic="node_roles" alwaysShow>
+            <span class="badge badge-accent">{roleLabel(n.role)}</span>
+          </HelpTip>
           {#if n.engine === 'docker'}
-            <span class="badge badge-warn">Nezia Lite · Docker</span>
+            <HelpTip topic="awg_engine" alwaysShow>
+              <span class="badge badge-warn">Nezia Lite · Docker</span>
+            </HelpTip>
           {:else}
-            <span class="badge">{engineLabel(n.engine)}</span>
+            <HelpTip topic="awg_engine" alwaysShow>
+              <span class="badge">{engineLabel(n.engine)}</span>
+            </HelpTip>
           {/if}
         </div>
         <div class="row" style="gap:8px">

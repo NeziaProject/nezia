@@ -4,6 +4,7 @@
   import { app } from '../lib/store.svelte';
   import type { PeerDetailResponse, PeerShareInfo, RelayForward, User } from '../lib/types';
   import AmnisRouterPanel from './AmnisRouterPanel.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import ModalSheet from './ModalSheet.svelte';
   import PeerQrBlock from './PeerQrBlock.svelte';
@@ -344,7 +345,7 @@
 
         <div class="card stack" style="background:var(--bg-elevated)">
           <div class="row-between">
-            <strong style="font-size:13px">{app.t('delivery_link')}</strong>
+            <strong style="font-size:13px">{app.t('delivery_link')} <HelpTip topic="sub_delivery" /></strong>
             <span class={['badge', { 'badge-ok': share.active }]}>{share.active ? 'active' : 'none'}</span>
           </div>
           {#if isPrivateDelivery}

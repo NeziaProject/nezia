@@ -3,6 +3,7 @@
   import { formatRelativeTime } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { ExternalListSpec, NodeItem, SmartEntryPolicy, SmartEntryStatus, ULMCatalogItem } from '../lib/types';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import SmartEntryListEditor from './SmartEntryListEditor.svelte';
 
@@ -216,6 +217,7 @@
         <h3 class="section-title">
           <span class="gold-ico"><Icon name="router" size={15} /></span>
           {ru ? 'Smart Entry · Встроенный Go DNS + ULM 2.0' : 'Smart Entry · Native Go DNS + ULM 2.0'}
+          <HelpTip topic="smart_entry_mode" />
         </h3>
         <span class="muted" style="font-size:12px">
           {ru
@@ -245,7 +247,7 @@
     <!-- 4 KPI tiles (shared .grid-kpi: 2x2 on mobile PWA, 4x1 on desktop) -->
     <div class="grid-kpi">
       <div class="surface kpi-tile">
-        <span class="subtle kpi-lbl">Go DNS (:5353)</span>
+        <span class="subtle kpi-lbl">Go DNS (:5353) <HelpTip topic="smart_entry_dns" /></span>
         <strong class="mono" style="font-size:13.5px;color:{status?.dns_running ? 'var(--ok)' : 'var(--fg-secondary)'}">
           {status?.dns_running ? `Active · ${Math.round(status.cache_hit_pct ?? 0)}% hit` : ru ? 'Ожидает' : 'Idle'}
         </strong>
@@ -287,6 +289,7 @@
         <Icon name="search" size={12} />
         {ru ? 'Проверить маршрут' : 'Probe Route'}
       </button>
+      <HelpTip topic="smart_entry_probe" />
       {#if probeRes}
         <span class={['badge mono', { 'badge-accent': probeRes.route === 'vpn', 'badge-warn': probeRes.route === 'bypass' }]}>
           {probeRes.input} → {probeRes.route.toUpperCase()}{probeRes.list ? ` (${probeRes.list})` : ''}
@@ -466,6 +469,7 @@
           />
           <span>{ru ? 'Фильтровать AAAA для VPN-доменов (анти-утечка IPv6)' : 'Filter AAAA on VPN domains (anti-IPv6 leak)'}</span>
         </label>
+        <HelpTip topic="smart_entry_dot_aaaa" />
       </div>
 
       {#if (status?.recent_queries?.length ?? 0) > 0}

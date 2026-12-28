@@ -2,6 +2,8 @@
   import type { Snippet } from 'svelte';
   import { app } from '../lib/store.svelte';
   import type { RouteName } from '../lib/types';
+  import HelpDrawer from './HelpDrawer.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon, { type IconName } from './Icon.svelte';
   import LogoMark from './LogoMark.svelte';
 
@@ -37,7 +39,29 @@
   function toggleLang(): void {
     app.setLang(app.lang === 'ru' ? 'en' : 'ru');
   }
+
+  function onGlobalKey(e: KeyboardEvent): void {
+    if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    e.preventDefault();
+    if (app.helpOpen) {
+      app.closeHelp();
+    } else {
+      app.openHelp(null);
+    }
+  }
 </script>
+
+<svelte:window onkeydown={onGlobalKey} />
 
 <div class="shell">
   <aside class="sidebar">
@@ -69,11 +93,22 @@
 
     <div class="sidebar-foot">
       <div class="foot-row">
-        <span class={['sse-pill', { live: app.sseConnected }]}>
-          <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]}></span>
-          <span>{app.sseConnected ? app.t('sse_live') : app.t('sse_offline')}</span>
-        </span>
+        <HelpTip topic="sse_live" alwaysShow>
+          <span class={['sse-pill', { live: app.sseConnected }]}>
+            <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]}></span>
+            <span>{app.sseConnected ? app.t('sse_live') : app.t('sse_offline')}</span>
+          </span>
+        </HelpTip>
         <div class="row" style="gap:4px">
+          <button
+            type="button"
+            class={['btn btn-ghost btn-icon', { 'help-active': app.helpOpen }]}
+            onclick={() => app.openHelp(null)}
+            title={app.lang === 'ru' ? 'Справочник (?)' : 'Quick Guide (?)'}
+            aria-label={app.lang === 'ru' ? 'Справочник' : 'Quick Guide'}
+          >
+            <Icon name="help" size={15} />
+          </button>
           <button type="button" class="btn btn-ghost btn-sm mono" onclick={toggleLang} title={app.t('language')}>
             {app.lang.toUpperCase()}
           </button>
@@ -111,6 +146,14 @@
         <span class={['status-dot', { ok: app.sseConnected, warn: !app.sseConnected }]} title="SSE"></span>
       </div>
       <div class="row" style="gap:4px">
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon"
+          onclick={() => app.openHelp(null)}
+          aria-label={app.lang === 'ru' ? 'Справочник' : 'Quick Guide'}
+        >
+          <Icon name="help" size={15} />
+        </button>
         <button type="button" class="btn btn-ghost btn-sm mono" onclick={toggleLang}>
           {app.lang.toUpperCase()}
         </button>
@@ -146,6 +189,8 @@
     {/each}
   </nav>
 </div>
+
+<HelpDrawer />
 
 <style>
   .shell {

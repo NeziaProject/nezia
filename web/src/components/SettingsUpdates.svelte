@@ -5,6 +5,7 @@
   import { app } from '../lib/store.svelte';
   import type { NodeUpdateStatus, SystemUpdatesResponse } from '../lib/types';
   import CpsGeneratorBar from './CpsGeneratorBar.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import LegacyUpgradeModal from './LegacyUpgradeModal.svelte';
   import ModalSheet from './ModalSheet.svelte';
@@ -265,6 +266,7 @@
         <h2 class="section-title">
           <span class="accent-ico"><Icon name="download" size={15} /></span>
           {app.t('upd_cp_title')}
+          <HelpTip topic="ota_updates" />
         </h2>
         <div class="row" style="margin-top:6px;flex-wrap:wrap">
           <span class="badge badge-accent mono">{data?.control_plane.current_version || app.version || 'v2'}</span>
