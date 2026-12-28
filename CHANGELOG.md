@@ -4,6 +4,44 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-12-29
+
+### Security
+
+- **Control Plane Hardening & Least Privilege:**
+  - Restricted `GET/PUT /api/v1/settings` to an explicit operator-key allowlist so sealed secrets (`s3_secret_key_enc`, `bot_token_enc`, `totp_secret_enc`, etc.) are never exposed or writable via the generic settings endpoint.
+  - Made `DesiredState.SetupAWG` strictly declarative: `nezia-agent` synthesizes the AWG 3.1+ setup plan locally via `vpn.BuildAWG31Plan` instead of executing raw script bodies received over `/agent/v1/desired-state`.
+  - Removed `/agent/v1/*` routes from the public ACME `:443` listener (`PublicHandler()`), keeping agent traffic exclusively on loopback, Unix socket, and `:8443` mTLS.
+  - Unified stealth 404 responses (`writeStealthNotFound`) across public `:443` and `/sub`/`/invite` paths to strip security and correlation headers for byte-identical anti-probing behavior, and validated `r.Host` (`isSafeSubHost`) on subscription links.
+  - Hardened HTTP rate limiting to bucket IPv6 addresses by `/64` prefix and fail closed when saturated instead of flushing the tracker map.
+  - Staged TOTP re-enrollment under a pending key until verified (preventing active 2FA from being disabled prematurely), validated `/setup` passwords before consuming single-use setup tokens, verified admin ownership on session revocation, and made bot OTP consumption atomic with automatic stale-row pruning.
+  - Enforced `O_EXCL` + `fsync` fail-closed initialization for `master.key` and Root CA (`MaxPathLenZero: true`, forbidding `"ca"` as leaf name), and enforced strict allowlist, cumulative uncompressed size caps, and manifest completeness during backup restore.
+  - Blocked reserved WireGuard/AWG hook keys (`PreUp`, `PostUp`, `PreDown`, `PostDown`, `Table`, `SaveConfig`, `FWMark`) in `extra_params` and `ParseAWGFull` (case-insensitively), quoted bash heredocs in AWG setup plans, validated `I1`/client config fields against newline injection, and validated ULM feed URLs and 64-hex SHA-256 checksums.
+  - Enforced TLS 1.3 and GitHub release host allowlist on OTA redirects, disabled redirects on agent/CLI HTTP clients, verified `node.ID == cp_ota_node_id` on CP OTA triggers, and restricted local `serve.env` `NEZIA_SERVICE_TOKEN` auto-attachment in the CLI strictly to loopback URLs.
+  - Hardened `nezia-input` firewall rules so `UntrustedVPNIfaces drop` precedes `meta mark 0x4e5a4d54 accept` (splitting `awg*`/`wg*` matches), enforced `set -e` in `nezia-nftables.service`, validated SSH keys with `ssh.ParseAuthorizedKey`, preserved existing `00-nezia-hardening.conf` keys on merge, and rejected private/reserved/loopback/`/0` CIDRs in ULM normalizer and Smart Entry DNS `@vpn_dst` injection.
+
+### Fixed
+
+- **Multi-Exit Uplinks, Dataplane & Smart Entry:**
+  - Added per-uplink `SO_MARK` (`0x4e5a0000 | (idx+1)<<8`) and dedicated probe routing tables (`1001+idx`, `pref 90`) so `Table = off` uplinks are probed over their actual tunnel; moved `readLatestHandshakeAge` after probe dialing; made `SwitchActive` idempotent to recover `table 100` after external `awg-quick` restarts; fixed `uplink.recovered` alerting and in-place Exit infra peer key rotation.
+  - Moved TCP MSS clamping rules ahead of `accept` verdicts in `table inet nezia_uplink` and `table inet brain`, added `meta nfproto ipv4` on `prerouting_dns`, and ensured `SmartEntry` starts its periodic `syncLoop` even if initial `SyncNow` fails.
+  - Fixed Smart Entry DNS caching and failover: included `q.Class` and transport in cache keys, rejected caching `SERVFAIL`/`REFUSED`/`TC=1`, added failover on `SERVFAIL`/`REFUSED` with 5-minute primary DoH recovery, bounded concurrent TCP handlers (semaphore 64), and switched `@vpn_dst` set updates to atomic `destroy`+`add` (with `delete`+`add` fallback) to refresh TTLs on kernels `< 6.11`.
+  - Fixed L4 Relay byte counters by moving `nezia-relay-in-*`/`out-*` accounting to `chain forward` (`priority -5`), skipping unnecessary table recreation when rules are unchanged, blocking loopback targets, and reconciling `nezia_input` before `relay.Sync`.
+  - Made `awg.Sync` fail closed on `awg-quick strip` (`mktemp` + `test -s`) with config and kernel-route rollback on failure, preserved `Endpoint`/`PersistentKeepalive` in desired-state and config parsing, and added `server.json` rollback on Xray restart failure.
+  - Eliminated binary downtime window during OTA self-update via `tmp.Sync()` + single atomic `os.Rename`, resolved `os.Executable()` before CP OTA, and deferred advancing `r.etag`/`r.generation` until post-apply operations succeed.
+- **Control Plane, SQLite & Delivery:**
+  - Split `UpdateNodeReport`/`UpdateNodeStatus` from full node writes with `MAX(desired_generation, ?)` and `ReconciledGeneration <= DesiredGeneration` clamping to prevent lost generation bumps during concurrent heartbeats.
+  - Normalized SQLite timestamps to fixed-width RFC 3339 nanoseconds (`0007_normalize_timestamps.sql`), preserved invite redemption history across peer deletions (`0008_invite_redemptions_preserve.sql`), serialized invite redemption and peer provisioning, and added panic-safe rollback in `withWriteTx`.
+  - Removed hardcoded 100-peer truncation (`Limit: -1`) in `BuildDesiredState`, `activateProvisionedPeers`, and `MigrateNodeConfigs`; expanded `computeDesiredETag`; fixed IPv6 host extraction via `net.SplitHostPort`; preserved split-tunnel `AllowedIPs` on peer reissue; refused expired peers in delivery; fixed S3 `keep_last=0` and `s3Mu` concurrency; cleared `public_base_url` when domain is cleared; added 1-minute error TTL on `updateCache`.
+- **Blueprint, CLI, MCP & Telegram Bot:**
+  - Added `yaml:` tags to `MeshRule`/`MeshPolicy`, propagated blueprint list errors, and rejected self-links.
+  - Fixed `nezia peer export -format conf`, URL-escaped query filters in CLI/MCP, fixed JSON-RPC `id: 0` and notification handling in `nezia mcp`, stopped/restarted `nezia.service` cleanly around root `nezia backup restore`, and hardened `deploy/bootstrap/install.sh` checksum verification and tag parsing.
+  - Hardened Telegram Bot: refused non-private group/channel chats, serialized `Reload`/`Stop` via `reloadMu` (fixing HTTP 409 orphaned pollers), failed closed on backup passphrase decrypt errors, recorded `backup_last_at` only after delivery, rejected bare `"@"` transfers, clamped peer pagination, blocked disabled/expired peers for non-admins, paginated admin alerts beyond 100 users, and made label truncation UTF-8 rune-safe.
+- **WebUI & Progressive PWA:**
+  - Fixed `App.svelte` bootstrap re-running on theme changes (`onMount` + `sseStatusUnsub` cleanup), expanded `SSE_EVENTS` for all backend event types, and moved `DashboardPage`/`SettingsUpdates` initial subscription to `onMount`.
+  - Returned `404 Not Found` (instead of `index.html`) for missing `/assets/*` and static files in `spa.go`, bumped SW cache to `nezia-shell-v4`, and refused caching `text/html` responses for static assets (preventing stale cache poisoning after CP OTA).
+  - Fixed async race conditions and stale state across `PeerDrawer`, `SmartEntryPanel` (canceling pending debounced saves on node switch), `NodeMeshPanel`, and `NodeUplinksCard`; preserved computed peer traffic/stale fields on `PATCH`; validated numeric Telegram IDs in `SettingsSecurity`; computed monotonic traffic deltas per-node in `TrafficChart`; eliminated double OTP pollers in `LoginPage`; validated `https://` release links in `SettingsUpdates`.
+
 ## [1.12.2] - 2026-12-28
 
 ### Fixed
