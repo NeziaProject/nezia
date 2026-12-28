@@ -348,3 +348,23 @@ func TestRunnerPullControlPlaneOTAReportBeforeRestart(t *testing.T) {
 		t.Fatalf("cp binary mismatch after upgrade: %q", string(got))
 	}
 }
+
+func TestAgentOTADropInForcesRestartOnExit75(t *testing.T) {
+	t.Parallel()
+	if !strings.Contains(agentOTADropInBody, "SuccessExitStatus=75 76") {
+		t.Fatalf("agentOTADropInBody missing SuccessExitStatus=75 76:\n%s", agentOTADropInBody)
+	}
+	// N-7 regression guard: systemd suppresses Restart=on-failure for codes listed in
+	// SuccessExitStatus= unless RestartForceExitStatus= is also set.
+	if !strings.Contains(agentOTADropInBody, "RestartForceExitStatus=75 76") {
+		t.Fatalf("agentOTADropInBody missing RestartForceExitStatus=75 76:\n%s", agentOTADropInBody)
+	}
+	v1112Unit := "[Service]\nProtectSystem=no\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia\nSuccessExitStatus=75 76\n"
+	if unitHasRequiredAgentDirectives(v1112Unit) {
+		t.Fatal("v1.11.2 unit without RestartForceExitStatus=75 must trigger drop-in self-heal")
+	}
+	v1121Unit := v1112Unit + "RestartForceExitStatus=75 76\n"
+	if !unitHasRequiredAgentDirectives(v1121Unit) {
+		t.Fatal("v1.12.1 unit with RestartForceExitStatus=75 should not require drop-in")
+	}
+}

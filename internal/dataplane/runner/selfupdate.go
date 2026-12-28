@@ -32,7 +32,7 @@ const (
 	defaultOTARepo   = "NeziaProject/nezia"
 	defaultOTADLBase = "https://github.com"
 	maxOTABytes      = 80 << 20 // 80 MiB hard cap
-	exitCodeRestart  = 75       // EX_TEMPFAIL triggers systemd Restart=on-failure
+	exitCodeRestart  = 75       // EX_TEMPFAIL triggers clean systemd restart via SuccessExitStatus+RestartForceExitStatus
 )
 
 var reSemVerTag = regexp.MustCompile(`^v\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$`)

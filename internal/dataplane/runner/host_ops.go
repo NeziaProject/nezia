@@ -21,7 +21,7 @@ import (
 const (
 	agentUnitPath      = "/etc/systemd/system/nezia-agent.service"
 	agentOTADropInPath = "/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf"
-	agentOTADropInBody = "[Service]\nSuccessExitStatus=75 76\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent\n"
+	agentOTADropInBody = "[Service]\nSuccessExitStatus=75 76\nRestartForceExitStatus=75 76\nProtectSystem=no\nProtectHome=no\nNoNewPrivileges=no\nCapabilityBoundingSet=\nCapabilityBoundingSet=~\nReadWritePaths=-/etc/nezia -/etc/nezia-agent -/etc/nftables.d -/var/lib/nezia-agent\n"
 )
 
 func defaultSelfUpdater(ctx context.Context, targetVersion string) (upgraded bool, detail string, err error) {
@@ -111,6 +111,14 @@ func (r *Runner) runPostApplyOps(
 	return needCPRestart, needRestart, needReboot, restartReason
 }
 
+func unitHasRequiredAgentDirectives(unitStr string) bool {
+	return strings.Contains(unitStr, "ProtectSystem=no") &&
+		strings.Contains(unitStr, "CapabilityBoundingSet=~") &&
+		strings.Contains(unitStr, "ReadWritePaths=") &&
+		strings.Contains(unitStr, "SuccessExitStatus=75") &&
+		strings.Contains(unitStr, "RestartForceExitStatus=75")
+}
+
 // ensureAgentUnitDropIn refreshes the systemd override drop-in on legacy agent installs
 // so future OTA updates, swapfile setup, fail2ban install, and SSH key checks work seamlessly.
 // Returns true only when the drop-in was updated and `systemctl daemon-reload` succeeded.
@@ -119,11 +127,7 @@ func ensureAgentUnitDropIn(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	unitStr := string(unitRaw)
-	if strings.Contains(unitStr, "ProtectSystem=no") &&
-		strings.Contains(unitStr, "CapabilityBoundingSet=~") &&
-		strings.Contains(unitStr, "ReadWritePaths=") &&
-		strings.Contains(unitStr, "SuccessExitStatus=75") {
+	if unitHasRequiredAgentDirectives(string(unitRaw)) {
 		return false
 	}
 	if err := os.MkdirAll(filepath.Dir(agentOTADropInPath), 0o750); err != nil {

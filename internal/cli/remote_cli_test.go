@@ -21,7 +21,7 @@ import (
 
 func TestRemoteLoginFleetStatusAndPeerExport(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Service-Token") != "svc-secret-123456" {
+		if r.Header.Get("X-Service-Token") != "test-token" {
 			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 			return
 		}
@@ -43,7 +43,7 @@ func TestRemoteLoginFleetStatusAndPeerExport(t *testing.T) {
 	t.Setenv("NEZIA_CONTEXT_PATH", ctxFile)
 
 	var out, errBuf bytes.Buffer
-	if code := RunLogin([]string{srv.URL, "-token", "svc-secret-123456", "-context", ctxFile}, &out, &errBuf); code != 0 {
+	if code := RunLogin([]string{srv.URL, "-token", "test-token", "-context", ctxFile}, &out, &errBuf); code != 0 {
 		t.Fatalf("RunLogin failed (code=%d): out=%s err=%s", code, out.String(), errBuf.String())
 	}
 	info, err := os.Stat(ctxFile)

@@ -151,6 +151,8 @@ EnvironmentFile=-/etc/nezia/agent.env
 ExecStart=/usr/local/bin/nezia-agent
 Restart=on-failure
 RestartSec=5s
+SuccessExitStatus=75 76
+RestartForceExitStatus=75 76
 PrivateTmp=yes
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 

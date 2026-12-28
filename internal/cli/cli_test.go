@@ -401,3 +401,32 @@ func TestParseSSHConnectionAndCPSGenAndAgentOnlyDryRun(t *testing.T) {
 		t.Fatalf("expected NEZIA_ENDPOINT in dry-run output:\n%s", out.String())
 	}
 }
+
+func TestSystemdUnitsForceRestartOnSuccessExitStatus75(t *testing.T) {
+	t.Parallel()
+	units := map[string]string{
+		"RenderAgentUnit(local)":  cli.RenderAgentUnit(&cli.AgentUnitConfig{}),
+		"RenderAgentUnit(remote)": cli.RenderAgentUnit(&cli.AgentUnitConfig{Remote: true}),
+		"RenderServeUnit":         cli.RenderServeUnit(&cli.ServeUnitConfig{}),
+	}
+	for _, rel := range []string{"../../deploy/systemd/nezia-agent.service", "../../deploy/systemd/nezia.service"} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		units[filepath.Base(rel)] = string(raw)
+	}
+	for name, body := range units {
+		if !strings.Contains(body, "Restart=on-failure") {
+			t.Errorf("%s: missing Restart=on-failure", name)
+		}
+		if !strings.Contains(body, "SuccessExitStatus=75 76") {
+			t.Errorf("%s: missing SuccessExitStatus=75 76", name)
+		}
+		// N-7 regression guard: SuccessExitStatus=75 suppresses Restart=on-failure in systemd
+		// unless RestartForceExitStatus=75 is also present.
+		if !strings.Contains(body, "RestartForceExitStatus=75 76") {
+			t.Errorf("%s: missing RestartForceExitStatus=75 76 alongside SuccessExitStatus=75 76", name)
+		}
+	}
+}

@@ -4,6 +4,18 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.1] - 2026-12-28
+
+### Fixed
+
+- **Systemd `exit 75` Restart Regression (`N-7`, P0):**
+  - Added `RestartForceExitStatus=75 76` alongside `SuccessExitStatus=75 76` in `deploy/systemd/nezia-agent.service`, `deploy/systemd/nezia.service`, `RenderAgentUnit`, `RenderServeUnit`, `renderRemoteAgentUnit`, and the self-healing agent drop-in (`agentOTADropInBody` + `unitHasRequiredAgentDirectives` in `internal/dataplane/runner/host_ops.go`).
+  - Fixes a `v1.11.2` / `v1.12.0` regression where systemd treated `EX_TEMPFAIL` (`75`) as a clean exit under `Restart=on-failure` and left `nezia-agent` stopped (`inactive (dead)`) after Zero-SSH OTA, `rebind-cp`, or drop-in self-heal.
+  - **One-time upgrade note for hosts currently running `v1.11.2` or `v1.12.0`:** Because the existing `/etc/systemd/system/nezia-agent.service.d/nezia-ota.conf` on those hosts lacks `RestartForceExitStatus=75 76`, an in-place agent OTA from `v1.11.2`/`v1.12.0` → `v1.12.1` will replace the binary and exit cleanly once (`systemctl start nezia-agent` or upgrading via `nezia update` will bring up `v1.12.1`, which then immediately self-heals the drop-in and cleanly restarts itself).
+  - Added regression tests (`TestSystemdUnitsForceRestartOnSuccessExitStatus75`, `TestAgentOTADropInForcesRestartOnExit75`) asserting `RestartForceExitStatus=75 76` is always present whenever `SuccessExitStatus=75 76` is combined with `Restart=on-failure`.
+- **CI Security Scan (`gitleaks`):**
+  - Allowlisted the synthetic test token fixture strictly under `*_test.go` in `.gitleaks.toml` and replaced it with a low-entropy test marker in `internal/cli/remote_cli_test.go`.
+
 ## [1.12.0] - 2026-12-28
 
 ### Added
