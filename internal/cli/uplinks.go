@@ -20,7 +20,7 @@ import (
 // RunUplinks implements `nezia uplinks <list|link|switch>` for Multi-Exit backbone management (F-04).
 func RunUplinks(args []string, stdout, stderr io.Writer) int {
 	p := NewPrinter(stdout)
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 || isHelpArg(args[0]) {
 		_, _ = fmt.Fprintln(stdout, "Usage: nezia uplinks <list|link|switch> [flags]")
 		if len(args) == 0 {
 			return 2

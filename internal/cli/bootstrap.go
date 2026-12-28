@@ -33,6 +33,8 @@ type BootstrapOptions struct {
 	Port           int
 	I1             string
 	Harden         bool
+	SSHPort        int
+	StealthACL     string
 	UpgradeKernel  bool
 	AdminUser      string
 	AdminPass      string
@@ -67,6 +69,8 @@ func RunBootstrap(args []string, stdout, stderr io.Writer) int {
 	fs.IntVar(&opts.Port, "port", 0, "AWG 3.1+ UDP listen port (0 = conflict-free random 30000-60000)")
 	fs.StringVar(&opts.I1, "i1", "auto", "CPS I1 mimicry (auto|quic|dtls|dns|stun|none|<raw CPS>)")
 	fs.BoolVar(&opts.Harden, "harden", false, "Queue baseline D-47 host hardening (BBR, CVE, Swap, Fail2Ban)")
+	fs.IntVar(&opts.SSHPort, "ssh-port", 0, "Atomically move OpenSSH to custom port on first reconcile (with --harden)")
+	fs.StringVar(&opts.StealthACL, "stealth-acl", "", "Comma-separated source IP/CIDR allowlist for the bootstrapped AWG port")
 	fs.BoolVar(&opts.UpgradeKernel, "upgrade-kernel", false, "Explicitly consent to kernel upgrade & reboot if headers missing")
 	fs.StringVar(&opts.AdminUser, "admin-user", "", "Optional initial WebUI admin username")
 	fs.StringVar(&opts.AdminPass, "admin-pass", "", "Optional initial WebUI admin password (min 8 chars)")

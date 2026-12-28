@@ -5,9 +5,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -18,11 +20,11 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/ulm"
 )
 
-// RunSmartEntry implements `nezia smart-entry <status|enable|sync|lists>` (F-05).
+// RunSmartEntry implements `nezia smart-entry <status|enable|sync|lists|probe>` (F-05, v1.12).
 func RunSmartEntry(args []string, stdout, stderr io.Writer) int {
 	p := NewPrinter(stdout)
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
-		_, _ = fmt.Fprintln(stdout, "Usage: nezia smart-entry <status|enable|sync|lists> [flags]")
+	if len(args) == 0 || isHelpArg(args[0]) {
+		_, _ = fmt.Fprintln(stdout, "Usage: nezia smart-entry <status|enable|sync|lists|probe> [flags]")
 		if len(args) == 0 {
 			return 2
 		}
@@ -37,10 +39,57 @@ func RunSmartEntry(args []string, stdout, stderr io.Writer) int {
 		return runSmartEntrySync(args[1:], p, stderr)
 	case "lists":
 		return runSmartEntryLists(p)
+	case "probe":
+		return runSmartEntryProbe(args[1:], stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "nezia smart-entry: unknown subcommand %q (expected status|enable|sync|lists)\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "nezia smart-entry: unknown subcommand %q (expected status|enable|sync|lists|probe)\n", args[0])
 		return 2
 	}
+}
+
+func runSmartEntryProbe(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("nezia smart-entry probe", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	nodeRef := fs.String("node", "", "Entry node name or ID")
+	domainName := fs.String("domain", "", "Domain or IPv4 address to test")
+	asJSON := fs.Bool("json", false, "Output JSON")
+	if err := fs.Parse(args); err != nil || strings.TrimSpace(*nodeRef) == "" || strings.TrimSpace(*domainName) == "" {
+		_, _ = fmt.Fprintln(stderr, "Usage: nezia smart-entry probe -node <name|id> -domain <host> [-json]")
+		return 2
+	}
+	apiCli, _, err := ResolveAPIClient("", "", "")
+	if err != nil {
+		NewPrinter(stderr).Err("%v", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	nodeID, nodeName, err := apiCli.ResolveNodeID(ctx, *nodeRef)
+	if err != nil {
+		NewPrinter(stderr).Err("%v", err)
+		return 1
+	}
+	var out struct {
+		Input   string `json:"input"`
+		Route   string `json:"route"`
+		List    string `json:"list"`
+		Enabled bool   `json:"enabled"`
+	}
+	if err := apiCli.DoJSON(ctx, http.MethodPost, "/api/v1/nodes/"+nodeID+"/smart-entry/probe", map[string]string{
+		"domain": strings.TrimSpace(*domainName),
+	}, &out); err != nil {
+		NewPrinter(stderr).Err("probe failed: %v", err)
+		return 1
+	}
+	if *asJSON {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(out)
+		return 0
+	}
+	p := NewPrinter(stdout)
+	p.OK("%s (%s): %s -> %s (list=%s)", nodeName, out.Input, out.Input, strings.ToUpper(out.Route), defaultStr(out.List, "none"))
+	return 0
 }
 
 func runSmartEntryLists(p *Printer) int {

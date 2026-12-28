@@ -137,6 +137,13 @@ func finalizeBootstrapHost(
 	if err != nil {
 		return err
 	}
+	awgIface := ""
+	if awgPlan != nil {
+		awgIface = awgPlan.InterfaceName
+	}
+	if err := queueAtomicBootstrapOptions(ctx, opts.DataDir, nodeID, awgIface, opts.SSHPort, opts.StealthACL); err != nil {
+		return err
+	}
 	adminCreated := false
 	if strings.TrimSpace(opts.AdminUser) != "" && len(opts.AdminPass) >= 8 {
 		if aErr := createInitialWebAdmin(ctx, opts.DataDir, opts.AdminUser, opts.AdminPass); aErr == nil {

@@ -27,10 +27,11 @@ func RunBackup(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "Usage: nezia backup <export|verify|restore> [flags]")
 		return 2
 	}
-	switch args[0] {
-	case "help", "-h", "--help":
+	if isHelpArg(args[0]) {
 		_, _ = fmt.Fprintln(stdout, "Usage: nezia backup <export|verify|restore> [flags]")
 		return 0
+	}
+	switch args[0] {
 	case "export":
 		return runBackupExport(args[1:], p, stderr)
 	case "verify":
@@ -153,8 +154,9 @@ func runBackupRestore(args []string, p *Printer, stderr io.Writer) int {
 	var promoted *PromoteResult
 	if *promoteCP {
 		res, pErr := PromoteControlPlaneWithOptions(ctx, *dataDir, &PromoteOptions{
-			MTLSAddr:   strings.TrimSpace(*mtlsAddr),
-			EnrolLocal: *enrolLocal,
+			MTLSAddr:           strings.TrimSpace(*mtlsAddr),
+			EnrolLocal:         *enrolLocal,
+			EnsureServiceToken: true,
 		})
 		if pErr != nil {
 			p.Err("promote-cp failed after restore: %v", pErr)

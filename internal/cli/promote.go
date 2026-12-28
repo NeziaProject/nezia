@@ -20,24 +20,27 @@ import (
 	"github.com/NeziaProject/nezia/internal/platform/sqlite"
 )
 
-// PromoteOptions tunes Control Plane promotion after backup restore (F-03, P1-1).
+// PromoteOptions tunes Control Plane promotion after backup restore (F-03, P1-1, v1.12).
 type PromoteOptions struct {
-	MTLSAddr     string
-	EnrolLocal   bool
-	AgentEnvPath string // Optional override; defaults to existing /etc/nezia/agent.env or /etc/nezia-agent/agent.env
-	LocalName    string // Optional override; defaults to os.Hostname()
+	MTLSAddr           string
+	EnrolLocal         bool
+	EnsureServiceToken bool
+	ServeEnvPath       string
+	AgentEnvPath       string // Optional override; defaults to existing /etc/nezia/agent.env or /etc/nezia-agent/agent.env
+	LocalName          string // Optional override; defaults to os.Hostname()
 }
 
 // PromoteResult summarizes Control Plane promotion actions performed on a restored data directory.
 type PromoteResult struct {
-	ClearedCPOTANodeID bool
-	RotatedMTLSLeaf    bool
-	PreservedRootCA    bool
-	MTLSAddr           string
-	EnrolledLocalAgent bool
-	LocalNodeName      string
-	AgentEnvPath       string
-	OrphanedLocalPeers int
+	ClearedCPOTANodeID  bool
+	RotatedMTLSLeaf     bool
+	PreservedRootCA     bool
+	MTLSAddr            string
+	EnrolledLocalAgent  bool
+	LocalNodeName       string
+	AgentEnvPath        string
+	EnsuredServiceToken bool
+	OrphanedLocalPeers  int
 }
 
 // RunPromoteCP implements `nezia promote-cp` to promote a restored backup onto a new Control Plane host (F-03).
@@ -45,8 +48,9 @@ func RunPromoteCP(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("nezia promote-cp", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", envDefault("NEZIA_DATA_DIR", "/var/lib/nezia"), "Control Plane data directory")
-	mtlsAddr := fs.String("mtls-addr", "", "Optional Fleet mTLS bind address to persist (e.g. :8443)")
+	mtlsAddr := fs.String("mtls-addr", "", "Fleet mTLS bind address to persist (e.g. :8443 or auto)")
 	enrolLocal := fs.Bool("enrol-local", true, "Re-enrol local nezia-agent into restored DB when agent.env exists")
+	ensureSvcTok := fs.Bool("ensure-service-token", true, "Ensure NEZIA_SERVICE_TOKEN exists in serve.env for CLI/API automation")
 	noRestart := fs.Bool("no-restart", false, "Do not restart nezia/nezia-agent services after promotion")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -58,8 +62,9 @@ func RunPromoteCP(args []string, stdout, stderr io.Writer) int {
 	p.Banner("Promote Control Plane Host", *dataDir)
 
 	res, err := PromoteControlPlaneWithOptions(ctx, *dataDir, &PromoteOptions{
-		MTLSAddr:   strings.TrimSpace(*mtlsAddr),
-		EnrolLocal: *enrolLocal,
+		MTLSAddr:           strings.TrimSpace(*mtlsAddr),
+		EnrolLocal:         *enrolLocal,
+		EnsureServiceToken: *ensureSvcTok,
 	})
 	if err != nil {
 		p.Err("promote-cp failed: %v", err)
@@ -98,7 +103,8 @@ func PromoteControlPlaneWithOptions(ctx context.Context, dataDir string, opts *P
 	}
 	defer func() { _ = db.Close() }()
 
-	res := &PromoteResult{MTLSAddr: strings.TrimSpace(opts.MTLSAddr)}
+	resolvedMTLS := resolvePromoteMTLSAddr(ctx, opts.MTLSAddr)
+	res := &PromoteResult{MTLSAddr: resolvedMTLS}
 	if err := db.UpsertSetting(ctx, &domain.SystemSetting{
 		Key:   fleet.SettingCPOTANodeID,
 		Value: "",
@@ -140,6 +146,14 @@ func PromoteControlPlaneWithOptions(ctx context.Context, dataDir string, opts *P
 			res.EnrolledLocalAgent = true
 			res.LocalNodeName = nodeName
 			res.AgentEnvPath = envPath
+		}
+	}
+	if opts.EnsureServiceToken {
+		envPath := defaultStr(opts.ServeEnvPath, defaultServeEnvPath)
+		if _, sErr := os.Stat(envPath); sErr == nil || opts.ServeEnvPath != "" {
+			if _, changed, tErr := ManageServiceToken(envPath, "ensure"); tErr == nil {
+				res.EnsuredServiceToken = changed
+			}
 		}
 	}
 	res.OrphanedLocalPeers = countOrphanedLocalPeers(ctx, db)

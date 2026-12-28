@@ -5,11 +5,23 @@ package cli
 
 import (
 	"context"
+	"strings"
 
 	"github.com/NeziaProject/nezia/internal/core/store"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 	"github.com/NeziaProject/nezia/internal/platform/sqlite"
 )
+
+func resolvePromoteMTLSAddr(ctx context.Context, raw string) string {
+	s := strings.TrimSpace(raw)
+	if !strings.EqualFold(s, "auto") && !strings.EqualFold(s, "auto:8443") {
+		return s
+	}
+	if ip := detectDefaultRouteIP(ctx); ip != "" {
+		return ip + ":8443"
+	}
+	return ":8443"
+}
 
 func countOrphanedLocalPeers(ctx context.Context, db *sqlite.DB) int {
 	adopted := driver.DiscoverAdopted(ctx)

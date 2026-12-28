@@ -20,7 +20,7 @@ const defaultServeEnvPath = "/etc/nezia/serve.env"
 
 // RunServiceToken implements `nezia service-token <show|ensure|rotate>` for local M2M / AI-agent API auth (P1-4).
 func RunServiceToken(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 || isHelpArg(args[0]) {
 		_, _ = fmt.Fprintln(stdout, "Usage: nezia service-token <show|ensure|rotate> [-env /etc/nezia/serve.env] [-no-restart]")
 		return 0
 	}

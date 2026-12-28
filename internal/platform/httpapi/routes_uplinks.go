@@ -23,6 +23,7 @@ func (s *Server) registerFleetExtensionRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/nodes/{id}/smart-entry/sync", s.requireAdmin(s.handleSyncNodeSmartEntry))
 	mux.HandleFunc("POST /api/v1/nodes/{id}/smart-entry/probe", s.requireAdmin(s.handleProbeNodeSmartEntry))
 	mux.HandleFunc("POST /api/v1/tools/ulm-preview", s.requireAdmin(s.handleULMPreview))
+	s.registerV12DXRoutes(mux)
 }
 
 func (s *Server) handleGetNodeUplinks(w http.ResponseWriter, r *http.Request) {

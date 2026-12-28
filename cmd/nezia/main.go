@@ -66,8 +66,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runSetupToken(args[1:], stdout, stderr)
 	case "service-token":
 		return cli.RunServiceToken(args[1:], stdout, stderr)
+	case "login":
+		return cli.RunLogin(args[1:], stdout, stderr)
+	case "logout":
+		return cli.RunLogout(args[1:], stdout, stderr)
+	case "context":
+		return cli.RunContext(args[1:], stdout, stderr)
+	case "fleet":
+		return cli.RunFleet(args[1:], stdout, stderr)
+	case "peer":
+		return cli.RunPeer(args[1:], stdout, stderr)
+	case "plan":
+		return cli.RunBlueprint("plan", args[1:], stdout, stderr)
+	case "apply":
+		return cli.RunBlueprint("apply", args[1:], stdout, stderr)
+	case "mcp":
+		return cli.RunMCP(args[1:], stdout, stderr)
 	case "doctor":
-		return runDoctor(stdout, stderr)
+		return runDoctor(args[1:], stdout, stderr)
 	case "cps-gen":
 		return cli.RunCPSGen(args[1:], stdout, stderr)
 	case "agent":
@@ -78,7 +94,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func runDoctor(stdout, stderr io.Writer) int {
+func runDoctor(args []string, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "--fleet" || a == "-fleet" {
+			return cli.RunFleetDoctor(args, stdout, stderr)
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	sys := audit.InspectSystem(ctx)
@@ -176,7 +197,13 @@ func printUsage(w io.Writer) {
 	_, _ = fmt.Fprintln(w, "  promote-cp     Promote a restored backup onto a new Control Plane host")
 	_, _ = fmt.Fprintln(w, "  uplinks        Manage Multi-Exit backbone uplinks and failover")
 	_, _ = fmt.Fprintln(w, "  smart-entry    Manage Mode B Smart Entry ULM lists and embedded Go DNS")
-	_, _ = fmt.Fprintln(w, "  doctor         Run D-47 host & D-50 AmneziaWG 3.1+ security audit")
+	_, _ = fmt.Fprintln(w, "  login          Authenticate remote thin CLI against a Control Plane")
+	_, _ = fmt.Fprintln(w, "  fleet          Inspect fleet status or link nodes (status|link)")
+	_, _ = fmt.Fprintln(w, "  peer           List or export VPN peer configs (list|export)")
+	_, _ = fmt.Fprintln(w, "  plan           Dry-run a declarative YAML/preset scenario blueprint")
+	_, _ = fmt.Fprintln(w, "  apply          Idempotently apply a declarative scenario blueprint")
+	_, _ = fmt.Fprintln(w, "  mcp            Run built-in stdio MCP server (read-only by default)")
+	_, _ = fmt.Fprintln(w, "  doctor         Run host D-47/D-50 audit (or --fleet for remote 6-stage check)")
 	_, _ = fmt.Fprintln(w, "  cps-gen        Generate an offline RFC-valid AmneziaWG CPS I1 signature")
 	_, _ = fmt.Fprintln(w, "  setup-token    Issue a fresh one-time /setup admin onboarding token")
 	_, _ = fmt.Fprintln(w, "  service-token  Show, ensure, or rotate local X-Service-Token in serve.env")
