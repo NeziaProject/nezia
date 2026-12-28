@@ -4,6 +4,34 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.11.2] - 2026-12-28
+
+### Added
+
+- **WebUI Contextual Floating Help System & Quick Guide (`HelpTip`, `HelpDrawer`, `help.ts`):**
+  - Added a 4-tier Obsidian & Gold contextual help system with 33 bilingual (RU/EN) topics covering KPIs, node roles, Kernel/Userspace engines, CPS `I1`/SNI, Manage Mode, Network Roles, Stealth Source-IP ACL, Roam & Home LAN Mesh, TCP MSS Clamping, `Routed CIDRs`, Multi-Exit Zero-Trust Uplinks & `table 100` Kill-Switch, Mode B Smart Entry (`ULM 2.0`, Go DNS `:5353`, DoT/AAAA filters, Domain Probe), D-47 / Zero-SSH Hardening, Fleet mTLS `:8443`, Zero-SSH Rebind CP, Zero-Exposure ACME domains, Argon2id backups, S3 off-site retention, and 1-Click OTA.
+  - Built viewport-aware floating `<HelpTip>` popovers (hover-intent + hover-bridge + click-pin on desktop, tap-friendly on mobile PWA, `position: fixed` auto-flip so popovers never clip inside cards or modals) with **"Read more in guide →"** deep-links.
+  - Added slide-over `<HelpDrawer>` (accessible via the `?` button in `AppShell` or pressing `?` anywhere) with route-aware **"Relevant to this page"** recommendations, instant RU/EN/keyword search, category filters, and a persistent **"Show inline (?) help tooltips"** preference (`localStorage: nezia_hints`, also toggleable in *Settings → General*).
+- **Bootstrap `--no-default-peer` & Orphaned Local Peer Detection (`N-6`):**
+  - Added `--no-default-peer` flag to `nezia bootstrap` to skip creating a placeholder Day-1 peer when provisioning a backup restoration target, and added orphaned local peer detection/warnings in `nezia promote-cp` / `nezia backup restore -promote-cp`.
+
+### Fixed
+
+- **Hot-Sync Kernel Routes for `routed_cidrs` (`N-1`, P0):**
+  - Added `syncPeerRoutes` (`internal/dataplane/awg/routes.go`) invoked right after `awg syncconf` in `awg.Sync` to idempotently reconcile Linux kernel routes (`ip [-6] route replace <cidr> dev <iface>` / `ip route del`) for peer `AllowedIPs` outside the interface's connected subnet (such as router LAN `routed_cidrs`), eliminating silent Site-to-Site / `awg-roam -> LAN` leaks until interface restart.
+  - Added `audit.CheckPeerRoutedCIDRs` (`internal/dataplane/audit/routes_audit.go`) to `nezia-agent` audit reports and `nezia doctor` to verify every active peer's `routed_cidrs` resolves via `dev <iface>`.
+- **Inter-Tunnel `forward policy drop` & Transit/Infra `input` Isolation (`N-2`, P1):**
+  - Extended `table inet nezia_input` (`internal/dataplane/audit/d47_nft.go`) with `chain forward { type filter hook forward priority 0; policy drop; }` accepting `ct state established,related`, `meta mark 0x4e5a`, and `iifname { "awg*", "wg*" } oifname "<wan>" accept` (preserving internet egress while isolating tunnels unless explicitly bridged in `nezia_mesh` / `nezia_uplink` / `brain`), and narrowed `nezia_awg_*` forward marking in `awg31_conf.go` to `oifname "${WAN}"`.
+  - Added `DesiredState.UntrustedVPNIfaces` (all `network_role=infra` interfaces and F-04 uplinks) to drop inbound host management access (`:443` WebUI / SSH) from transit/backbone interfaces before blanket `iifname { "awg*", "wg*" } accept` while keeping `meta mark 0x4e5a4d54` mTLS working; synced `nezia_input` automatically whenever `MTLSFirewall`, `PortACLs`, or `UntrustedVPNIfaces` change.
+- **Managed F-04 Uplink Cold-Boot Persistence (`N-3`, P1):**
+  - Updated `uplink.Manager.EnsureInterfaces` to run `systemctl enable awg-quick@<name>` for enabled managed uplinks and `systemctl disable awg-quick@<name>` for disabled ones so backup uplinks survive cold reboots cleanly.
+- **Smart Entry Domain Probe Catalog Evaluation & Systemd Exit Status (`DX §5`):**
+  - Updated `POST /api/v1/nodes/{id}/smart-entry/probe` (`internal/platform/httpapi/smart_entry_probe.go`) to compile enabled builtin/external ULM catalog lists (with a 15-minute in-memory + disk-fallback cache and IPv4 CIDR matching) instead of evaluating only `custom_vpn`/`custom_bypass`, so catalog domains like `youtube.com` report their exact `vpn` route and list ID immediately.
+  - Added `SuccessExitStatus=75 76` to `deploy/systemd/nezia-agent.service`, `RenderAgentUnit`, and the self-healing `nezia-ota.conf` drop-in so planned OTA/Rebind (`EX_TEMPFAIL 75`) and kernel-upgrade reboot (`76`) exits do not log `Failed` in `journalctl`.
+- **DTLS `I1` Audit Consistency & `unattended-upgrades` Hardening (`N-4`, `N-5`, P2):**
+  - Updated `audit.LintAWGInterface` to sum all static `<b 0x...>` byte blocks when checking the `>= 100 B` real-capture threshold and added exhaustive tests across all `DefaultCPSSNIPool` + short SNI hosts for DTLS 1.2.
+  - Added `ensureUnattendedUpgrades` (`internal/dataplane/audit/d47_pkg.go`) to D-47 host hardening on Debian/Ubuntu (`apt-get`, without unexpected auto-reboots) and surfaced pending kernel upgrade notices (`CandidateKernel`) in `nezia bootstrap` output.
+
 ## [1.11.1] - 2026-12-28
 
 ### Fixed
