@@ -4,6 +4,32 @@ All notable public releases of **Nezia** are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## [1.13.1] - 2026-12-30
+
+### Added
+
+- **Control Plane Access Guidance (CLI & WebUI):**
+  - Added a dedicated **Control Plane Access** block to `nezia status` printing live VPN URL (with allowed client interfaces, self-signed TLS and client Split Tunneling guidance), exact `ssh -N -L` command using the active `NEZIA_LOOPBACK_ADDR` port and SSH port, public HTTPS domain (when configured), and Fleet mTLS `:8443` agent-only notice.
+  - Clarified `nezia bootstrap` Day-1 handoff with explicit Step 1 / Step 2 instructions for `vpn://` import, self-signed certificate acceptance, Split Tunneling exceptions, and accurate loopback port tunneling.
+  - Extended `GET /api/v1/settings/domain` with `vpn_url`, `vpn_ip`, `vpn_interfaces` (excluding `infra` interfaces), `loopback_addr`, `ssh_port`, `ssh_tunnel_cmd`, and `mtls_addr`, and added a copy-ready **How to Access Control Plane** card to WebUI *Settings → General*.
+- **Live Host CPU% & Per-Interface Telemetry:**
+  - Added `/proc/stat` delta CPU usage sampling (`ParseProcStatCPU` with `load_avg_1 / NumCPU` initial fallback) to `audit.InspectSystem` so CPU gauges populate accurately in both the Dashboard Host Strip and `NodeTelemetryCard`.
+  - Populated real native interface names (`awg0`, `awg-roam`, etc. instead of `"host"`) and per-interface `online_peers`, `rx_bytes`, `tx_bytes`, and `last_handshake` in `VPNInstanceAudit` (`runner/host_ops.go`, `cli/status.go`).
+
+### Fixed
+
+- **Live Node Telemetry Switching & Dashboard Scoping:**
+  - Fixed a Svelte 5 `each_key_duplicate` runtime error in `NodeTelemetryCard.svelte` when switching between multi-interface hosts (previously caused by duplicate `"host"` instance keys and identical warning strings), added port-based interface name/traffic fallback for older agents, and keyed `<NodeTelemetryCard>` by node ID in `NodesPage.svelte`.
+  - Scoped the Dashboard **Daily Traffic (7d/30d)** chart (`TrafficChart.svelte`) and **Security Posture** KPI card to the selected node in the Host Strip with an explicit scope badge (`All nodes` / `<node name>`), and wired `TopologySvg` node clicks on the Dashboard to open `Nodes` directly on the clicked node.
+- **Post-`v1.13.0` Operational Polish:**
+  - Added case-insensitive directive deduplication and first-match OpenSSH semantics when merging `/etc/ssh/sshd_config.d/00-nezia-hardening.conf` (`audit/ssh_dropin.go`).
+  - Stopped and disabled `awg-quick@*.service` units during `nezia uninstall --keep-vpn=false`, and switched AWG 3.1+ setup scripts from `systemctl enable --now` to `systemctl enable` + `systemctl restart` so stale oneshot `active (exited)` units never skip bring-up.
+  - Added 250ms search debounce and async race guards to `UsersPage.svelte` and `SettingsOps.svelte`.
+
+### Documentation
+
+- Refreshed all four documentation and README screenshots (`web-desktop.png`, `web-server.png`, `web-mobile.png`, `sub-delivery.png`) on a clean RFC 5737 Nezia 2.0 demo fleet.
+
 ## [1.13.0] - 2026-12-29
 
 ### Security
