@@ -511,6 +511,13 @@ export interface DomainSettings {
   cert_status: 'disabled' | 'pending' | 'active';
   cert_expires_at?: string;
   cert_issuer?: string;
+  vpn_url?: string;
+  vpn_ip?: string;
+  vpn_interfaces?: string[];
+  loopback_addr?: string;
+  ssh_port?: number;
+  ssh_tunnel_cmd?: string;
+  mtls_addr?: string;
 }
 
 export interface DomainCheckResult {

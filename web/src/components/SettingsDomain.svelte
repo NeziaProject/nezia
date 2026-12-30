@@ -3,6 +3,7 @@
   import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
   import { api, ApiError } from '../lib/api';
+  import { copyText } from '../lib/format';
   import { app } from '../lib/store.svelte';
   import type { DomainCheckResult, DomainSettings } from '../lib/types';
 
@@ -34,14 +35,18 @@
 
   onMount(load);
 
+  async function copyVal(text: string) {
+    if (!text) return;
+    if (await copyText(text)) {
+      app.toast(app.t('copied'));
+    } else {
+      app.toast(text);
+    }
+  }
+
   async function copyIP() {
     if (!status?.server_ip) return;
-    try {
-      await navigator.clipboard.writeText(status.server_ip);
-      app.toast(app.t('copied'));
-    } catch {
-      app.toast(status.server_ip);
-    }
+    await copyVal(status.server_ip);
   }
 
   async function runCheck() {
@@ -135,6 +140,79 @@
       {ru
         ? 'домен закреплён в /etc/nezia/serve.env. Чтобы менять его из WebUI, уберите переменную NEZIA_DOMAIN там и перезапустите службу.'
         : 'domain is pinned via NEZIA_DOMAIN in /etc/nezia/serve.env. Remove it there to manage HTTPS from WebUI.'}
+    </div>
+  {/if}
+
+  {#if status && (status.vpn_url || status.ssh_tunnel_cmd || status.active_domain)}
+    <div class="surface access-box stack" style="gap:10px">
+      <div class="row-between" style="gap:8px;flex-wrap:wrap">
+        <strong style="font-size:12.5px;display:inline-flex;align-items:center;gap:6px">
+          <Icon name="network" size={13} />
+          {ru ? 'Как подключиться к панели управления' : 'How to Access Control Plane'}
+        </strong>
+        <span class="mono subtle" style="font-size:11px">CLI: nezia status</span>
+      </div>
+
+      {#if status.vpn_url}
+        <div class="access-row">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <span class="access-label">{ru ? 'Через VPN:' : 'Via VPN:'}</span>
+            <button type="button" class="ip-chip mono" style="margin-left:0" onclick={() => void copyVal(status?.vpn_url ?? '')} title={app.t('copy')}>
+              {status.vpn_url}
+              <Icon name="copy" size={11} />
+            </button>
+            {#each status.vpn_interfaces ?? [] as iface (iface)}
+              <span class="badge mono">{iface}</span>
+            {/each}
+          </div>
+          <div class="access-hint">
+            {ru
+              ? `Доступно при активном подключении к VPN (самоподписанный TLS). Если в приложении включён Split Tunneling — добавьте ${status.vpn_ip || status.vpn_url} в VPN.`
+              : `Reachable while VPN is connected (self-signed TLS). If client Split Tunneling is enabled, add ${status.vpn_ip || status.vpn_url} to VPN.`}
+          </div>
+        </div>
+      {/if}
+
+      {#if status.ssh_tunnel_cmd}
+        <div class="access-row">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <span class="access-label">{ru ? 'Без VPN (SSH):' : 'Without VPN (SSH):'}</span>
+            <button type="button" class="ip-chip mono" style="margin-left:0" onclick={() => void copyVal(status?.ssh_tunnel_cmd ?? '')} title={app.t('copy')}>
+              {status.ssh_tunnel_cmd}
+              <Icon name="copy" size={11} />
+            </button>
+          </div>
+          {#if status.loopback_addr}
+            <div class="access-hint mono">
+              {ru ? 'Затем откройте в браузере:' : 'Then open in browser:'} http://{status.loopback_addr}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if status.active_domain}
+        <div class="access-row">
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <span class="access-label">{ru ? 'Публичный HTTPS:' : 'Public HTTPS:'}</span>
+            <button type="button" class="ip-chip mono" style="margin-left:0" onclick={() => void copyVal(`https://${status?.active_domain ?? ''}`)} title={app.t('copy')}>
+              https://{status.active_domain}
+              <Icon name="copy" size={11} />
+            </button>
+            <span class="badge">
+              {status.public_sub_only
+                ? (ru ? 'Только /sub/*' : '/sub/* only')
+                : (ru ? 'Панель + /sub/*' : 'Panel + /sub/*')}
+            </span>
+          </div>
+        </div>
+      {/if}
+
+      {#if status.mtls_addr}
+        <div class="access-hint">
+          <strong class="mono">{status.mtls_addr}</strong> —
+          {ru ? 'порт Fleet mTLS только для агентов (браузер туда не подключается).' : 'Fleet mTLS port for agents only (not for browser access).'}
+        </div>
+      {/if}
     </div>
   {/if}
 
@@ -378,6 +456,24 @@ sudo systemctl daemon-reload && sudo systemctl restart nezia</pre>
   }
   .ip-chip:hover {
     border-color: var(--accent);
+  }
+  .access-box {
+    padding: 12px;
+    font-size: 12px;
+  }
+  .access-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .access-label {
+    font-weight: 600;
+    color: var(--fg-secondary);
+  }
+  .access-hint {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    line-height: 1.45;
   }
   .switch-row {
     display: flex;

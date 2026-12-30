@@ -211,3 +211,15 @@ func TestIsLegacyAgentUnit(t *testing.T) {
 		t.Fatal("modern v1.12.1+ unit must not be flagged as legacy")
 	}
 }
+
+func TestParseProcStatCPU(t *testing.T) {
+	t.Parallel()
+	raw := "cpu  100 20 80 700 100 0 0 0 0 0\ncpu0 50 10 40 350 50 0 0 0 0 0\n"
+	total, idle, ok := ParseProcStatCPU(raw)
+	if !ok || total != 1000 || idle != 800 {
+		t.Fatalf("ParseProcStatCPU = (%d, %d, %v), want (1000, 800, true)", total, idle, ok)
+	}
+	if _, _, badOK := ParseProcStatCPU("intr 12345\n"); badOK {
+		t.Fatal("expected ok=false when cpu line is absent")
+	}
+}

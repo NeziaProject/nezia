@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,13 +136,18 @@ func TestDomainSettingsAPIApplyAndRestart(t *testing.T) {
 
 	getRes := doJSON(t, http.MethodGet, ts.URL+"/api/v1/settings/domain", nil, hdr, cookies)
 	var st struct {
-		ServerIP   string `json:"server_ip"`
-		CertStatus string `json:"cert_status"`
+		ServerIP     string `json:"server_ip"`
+		CertStatus   string `json:"cert_status"`
+		LoopbackAddr string `json:"loopback_addr"`
+		SSHTunnelCmd string `json:"ssh_tunnel_cmd"`
 	}
 	_ = json.NewDecoder(getRes.Body).Decode(&st)
 	_ = getRes.Body.Close()
 	if getRes.StatusCode != http.StatusOK || st.ServerIP != "198.51.100.42" || st.CertStatus != "disabled" {
 		t.Fatalf("unexpected domain status: code=%d %+v", getRes.StatusCode, st)
+	}
+	if st.LoopbackAddr == "" || !strings.Contains(st.SSHTunnelCmd, "198.51.100.42") {
+		t.Fatalf("expected Control Plane access metadata in domain settings, got %+v", st)
 	}
 
 	applyRes := doJSON(t, http.MethodPost, ts.URL+"/api/v1/settings/domain/apply", map[string]any{

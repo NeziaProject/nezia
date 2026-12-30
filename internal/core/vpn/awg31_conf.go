@@ -45,7 +45,8 @@ func writeAWGConfAndStart(b *strings.Builder, mode, engine, iface, subnet string
 	b.WriteString("mkdir -p /etc/sysctl.d\n")
 	b.WriteString("printf 'net.ipv4.ip_forward=1\\n' > /etc/sysctl.d/99-nezia-forward.conf\n")
 	b.WriteString("sysctl -w net.ipv4.ip_forward=1 >/dev/null\n")
-	fmt.Fprintf(b, "systemctl enable --now awg-quick@%s\n", iface)
+	fmt.Fprintf(b, "systemctl enable awg-quick@%s\n", iface)
+	fmt.Fprintf(b, "systemctl restart awg-quick@%s\n", iface)
 	b.WriteString("[ \"${NEZIA_AGENT_SELF_EXEC:-0}\" = \"1\" ] || systemctl restart nezia-agent 2>/dev/null || true\n")
 	fmt.Fprintf(b, "echo 'OK: AWG 3.1+ Mode A (%s) interface %s is up on UDP/%d.'\n", engine, iface, listenPort)
 }

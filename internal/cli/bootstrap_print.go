@@ -14,20 +14,15 @@ import (
 )
 
 func formatSSHTunnelCmd(probe *LocalProbe) string {
-	host := "<your-vds-ip>"
+	host := ""
 	port := 22
 	if probe != nil {
-		if probe.PublicIP != "" {
-			host = probe.PublicIP
-		}
+		host = probe.PublicIP
 		if probe.SSHPort > 0 {
 			port = probe.SSHPort
 		}
 	}
-	if port != 22 {
-		return fmt.Sprintf("ssh -N -p %d -L 8000:%s root@%s", port, defaultLoopback, host)
-	}
-	return fmt.Sprintf("ssh -N -L 8000:%s root@%s", defaultLoopback, host)
+	return formatSSHTunnelCmdFor(host, port, defaultLoopback)
 }
 
 func printTerminalQR(out io.Writer, title, payload string) {
@@ -79,11 +74,11 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 		p.KV(trText(lang, "Конфиг (.conf)", "Config (.conf)"), peerInfo.ConfPath)
 		p.KV("VPN URI", peerInfo.VPNURI)
 		if len(peerInfo.VPNURI) <= vpn.MaxSingleQRBytes {
-			printTerminalQR(out, trText(lang, "1) Отсканируйте в DefaultVPN / AmneziaVPN:", "1) Scan in DefaultVPN / AmneziaVPN:"), peerInfo.VPNURI)
+			printTerminalQR(out, trText(lang, "Шаг 1) Отсканируйте или импортируйте vpn:// в DefaultVPN / AmneziaVPN и включите VPN:", "Step 1) Scan or import vpn:// in DefaultVPN / AmneziaVPN and turn VPN on:"), peerInfo.VPNURI)
 		} else {
 			p.OK("%s", trText(lang,
-				"RFC 9000 QUIC I1 (~1.2 КБ) превышает лимит 1 QR — скопируйте строку VPN URI выше, выполните `cat "+peerInfo.ConfPath+"` или откройте 2-частевой Multi-QR в Web-панели",
-				"RFC 9000 QUIC I1 (~1.2 KB) exceeds single QR capacity — copy VPN URI above, run `cat "+peerInfo.ConfPath+"`, or scan the 2-part Multi-QR in WebUI"))
+				"Шаг 1) Скопируйте строку VPN URI выше (или `cat "+peerInfo.ConfPath+"`), импортируйте в DefaultVPN / AmneziaVPN и включите VPN (RFC 9000 QUIC I1 ~1.2 КБ превышает 1 QR; 2-частевой Multi-QR доступен в Web-панели)",
+				"Step 1) Copy the VPN URI above (or `cat "+peerInfo.ConfPath+"`), import into DefaultVPN / AmneziaVPN, and turn VPN on (RFC 9000 QUIC I1 ~1.2 KB exceeds 1 QR; 2-part Multi-QR is inside WebUI)"))
 		}
 	} else if opts.Lite || opts.SafeMerge {
 		p.Warn("%s", trText(lang,
@@ -102,17 +97,40 @@ func printDay1Handoff(out io.Writer, opts *BootstrapOptions, probe *LocalProbe, 
 
 	if openURL != "" {
 		p.KV(trText(lang, "Web-панель", "Web Panel"), openURL)
-		printTerminalQR(out, trText(lang, "2) Web-панель (откройте после подключения к VPN):", "2) Web Panel (open after connecting to VPN):"), openURL)
+		if opts.Domain == "" {
+			gwHost := ""
+			if peerInfo != nil && peerInfo.Gateway != "" {
+				gwHost = peerInfo.Gateway
+			} else if _, h := formatVPNWebURL(opts.VPNAddr); h != "" {
+				gwHost = h
+			}
+			p.OK("%s", trText(lang,
+				"Шаг 2) С включённым VPN откройте "+openURL+" в браузере и примите самоподписанный сертификат"+func() string {
+					if gwHost != "" {
+						return " (если в приложении включён Split Tunneling — добавьте " + gwHost + " в VPN)."
+					}
+					return "."
+				}(),
+				"Step 2) With VPN connected, open "+openURL+" in your browser and accept the self-signed certificate"+func() string {
+					if gwHost != "" {
+						return " (if client Split Tunneling is enabled, add " + gwHost + " to VPN)."
+					}
+					return "."
+				}()))
+		}
+		printTerminalQR(out, trText(lang, "QR Web-панели (откройте после подключения к VPN):", "Web Panel QR (open after connecting to VPN):"), openURL)
 	}
 	if adminCreated {
 		p.KV(trText(lang, "Логин админа", "Admin User"), opts.AdminUser)
 	}
-	p.KV(trText(lang, "Резервный SSH", "Emergency SSH"), formatSSHTunnelCmd(probe))
+	p.KV(trText(lang, "Без VPN (SSH)", "Without VPN (SSH)"), formatSSHTunnelCmd(probe))
 	if !adminCreated && setupTok != "" {
 		p.KV("Setup URL (SSH)", "http://"+defaultLoopback+"/setup?token="+setupTok)
+	} else {
+		p.KV(trText(lang, "Затем откройте", "Then open"), "http://"+defaultLoopback)
 	}
 	p.KV(trText(lang, "Новый токен", "Fresh Token"), "nezia setup-token")
-	p.KV(trText(lang, "Статус", "Status"), "nezia status")
+	p.KV(trText(lang, "Статус и доступ", "Status & Access"), "nezia status")
 	if probe != nil && probe.CandidateKernel != "" && !rebootQueued {
 		p.Warn("%s", trText(lang,
 			fmt.Sprintf("Доступно более новое ядро ОС (%s вместо %s) — рекомендуется `apt-get upgrade -y && reboot`", probe.CandidateKernel, probe.Kernel),

@@ -43,17 +43,29 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	serverIP := s.detectServerPublicIP(ctx)
+	vpnURL, vpnIP := formatVPNAccessURL(s.cfg.VPNGatewayAddr)
+	vpnIfaces, sshPort := s.detectCPAccessMeta(ctx)
+	sshTunnelCmd := buildSSHTunnelCommand(serverIP, sshPort, s.cfg.LoopbackAddr)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"active_domain":     s.cfg.PublicDomain,
 		"configured_domain": cfgDomain,
 		"managed_by_env":    s.cfg.PublicDomainFromEnv,
 		"public_sub_only":   subOnly,
 		"public_url":        pubURL,
-		"server_ip":         s.detectServerPublicIP(ctx),
+		"server_ip":         serverIP,
 		"can_bind_443":      hasCapNetBindService(),
 		"cert_status":       certStatus,
 		"cert_expires_at":   certExpires,
 		"cert_issuer":       certIssuer,
+		"vpn_url":           vpnURL,
+		"vpn_ip":            vpnIP,
+		"vpn_interfaces":    vpnIfaces,
+		"loopback_addr":     s.cfg.LoopbackAddr,
+		"ssh_port":          sshPort,
+		"ssh_tunnel_cmd":    sshTunnelCmd,
+		"mtls_addr":         s.cfg.MTLSAddr,
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 	"github.com/NeziaProject/nezia/internal/dataplane/audit"
@@ -156,14 +157,29 @@ func cleanupLegacyAgentDuplicate(targetPath string) {
 	_ = os.Remove(dup)
 }
 
+func instanceAuditName(a *agentv1.AdoptedInstance) string {
+	if a.Engine == "docker" || (a.Container != "" && a.Container != "host") {
+		return a.Container
+	}
+	if iface := awg.IfaceName(a.ConfigPath); iface != "" {
+		return iface
+	}
+	if a.Protocol != "" {
+		return a.Protocol
+	}
+	return "host"
+}
+
 func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {
 	sys := audit.InspectSystem(ctx)
 	adopted := driver.DiscoverAdopted(ctx)
 	insts := make([]agentv1.VPNInstanceAudit, 0, len(adopted))
+	nowUnix := time.Now().Unix()
 	for i := range adopted {
 		a := &adopted[i]
+		iface := awg.IfaceName(a.ConfigPath)
 		ia := agentv1.VPNInstanceAudit{
-			Name:       a.Container,
+			Name:       instanceAuditName(a),
 			Runtime:    a.Engine,
 			ListenPort: a.ListenPort,
 			PeersCount: len(a.Peers),
@@ -174,7 +190,19 @@ func defaultCollectAudit(ctx context.Context) *agentv1.AuditReport {
 			ia.Protocol = audit.DetectAWGMode(a.Interface)
 			ia.Errors, ia.Warnings = audit.LintAWGInterface(a.Interface)
 			if a.Engine != "docker" {
-				ia.Warnings = append(ia.Warnings, audit.CheckPeerRoutedCIDRs(ctx, awg.IfaceName(a.ConfigPath), a.Interface, a.Peers)...)
+				ia.Warnings = append(ia.Warnings, audit.CheckPeerRoutedCIDRs(ctx, iface, a.Interface, a.Peers)...)
+			}
+			if samples, err := awg.CollectTraffic(ctx, driver.NewTarget(a.Container, ""), a.Tool, iface); err == nil {
+				for _, s := range samples {
+					ia.RXBytes += s.RX
+					ia.TXBytes += s.TX
+					if s.LastHandshake > ia.LastHandshake {
+						ia.LastHandshake = s.LastHandshake
+					}
+					if s.LastHandshake > 0 && nowUnix-s.LastHandshake >= 0 && nowUnix-s.LastHandshake <= 180 {
+						ia.OnlinePeers++
+					}
+				}
 			}
 		}
 		insts = append(insts, ia)

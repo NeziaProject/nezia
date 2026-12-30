@@ -24,6 +24,7 @@ import (
 	"github.com/NeziaProject/nezia/internal/core/domain"
 	"github.com/NeziaProject/nezia/internal/dataplane/agentv1"
 	"github.com/NeziaProject/nezia/internal/dataplane/audit"
+	"github.com/NeziaProject/nezia/internal/dataplane/awg"
 	"github.com/NeziaProject/nezia/internal/dataplane/driver"
 	"github.com/NeziaProject/nezia/internal/platform/sqlite"
 )
@@ -56,8 +57,14 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 	instAudits := make([]agentv1.VPNInstanceAudit, 0, len(adopted))
 	for i := range adopted {
 		inst := &adopted[i]
+		name := inst.Container
+		if inst.Engine != "docker" {
+			if iface := awg.IfaceName(inst.ConfigPath); iface != "" {
+				name = iface
+			}
+		}
 		va := agentv1.VPNInstanceAudit{
-			Name:       inst.Container,
+			Name:       name,
 			Runtime:    inst.Engine,
 			Protocol:   inst.Protocol,
 			ListenPort: inst.ListenPort,
@@ -78,11 +85,12 @@ func RunStatus(args []string, stdout, stderr io.Writer) int {
 		inst := &adopted[i]
 		va := &instAudits[i]
 		if len(va.Errors) > 0 {
-			p.Err("  %s [%s/%s %s] port=%d peers=%d — %s", inst.Container, inst.Protocol, inst.Engine, va.Protocol, inst.ListenPort, len(inst.Peers), va.Errors[0])
+			p.Err("  %s [%s/%s %s] port=%d peers=%d — %s", va.Name, inst.Protocol, inst.Engine, va.Protocol, inst.ListenPort, len(inst.Peers), va.Errors[0])
 		} else {
-			p.OK("  %s [%s/%s %s] port=%d peers=%d", inst.Container, inst.Protocol, inst.Engine, va.Protocol, inst.ListenPort, len(inst.Peers))
+			p.OK("  %s [%s/%s %s] port=%d peers=%d", va.Name, inst.Protocol, inst.Engine, va.Protocol, inst.ListenPort, len(inst.Peers))
 		}
 	}
+	printStatusAccessBlock(ctx, p, *loopback, defaultServeEnvPath, &sys, adopted)
 	return 0
 }
 

@@ -26,6 +26,7 @@ class AppState {
   inboxCount = $state(0);
   updateHasAction = $state(false);
   userFilterQuery = $state('');
+  selectedNodeId = $state('');
   toasts = $state<ToastItem[]>([]);
   private nextToast = 1;
   private sseStatusUnsub: (() => void) | null = null;
@@ -71,6 +72,11 @@ class AppState {
   openUser(query: string): void {
     this.userFilterQuery = query;
     this.route = 'users';
+  }
+
+  openNode(nodeId: string): void {
+    this.selectedNodeId = nodeId;
+    this.route = 'nodes';
   }
 
   toast(text: string, kind: 'info' | 'ok' | 'err' = 'ok'): void {

@@ -184,3 +184,35 @@ table ip6 filter {
 		}
 	}
 }
+
+func TestRenderMergedSSHDDropInCaseInsensitiveDedup(t *testing.T) {
+	t.Parallel()
+	prev := strings.Join([]string{
+		"# custom",
+		"port 5559",
+		"Port 2222",
+		"passwordauthentication no",
+		"MaxAuthTries 3",
+		"maxauthtries 5",
+		"AllowUsers root",
+	}, "\n")
+
+	passOff, port := parseExistingDropIn(prev)
+	if !passOff || port != 5559 {
+		t.Fatalf("parseExistingDropIn = (%v, %d), want (true, 5559)", passOff, port)
+	}
+
+	got := renderMergedSSHDDropIn(prev, passOff, 5559)
+	if strings.Count(strings.ToLower(got), "\nport ") != 1 {
+		t.Fatalf("expected exactly one Port directive, got:\n%s", got)
+	}
+	if strings.Count(strings.ToLower(got), "passwordauthentication ") != 1 {
+		t.Fatalf("expected exactly one PasswordAuthentication directive, got:\n%s", got)
+	}
+	if !strings.Contains(got, "MaxAuthTries 3\n") || strings.Contains(got, "maxauthtries 5") {
+		t.Fatalf("expected case-insensitive dedup of extra directives, got:\n%s", got)
+	}
+	if !strings.Contains(got, "AllowUsers root\n") {
+		t.Fatalf("expected extra directive AllowUsers to be preserved, got:\n%s", got)
+	}
+}

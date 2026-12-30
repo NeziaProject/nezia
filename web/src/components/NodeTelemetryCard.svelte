@@ -60,6 +60,13 @@
         pct: sys.cpu_percent,
         icon: 'cpu',
       });
+    } else if (sys.load_avg_1 !== undefined) {
+      out.push({
+        label: 'CPU Load',
+        value: sys.load_avg_1.toFixed(2),
+        pct: Math.min(100, sys.load_avg_1 * 50),
+        icon: 'cpu',
+      });
     }
     if (sys.ram_total_mb !== undefined && sys.ram_used_mb !== undefined) {
       const pct = sys.ram_percent ?? (sys.ram_total_mb > 0 ? (sys.ram_used_mb / sys.ram_total_mb) * 100 : 0);
@@ -81,6 +88,35 @@
       });
     }
     return out;
+  });
+
+  const resolvedInstances = $derived.by(() => {
+    const ifaces = node.interfaces ?? [];
+    const byPort = new Map<number, (typeof ifaces)[number]>();
+    const byName = new Map<string, (typeof ifaces)[number]>();
+    for (const ifc of ifaces) {
+      if (ifc.listen_port) byPort.set(ifc.listen_port, ifc);
+      byName.set(ifc.name.replace(/^host:/, ''), ifc);
+    }
+    return instances.map((inst, idx) => {
+      const rawName = (inst.name ?? '').replace(/^host:/, '');
+      const matched =
+        (rawName && rawName !== 'host' ? byName.get(rawName) : undefined) ??
+        (inst.listen_port ? byPort.get(inst.listen_port) : undefined);
+      const displayName =
+        rawName && rawName !== 'host'
+          ? rawName
+          : (matched?.name?.replace(/^host:/, '') || `iface-${idx + 1}`);
+      const rxBytes = (inst.rx_bytes ?? 0) > 0 ? (inst.rx_bytes ?? 0) : (matched?.rx_bytes ?? 0);
+      const txBytes = (inst.tx_bytes ?? 0) > 0 ? (inst.tx_bytes ?? 0) : (matched?.tx_bytes ?? 0);
+      return {
+        ...inst,
+        key: `${displayName}:${inst.listen_port ?? 0}:${idx}`,
+        displayName,
+        rxBytes,
+        txBytes,
+      };
+    });
   });
 
   const checks = $derived.by(() => {
@@ -115,14 +151,14 @@
   });
 
   const instanceAlerts = $derived.by(() => {
-    const out: Array<{ iface: string; severity: 'err' | 'warn'; msg: string }> = [];
-    for (const inst of instances) {
-      const name = inst.name.replace(/^host:/, '');
+    const out: Array<{ key: string; iface: string; severity: 'err' | 'warn'; msg: string }> = [];
+    let seq = 0;
+    for (const inst of resolvedInstances) {
       for (const e of inst.errors ?? []) {
-        out.push({ iface: name, severity: 'err', msg: e });
+        out.push({ key: `e:${inst.key}:${seq++}`, iface: inst.displayName, severity: 'err', msg: e });
       }
       for (const w of inst.warnings ?? []) {
-        out.push({ iface: name, severity: 'warn', msg: w });
+        out.push({ key: `w:${inst.key}:${seq++}`, iface: inst.displayName, severity: 'warn', msg: w });
       }
     }
     return out;
@@ -180,11 +216,11 @@
           {app.t('telemetry_interfaces')}
         </div>
         <div class="iface-list">
-          {#if instances.length > 0}
-            {#each instances as inst (inst.name)}
+          {#if resolvedInstances.length > 0}
+            {#each resolvedInstances as inst (inst.key)}
               <div class="surface iface-row">
                 <div class="row" style="gap:8px;flex-wrap:wrap">
-                  <strong class="mono">{inst.name.replace(/^host:/, '')}</strong>
+                  <strong class="mono">{inst.displayName}</strong>
                   <span class="badge badge-accent mono">{inst.protocol}</span>
                   <span class="badge mono">{inst.runtime}</span>
                   {#if inst.listen_port}
@@ -193,10 +229,14 @@
                 </div>
                 <div class="row mono" style="gap:10px;font-size:12px">
                   <span class="muted">
-                    <span style="color:var(--ok)">{inst.online_peers ?? 0}</span>/{inst.peers_count ?? 0} peers
+                    {#if inst.online_peers !== undefined}
+                      <span style="color:var(--ok)">{inst.online_peers}</span>/{inst.peers_count ?? 0} peers
+                    {:else}
+                      {inst.peers_count ?? 0} peers
+                    {/if}
                   </span>
-                  <span style="color:var(--rx)">↓{formatBytes(inst.rx_bytes ?? 0)}</span>
-                  <span style="color:var(--tx)">↑{formatBytes(inst.tx_bytes ?? 0)}</span>
+                  <span style="color:var(--rx)">↓{formatBytes(inst.rxBytes)}</span>
+                  <span style="color:var(--tx)">↑{formatBytes(inst.txBytes)}</span>
                 </div>
               </div>
             {/each}
@@ -271,7 +311,7 @@
       {/if}
       {#if instanceAlerts.length > 0}
         <div class="stack" style="gap:4px">
-          {#each instanceAlerts as item (`${item.iface}-${item.msg}`)}
+          {#each instanceAlerts as item (item.key)}
             <div class={item.severity === 'err' ? 'crit-row' : 'issue-row'}>
               <Icon name="warn" size={13} />
               <span><strong class="mono">{item.iface}:</strong> {item.msg}</span>

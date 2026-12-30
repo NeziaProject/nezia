@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import EditNodeModal from '../components/EditNodeModal.svelte';
   import EnrolNodeModal from '../components/EnrolNodeModal.svelte';
   import FleetHealthModal from '../components/FleetHealthModal.svelte';
@@ -161,6 +162,13 @@
   }
 
   $effect(() => {
+    if (app.selectedNodeId) {
+      selectedId = app.selectedNodeId;
+      app.selectedNodeId = '';
+    }
+  });
+
+  onMount(() => {
     void load();
     const unsub = sseClient.subscribe((ev) => {
       if (
@@ -528,7 +536,9 @@
     </div>
 
     {#if nodeTab === 'overview'}
-      <NodeTelemetryCard node={n} onHardenSSH={() => (hardenSSHOpen = true)} />
+      {#key n.id}
+        <NodeTelemetryCard node={n} onHardenSSH={() => (hardenSSHOpen = true)} />
+      {/key}
     {:else if nodeTab === 'networks'}
       <NodeMeshPanel
         node={n}

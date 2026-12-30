@@ -75,16 +75,34 @@
     });
   });
 
-  async function load(): Promise<void> {
+  let userReqSeq = 0;
+  let initialLoaded = false;
+
+  async function loadMeta(): Promise<void> {
     try {
-      const [uRes, nRes, rRes] = await Promise.all([api.listUsers(query.trim()), api.listNodes(), api.listRelays()]);
-      users = uRes.users ?? [];
-      trafficMonth = uRes.month ?? '';
+      const [nRes, rRes] = await Promise.all([api.listNodes(), api.listRelays()]);
       nodes = nRes.nodes ?? [];
       relays = rRes.relays ?? [];
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
     }
+  }
+
+  async function loadUsers(searchTerm: string): Promise<void> {
+    const seq = ++userReqSeq;
+    try {
+      const uRes = await api.listUsers(searchTerm);
+      if (seq !== userReqSeq) return;
+      users = uRes.users ?? [];
+      trafficMonth = uRes.month ?? '';
+    } catch (err) {
+      if (seq !== userReqSeq) return;
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
+  }
+
+  async function load(): Promise<void> {
+    await Promise.all([loadUsers(query.trim()), loadMeta()]);
   }
 
   $effect(() => {
@@ -93,7 +111,15 @@
       app.userFilterQuery = '';
       tab = 'users';
     }
-    void load();
+    const q = query.trim();
+    if (!initialLoaded) {
+      initialLoaded = true;
+      void loadUsers(q);
+      void loadMeta();
+      return;
+    }
+    const timer = setTimeout(() => void loadUsers(q), 250);
+    return () => clearTimeout(timer);
   });
 
   async function submitUser(e: SubmitEvent): Promise<void> {
@@ -186,7 +212,7 @@
         class="row"
         onsubmit={(e) => {
           e.preventDefault();
-          void load();
+          void loadUsers(query.trim());
         }}
       >
         <input class="input" style="max-width:320px" bind:value={query} placeholder={app.t('users_search')} />

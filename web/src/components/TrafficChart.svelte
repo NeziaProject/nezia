@@ -7,10 +7,11 @@
   interface Props {
     snapshots: TrafficSnapshot[];
     days: 7 | 30;
+    scopeLabel?: string;
     onchangedays: (d: 7 | 30) => void;
   }
 
-  let { snapshots, days, onchangedays }: Props = $props();
+  let { snapshots, days, scopeLabel, onchangedays }: Props = $props();
 
   interface DayBar {
     date: string;
@@ -99,6 +100,9 @@
       <h2 class="section-title">
         <span class="gold-ico"><Icon name="bar-chart" size={16} /></span>
         {app.t('traffic_title')} ({days}d)
+        {#if scopeLabel}
+          <span class="badge mono">{scopeLabel}</span>
+        {/if}
       </h2>
       <span class="mono legend">
         <span class="rx-text">↓ RX {formatBytes(series.totalRx)}</span>

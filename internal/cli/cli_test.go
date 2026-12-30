@@ -74,6 +74,20 @@ func TestPrivilegeSeparatedSystemdUnitsAndDryRunBootstrap(t *testing.T) {
 	if !strings.Contains(ubuf.String(), "remain untouched") {
 		t.Fatalf("expected --keep-vpn reassurance, got:\n%s", ubuf.String())
 	}
+
+	var ubufDrop bytes.Buffer
+	if err := cli.ExecuteUninstall(context.Background(), &cli.UninstallOptions{
+		KeepVPN:   false,
+		PurgeData: false,
+		DataDir:   "/var/lib/nezia",
+		ConfigDir: "/etc/nezia",
+		DryRun:    true,
+	}, &ubufDrop); err != nil {
+		t.Fatalf("dry-run uninstall keep-vpn=false failed: %v", err)
+	}
+	if !strings.Contains(ubufDrop.String(), "awg-quick@*.service") {
+		t.Fatalf("expected awg-quick@*.service teardown notice when keep-vpn=false, got:\n%s", ubufDrop.String())
+	}
 }
 
 func TestOTAUpdateSHA256VerificationAndRollback(t *testing.T) {

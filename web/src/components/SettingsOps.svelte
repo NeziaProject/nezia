@@ -25,6 +25,21 @@
   let confirmRestore = $state(false);
   let busy = $state(false);
 
+  let auditReqSeq = 0;
+  let lastLoadedMode: 'maintenance' | 'audit' | null = null;
+
+  async function loadAudit(filter: string): Promise<void> {
+    const seq = ++auditReqSeq;
+    try {
+      const res = await api.listAuditLogs(filter);
+      if (seq !== auditReqSeq) return;
+      logs = res.logs ?? [];
+    } catch (err) {
+      if (seq !== auditReqSeq) return;
+      app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
+    }
+  }
+
   async function load(): Promise<void> {
     try {
       if (mode === 'maintenance') {
@@ -32,8 +47,7 @@
         events = evRes.events ?? [];
         backups = bkRes.backups ?? [];
       } else {
-        const res = await api.listAuditLogs(actionFilter.trim());
-        logs = res.logs ?? [];
+        await loadAudit(actionFilter.trim());
       }
     } catch (err) {
       app.toast(err instanceof ApiError ? err.message : 'Failed', 'err');
@@ -41,8 +55,20 @@
   }
 
   $effect(() => {
-    void mode;
-    void load();
+    const curMode = mode;
+    if (curMode === 'maintenance') {
+      lastLoadedMode = curMode;
+      void load();
+      return;
+    }
+    const filter = actionFilter.trim();
+    if (lastLoadedMode !== 'audit') {
+      lastLoadedMode = 'audit';
+      void loadAudit(filter);
+      return;
+    }
+    const timer = setTimeout(() => void loadAudit(filter), 250);
+    return () => clearTimeout(timer);
   });
 
   async function exportFullBackup(): Promise<void> {

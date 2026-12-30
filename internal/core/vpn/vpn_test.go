@@ -147,3 +147,16 @@ func TestXrayClientSpecValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestAWG31ConfUsesEnableAndRestart(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	writeAWGConfAndStart(&b, "parallel", "kernel", "awg0", "10.8.1", 443, map[string]string{"Jc": "5"})
+	script := b.String()
+	if strings.Contains(script, "systemctl enable --now awg-quick@") {
+		t.Fatalf("expected separate enable + restart instead of enable --now:\n%s", script)
+	}
+	if !strings.Contains(script, "systemctl enable awg-quick@awg0\n") || !strings.Contains(script, "systemctl restart awg-quick@awg0\n") {
+		t.Fatalf("expected both systemctl enable and restart for awg-quick@awg0:\n%s", script)
+	}
+}

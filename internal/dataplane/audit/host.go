@@ -94,6 +94,7 @@ func fillHostResources(sa *agentv1.SystemAudit) {
 			sa.LoadAvg1, _ = strconv.ParseFloat(fields[0], 64)
 		}
 	}
+	sa.CPUPercent = sampleCPUPercent(sa.LoadAvg1)
 	if raw, err := os.ReadFile("/proc/uptime"); err == nil {
 		fields := strings.Fields(string(raw))
 		if len(fields) > 0 {

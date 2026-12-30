@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -71,6 +73,8 @@ func ExecuteUninstall(ctx context.Context, opts *UninstallOptions, out io.Writer
 		}
 		if opts.KeepVPN {
 			p.OK("Existing AmneziaWG/Xray interfaces and containers will remain untouched")
+		} else {
+			p.Warn("Would stop and disable awg-quick@*.service units")
 		}
 		return nil
 	}
@@ -82,6 +86,9 @@ func ExecuteUninstall(ctx context.Context, opts *UninstallOptions, out io.Writer
 	p.Step("Stopping and disabling systemd units...")
 	for _, svc := range []string{"nezia-agent.service", "nezia.service"} {
 		_ = exec.CommandContext(ctx, "systemctl", "disable", "--now", svc).Run()
+	}
+	if !opts.KeepVPN {
+		disableAWGQuickUnits(ctx, p)
 	}
 	for _, u := range units {
 		_ = os.Remove(u)
@@ -102,4 +109,34 @@ func ExecuteUninstall(ctx context.Context, opts *UninstallOptions, out io.Writer
 	_ = os.Remove(opts.BinPath)
 	p.OK("Nezia uninstalled cleanly")
 	return nil
+}
+
+func disableAWGQuickUnits(ctx context.Context, p *Printer) {
+	seen := make(map[string]struct{})
+	addUnit := func(unit string) {
+		unit = strings.TrimSpace(unit)
+		if !strings.HasPrefix(unit, "awg-quick@") || !strings.HasSuffix(unit, ".service") {
+			return
+		}
+		seen[unit] = struct{}{}
+	}
+	if out, err := exec.CommandContext(ctx, "systemctl", "list-units", "--type=service", "--all", "--no-legend", "awg-quick@*.service").Output(); err == nil { //nolint:gosec // fixed systemd query
+		for line := range strings.SplitSeq(string(out), "\n") {
+			if f := strings.Fields(line); len(f) > 0 {
+				addUnit(f[0])
+			}
+		}
+	}
+	if matches, err := filepath.Glob("/etc/amnezia/amneziawg/*.conf"); err == nil {
+		for _, m := range matches {
+			base := strings.TrimSuffix(filepath.Base(m), ".conf")
+			if base != "" {
+				addUnit("awg-quick@" + base + ".service")
+			}
+		}
+	}
+	for unit := range seen {
+		p.Warn("Stopping and disabling %s", unit)
+		_ = exec.CommandContext(ctx, "systemctl", "disable", "--now", unit).Run() //nolint:gosec // validated awg-quick@*.service unit
+	}
 }

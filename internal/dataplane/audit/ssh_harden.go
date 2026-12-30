@@ -171,20 +171,8 @@ func applySSHDDropIn(ctx context.Context, spec *agentv1.SSHHardenSpec, h SSHHard
 		}
 	}
 
-	var doc strings.Builder
-	doc.WriteString("# Managed by Nezia Zero-SSH Hardening\n")
-	if disablePass {
-		doc.WriteString("PasswordAuthentication no\n")
-		doc.WriteString("KbdInteractiveAuthentication no\n")
-		doc.WriteString("ChallengeResponseAuthentication no\n")
-		doc.WriteString("PubkeyAuthentication yes\n")
-		doc.WriteString("PermitRootLogin prohibit-password\n")
-	}
-	if sshPort > 0 {
-		fmt.Fprintf(&doc, "Port %d\n", sshPort)
-	}
-
-	if err := os.WriteFile(h.DropInPath, []byte(doc.String()), 0o644); err != nil {
+	doc := renderMergedSSHDDropIn(string(prev), disablePass, sshPort)
+	if err := os.WriteFile(h.DropInPath, []byte(doc), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", h.DropInPath, err)
 	}
 	// Clean up superseded 99-nezia-hardening.conf so 00-nezia-hardening.conf wins over 50-cloud-init.conf.

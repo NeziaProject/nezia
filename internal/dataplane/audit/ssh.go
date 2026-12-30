@@ -195,21 +195,3 @@ func parseSSHConfigFiles(sa *agentv1.SystemAudit) {
 		ParseSSHEffectiveConfig(combined.String(), sa)
 	}
 }
-
-func parseExistingDropIn(raw string) (passOff bool, port int) {
-	for line := range strings.SplitSeq(raw, "\n") {
-		f := strings.Fields(strings.TrimSpace(line))
-		if len(f) < 2 || strings.HasPrefix(f[0], "#") {
-			continue
-		}
-		if strings.EqualFold(f[0], "PasswordAuthentication") && strings.EqualFold(f[1], "no") {
-			passOff = true
-		}
-		if strings.EqualFold(f[0], "Port") {
-			if p, err := strconv.Atoi(f[1]); err == nil && p >= 22 && p <= 65535 {
-				port = p
-			}
-		}
-	}
-	return passOff, port
-}

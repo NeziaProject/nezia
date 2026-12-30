@@ -210,17 +210,27 @@
     app.openUser(q);
   }
 
-  const posture = $derived.by(() => {
-    const scores = nodes.map((n) => n.last_audit?.score).filter((v) => v !== undefined);
-    if (scores.length === 0) return { label: '—', tone: 'muted' as const };
+  const scopedSnapshots = $derived(
+    selectedNodeId === 'all' ? snapshots : snapshots.filter((s) => s.node_id === selectedNodeId)
+  );
+  const chartScopeLabel = $derived(
+    selectedNode ? selectedNode.name : (app.lang === 'ru' ? 'Весь флот' : 'All nodes')
+  );
+
+  function evaluatePosture(list: NodeItem[]): { label: string; tone: 'muted' | 'err' | 'warn' | 'ok' } {
+    const scores = list.map((n) => n.last_audit?.score).filter((v) => v !== undefined);
+    if (scores.length === 0) return { label: '—', tone: 'muted' };
     if (scores.some((s) => s === 'critical' || (typeof s === 'number' && s < 60))) {
-      return { label: app.t('audit_critical'), tone: 'err' as const };
+      return { label: app.t('audit_critical'), tone: 'err' };
     }
     if (scores.some((s) => s === 'warning' || (typeof s === 'number' && s < 85))) {
-      return { label: app.t('audit_warning'), tone: 'warn' as const };
+      return { label: app.t('audit_warning'), tone: 'warn' };
     }
-    return { label: app.t('audit_optimal'), tone: 'ok' as const };
-  });
+    return { label: app.t('audit_optimal'), tone: 'ok' };
+  }
+
+  const posture = $derived(evaluatePosture(nodes));
+  const scopedPosture = $derived(selectedNode ? evaluatePosture([selectedNode]) : posture);
 
   const legacyInstances = $derived.by(() => {
     const out: { nodeName: string; iface: string; proto: string }[] = [];
@@ -424,11 +434,21 @@
     <button
       type="button"
       class={['card kpi-card', { 'kpi-gold': app.inboxCount > 0 }]}
-      onclick={() => (app.route = app.inboxCount > 0 ? 'inbox' : 'nodes')}
+      onclick={() => {
+        if (app.inboxCount > 0) {
+          app.route = 'inbox';
+        } else if (selectedNode) {
+          app.openNode(selectedNode.id);
+        } else {
+          app.route = 'nodes';
+        }
+      }}
     >
       <div class="kpi-head">
-        <span class="kpi-label">{app.inboxCount > 0 ? app.t('kpi_inbox') : app.t('kpi_audit_score')}</span>
-        <span class={['kpi-ico', { 'tone-gold': app.inboxCount > 0, 'tone-ok': app.inboxCount === 0 && posture.tone === 'ok' }]}>
+        <span class="kpi-label">
+          {app.inboxCount > 0 ? app.t('kpi_inbox') : `${app.t('kpi_audit_score')}${selectedNode ? ` · ${selectedNode.name}` : ''}`}
+        </span>
+        <span class={['kpi-ico', { 'tone-gold': app.inboxCount > 0, 'tone-ok': app.inboxCount === 0 && scopedPosture.tone === 'ok' }]}>
           <Icon name={app.inboxCount > 0 ? 'inbox' : 'shield'} size={16} />
         </span>
       </div>
@@ -436,21 +456,25 @@
         <div class="kpi-val mono tone-gold">{app.inboxCount}</div>
         <div class="kpi-sub mono muted">{app.t('kpi_inbox_sub')}</div>
       {:else}
-        <div class={`kpi-val mono tone-${posture.tone}`}>{posture.label}</div>
-        <div class="kpi-sub mono muted">{onlineNodes}/{nodes.length} {app.t('nav_nodes').toLowerCase()}</div>
+        <div class={`kpi-val mono tone-${scopedPosture.tone}`}>{scopedPosture.label}</div>
+        <div class="kpi-sub mono muted">
+          {selectedNode
+            ? `${selectedNode.role} · ${selectedNode.status}`
+            : `${onlineNodes}/${nodes.length} ${app.t('nav_nodes').toLowerCase()}`}
+        </div>
       {/if}
     </button>
   </section>
 
   {#if nodes.length > 0}
     <div class="card">
-      <TopologySvg {nodes} {relays} compact onselectnode={() => (app.route = 'nodes')} />
+      <TopologySvg {nodes} {relays} compact onselectnode={(id) => app.openNode(id)} />
     </div>
   {/if}
 
   <div class="insights-grid">
     <div class="card">
-      <TrafficChart {snapshots} days={chartDays} onchangedays={changeChartDays} />
+      <TrafficChart snapshots={scopedSnapshots} scopeLabel={chartScopeLabel} days={chartDays} onchangedays={changeChartDays} />
     </div>
     {#if topPeers.length > 0}
       <div class="card stack" style="gap:10px">
